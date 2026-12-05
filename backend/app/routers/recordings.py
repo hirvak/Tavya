@@ -1,0 +1,231 @@
+import mimetypes
+
+from fastapi.responses import FileResponse
+
+from app.schemas.recording import RecordingUpdate
+from app.services.storage_service import delete_audio_file
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.db import get_db
+from app.dependencies import get_current_user
+from app.models.user import User
+from app.models.recording import Recording
+from app.schemas.recording import RecordingResponse
+from app.services.storage_service import save_audio_file
+from app.services.audio_processing import get_audio_metadata
+
+
+router = APIRouter(
+    prefix="/recordings",
+    tags=["Recordings"]
+)
+
+
+ALLOWED_EXTENSIONS = {".mp3", ".wav", ".m4a", ".webm"}
+
+
+@router.post(
+    "/upload",
+    response_model=RecordingResponse,
+    status_code=status.HTTP_201_CREATED
+)
+async def upload_recording(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    # 1. Validate filename and extension
+    if not file.filename:
+        raise HTTPException(
+            status_code=400,
+            detail="Filename is required."
+        )
+
+    extension = Path(file.filename).suffix.lower()
+
+    if extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported audio format. Use MP3, WAV, M4A or WebM."
+        )
+
+    file_path = None
+
+    try:
+        # 2. Save file with size limit
+        max_bytes = settings.MAX_AUDIO_SIZE_MB * 1024 * 1024
+
+        file_path = await save_audio_file(
+            file=file,
+            user_id=current_user.id,
+            extension=extension,
+            max_bytes=max_bytes
+        )
+
+        # 3. Inspect actual audio content
+        metadata = get_audio_metadata(file_path)
+
+        # 4. Validate duration
+        duration = metadata["duration"]
+
+        if duration <= 0:
+            raise ValueError("Audio duration must be greater than zero.")
+
+        if duration > settings.MAX_AUDIO_DURATION_SECONDS:
+            raise ValueError("Audio exceeds the maximum duration limit.")
+
+        # 5. Create database record
+        title = Path(file.filename).stem[:255] or "Untitled recording"
+
+        new_recording = Recording(
+            user_id=current_user.id,
+            title=title,
+            file_path=str(file_path),
+            duration=duration,
+            source="uploaded"
+        )
+
+        db.add(new_recording)
+        db.commit()
+        db.refresh(new_recording)
+
+        return new_recording
+
+    except ValueError as exc:
+        db.rollback()
+
+        if file_path:
+            file_path.unlink(missing_ok=True)
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        ) from exc
+
+    except Exception:
+        db.rollback()
+
+        if file_path:
+            file_path.unlink(missing_ok=True)
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to upload recording."
+        )
+
+@router.get("/", response_model=list[RecordingResponse])
+def get_recordings(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    return db.query(Recording).filter(
+        Recording.user_id == current_user.id
+    ).order_by(
+        Recording.created_at.desc()
+    ).all()
+
+@router.get("/{recording_id}/audio")
+def get_recording_audio(
+    recording_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    recording = db.query(Recording).filter(
+        Recording.id == recording_id,
+        Recording.user_id == current_user.id
+    ).first()
+
+    if not recording:
+        raise HTTPException(
+            status_code=404,
+            detail="Recording not found."
+        )
+
+    file_path = Path(recording.file_path).resolve()
+    storage_root = settings.AUDIO_STORAGE_DIR.resolve()
+
+    if not file_path.is_relative_to(storage_root):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid recording path."
+        )
+
+    if not file_path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Audio file not found."
+        )
+
+    media_type, _ = mimetypes.guess_type(file_path.name)
+
+    return FileResponse(
+        path=file_path,
+        media_type=media_type or "application/octet-stream",
+        filename=file_path.name
+    )
+
+@router.patch("/{recording_id}", response_model=RecordingResponse)
+def rename_recording(
+    recording_id: int,
+    recording_data: RecordingUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    recording = db.query(Recording).filter(
+        Recording.id == recording_id,
+        Recording.user_id == current_user.id
+    ).first()
+
+    if not recording:
+        raise HTTPException(
+            status_code=404,
+            detail="Recording not found."
+        )
+
+    recording.title = recording_data.title.strip()
+
+    if not recording.title:
+        raise HTTPException(
+            status_code=400,
+            detail="Title cannot be empty."
+        )
+
+    db.commit()
+    db.refresh(recording)
+
+    return recording
+
+@router.delete("/{recording_id}")
+def delete_recording(
+    recording_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    recording = db.query(Recording).filter(
+        Recording.id == recording_id,
+        Recording.user_id == current_user.id
+    ).first()
+
+    if not recording:
+        raise HTTPException(
+            status_code=404,
+            detail="Recording not found."
+        )
+
+    file_path = Path(recording.file_path)
+
+    db.delete(recording)
+    db.commit()
+
+    try:
+        delete_audio_file(file_path)
+    except OSError:
+        # The database record is deleted, but the physical
+        # file may need cleanup later.
+        pass
+
+    return {"message": "Recording deleted successfully."}

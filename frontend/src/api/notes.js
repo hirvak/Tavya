@@ -1,0 +1,56 @@
+import apiClient from './client';
+
+/**
+ * Fetches notes belonging to the authenticated user.
+ * Supports backend `q` (title/content search) and `favourite` (boolean) filters.
+ */
+export async function fetchNotes({ q, favourite, signal } = {}) {
+  const params = {};
+  if (typeof q === 'string' && q.trim()) {
+    params.q = q.trim();
+  }
+  if (typeof favourite === 'boolean') {
+    params.favourite = favourite;
+  }
+
+  const response = await apiClient.get('/notes/', {
+    params,
+    signal,
+  });
+  return Array.isArray(response.data) ? response.data : [];
+}
+
+/**
+ * Fetches a single note by ID (returns 404 if missing or owned by another user).
+ */
+export async function fetchNoteById(noteId, { signal } = {}) {
+  const response = await apiClient.get(`/notes/${noteId}`, { signal });
+  return response.data;
+}
+
+/**
+ * Creates a new note (`POST /notes/`).
+ */
+export async function createNote({ title, content = '' }) {
+  const response = await apiClient.post('/notes/', {
+    title: title.trim(),
+    content,
+  });
+  return response.data;
+}
+
+/**
+ * Partially updates a note (`PATCH /notes/{note_id}`) with only changed fields.
+ */
+export async function updateNote(noteId, updates) {
+  const response = await apiClient.patch(`/notes/${noteId}`, updates);
+  return response.data;
+}
+
+/**
+ * Permanently deletes a note (`DELETE /notes/{note_id}`).
+ */
+export async function deleteNote(noteId) {
+  const response = await apiClient.delete(`/notes/${noteId}`);
+  return response.data;
+}

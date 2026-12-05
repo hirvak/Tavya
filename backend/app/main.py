@@ -1,0 +1,28 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.routers import auth, notes, recordings, transcriptions
+
+app = FastAPI(
+    title="VoiceNote API",
+    description="Speech-to-text, text-to-speech and note-taking application.",
+    version="1.0.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth.router)
+app.include_router(notes.router)
+app.include_router(recordings.router)
+app.include_router(transcriptions.router)
+
+
+@app.get("/health")
+def health_check():
+    return {"status": "healthy"}

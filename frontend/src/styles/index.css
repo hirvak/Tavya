@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+@theme {
+  /* Default Light Theme ("Studio Paper") mapped into Tailwind utilities */
+  --color-paper: #FAF7F2;
+  --color-sunken: #F1ECE3;
+  --color-surface: #FFFFFF;
+  --color-elevated: #F7F2EA;
+  --color-border: #E3DCCF;
+  --color-ink: #1E1A16;
+  --color-ink-secondary: #4A443C;
+  --color-ink-muted: #6A6258;
+  --color-accent: #C8401F;
+  --color-accent-hover: #A93318;
+  --color-accent-soft: #FBE8E1;
+  --color-on-accent: #FFFFFF;
+  --color-success: #2F7D4F;
+  --color-warning: #D9962B;
+  --color-danger: #B3261E;
+  --color-scrim: rgba(30, 26, 22, 0.45);
+
+  /* Editorial & UI typography stacks with system fallbacks */
+  --font-serif: "Fraunces", Georgia, Cambria, "Times New Roman", Times, serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Nirmala UI", "Noto Sans Devanagari", "Noto Sans Gujarati", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Corner radii */
+  --radius-card: 12px;
+  --radius-control: 8px;
+}
+
+:root {
+  color-scheme: light;
+  --shadow-overlay: 0 10px 28px rgba(30, 26, 22, 0.12), 0 2px 6px rgba(30, 26, 22, 0.06);
+}
+
+:root[data-theme="dark"],
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-paper: #14110E;
+  --color-sunken: #0F0D0B;
+  --color-surface: #1C1814;
+  --color-elevated: #26211B;
+  --color-border: #3A332A;
+  --color-ink: #F3EEE6;
+  --color-ink-secondary: #BDB3A5;
+  --color-ink-muted: #9A9082;
+  --color-accent: #E8603A;
+  --color-accent-hover: #F07750;
+  --color-accent-soft: #3A211A;
+  --color-on-accent: #1A0F0B;
+  --color-success: #6BAA8E;
+  --color-warning: #E0A84A;
+  --color-danger: #E26D63;
+  --color-scrim: rgba(15, 13, 11, 0.65);
+  --shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+@layer base {
+  html {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+  }
+
+  /* 2px accent outline with 2px offset on every focused interactive element */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Subtle 150ms fade animation for modals and toasts */
+@keyframes studio-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-studio-fade {
+  animation: studio-fade-in 150ms ease forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,29 @@
+import { Navigate, Outlet } from 'react-router-dom';
+import Skeleton from '../components/ui/Skeleton';
+import { useAuth } from '../context/AuthContext';
+
+export default function PublicOnlyRoute() {
+  const { isAuthenticated, isInitializing } = useAuth();
+
+  if (isInitializing) {
+    return (
+      <div
+        className="min-h-screen bg-paper flex items-center justify-center p-6"
+        aria-busy="true"
+        aria-label="Loading"
+      >
+        <div className="w-full max-w-sm bg-surface border border-border rounded-xl p-6 space-y-4">
+          <Skeleton className="h-6 w-36" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      </div>
+    );
+  }
+
+  if (isAuthenticated) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <Outlet />;
+}

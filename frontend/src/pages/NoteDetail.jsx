@@ -1,0 +1,266 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  AlertCircle,
+  ArrowLeft,
+  FileQuestion,
+  Pencil,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
+import { deleteNote, fetchNoteById, updateNote } from '../api/notes';
+import DeleteNoteModal from '../components/notes/DeleteNoteModal';
+import FavouriteButton from '../components/notes/FavouriteButton';
+import Button from '../components/ui/Button';
+import EmptyState from '../components/ui/EmptyState';
+import Skeleton from '../components/ui/Skeleton';
+import { useToast } from '../components/ui/Toast';
+import { formatDetailedDate } from '../lib/formatDate';
+
+export default function NoteDetail() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { showToast } = useToast();
+
+  const [note, setNote] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [error, setError] = useState('');
+
+  const [isTogglingFavourite, setIsTogglingFavourite] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const loadNote = useCallback(
+    async (signal) => {
+      setLoading(true);
+      setNotFound(false);
+      setError('');
+
+      try {
+        const data = await fetchNoteById(id, { signal });
+        if (!signal?.aborted) {
+          setNote(data);
+        }
+      } catch (err) {
+        if (signal?.aborted) return;
+        const status = err.response?.status;
+        if (status === 401) return;
+
+        if (status === 404 || status === 422) {
+          setNotFound(true);
+        } else if (!err.response) {
+          setError("Can't reach the server, try again.");
+        } else {
+          const detail = err.response.data?.detail;
+          setError(
+            typeof detail === 'string'
+              ? detail
+              : 'Unable to load this note right now.'
+          );
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [id]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadNote(controller.signal);
+    return () => controller.abort();
+  }, [loadNote]);
+
+  const handleToggleFavourite = async () => {
+    if (!note || isTogglingFavourite) return;
+
+    setIsTogglingFavourite(true);
+    try {
+      const updated = await updateNote(note.id, {
+        is_favourite: !note.is_favourite,
+      });
+      setNote(updated);
+    } catch (err) {
+      if (err.response?.status === 401) return;
+      showToast({
+        title: "Couldn't update favourite",
+        message: 'Your note was left unchanged. Please try again.',
+        variant: 'error',
+      });
+    } finally {
+      setIsTogglingFavourite(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!note || isDeleting) return;
+
+    setIsDeleting(true);
+    try {
+      await deleteNote(note.id);
+      showToast({
+        title: 'Note deleted',
+        message: `'${note.title?.trim() || 'Untitled note'}' was permanently removed.`,
+        variant: 'success',
+      });
+      navigate('/notes', { replace: true });
+    } catch (err) {
+      if (err.response?.status === 401) return;
+      showToast({
+        title: 'Could not delete note',
+        message: !err.response
+          ? "Can't reach the server, try again."
+          : 'Please try again.',
+        variant: 'error',
+      });
+      setIsDeleting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="max-w-[720px] mx-auto space-y-6" aria-busy="true" aria-label="Loading note">
+        <Skeleton className="h-6 w-36" />
+        <div className="bg-surface border border-border rounded-xl p-6 sm:p-10 space-y-4">
+          <Skeleton className="h-10 w-2/3" />
+          <Skeleton className="h-4 w-48" />
+          <div className="pt-4 space-y-2.5">
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-11/12" />
+            <Skeleton className="h-4 w-4/5" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (notFound) {
+    return (
+      <div className="max-w-[720px] mx-auto py-8">
+        <EmptyState
+          icon={FileQuestion}
+          title="Note not found"
+          description="This note doesn't exist or you don't have access to it."
+          action={
+            <Link to="/notes">
+              <Button variant="primary" leftIcon={ArrowLeft}>
+                Back to My Notes
+              </Button>
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="max-w-[720px] mx-auto space-y-6">
+        <Link
+          to="/notes"
+          className="inline-flex items-center gap-2 text-sm font-medium text-ink-secondary hover:text-ink transition-[color] duration-150 ease-in-out"
+        >
+          <ArrowLeft size={18} strokeWidth={1.75} aria-hidden="true" />
+          <span>Back to My Notes</span>
+        </Link>
+
+        <div
+          role="alert"
+          className="bg-surface border border-danger/40 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3">
+            <AlertCircle
+              size={18}
+              strokeWidth={1.75}
+              className="text-danger shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <div className="space-y-1">
+              <h2 className="text-sm font-semibold text-ink">
+                Could not load note
+              </h2>
+              <p className="text-sm text-ink-secondary">{error}</p>
+            </div>
+          </div>
+          <Button variant="secondary" leftIcon={RefreshCw} onClick={() => loadNote()}>
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const title = note?.title?.trim() || 'Untitled note';
+  const hasContent = typeof note?.content === 'string' && note.content.trim().length > 0;
+
+  return (
+    <div className="max-w-[720px] mx-auto space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          to="/notes"
+          className="inline-flex items-center gap-2 text-sm font-medium text-ink-secondary hover:text-ink transition-[color] duration-150 ease-in-out rounded-lg"
+        >
+          <ArrowLeft size={18} strokeWidth={1.75} aria-hidden="true" />
+          <span>Back to My Notes</span>
+        </Link>
+
+        <div className="flex items-center gap-2">
+          <FavouriteButton
+            isFavourite={Boolean(note?.is_favourite)}
+            loading={isTogglingFavourite}
+            onToggle={handleToggleFavourite}
+            className="border border-border bg-surface"
+          />
+          <Link to={`/notes/${note.id}/edit`}>
+            <Button variant="secondary" leftIcon={Pencil}>
+              Edit
+            </Button>
+          </Link>
+          <Button
+            variant="danger"
+            leftIcon={Trash2}
+            onClick={() => setDeleteModalOpen(true)}
+          >
+            Delete
+          </Button>
+        </div>
+      </div>
+
+      <article className="bg-surface border border-border rounded-xl p-6 sm:p-10 space-y-6">
+        <header className="space-y-3 border-b border-border pb-5">
+          <h1 className="font-serif text-[28px] sm:text-[36px] font-semibold text-ink leading-tight break-words">
+            {title}
+          </h1>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted">
+            <span>Created {formatDetailedDate(note?.created_at)}</span>
+            {note?.updated_at ? (
+              <span>Updated {formatDetailedDate(note.updated_at)}</span>
+            ) : null}
+          </div>
+        </header>
+
+        {hasContent ? (
+          <div className="text-base leading-[1.7] text-ink whitespace-pre-wrap break-words">
+            {note.content}
+          </div>
+        ) : (
+          <p className="text-sm text-ink-muted italic">
+            This note has no body text yet.
+          </p>
+        )}
+      </article>
+
+      <DeleteNoteModal
+        isOpen={deleteModalOpen}
+        noteTitle={note?.title}
+        isDeleting={isDeleting}
+        onCancel={() => setDeleteModalOpen(false)}
+        onConfirm={handleConfirmDelete}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,459 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  AlertCircle,
+  ArrowRight,
+  AudioLines,
+  Pencil,
+  RefreshCw,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import {
+  deleteRecording,
+  fetchRecordings,
+  renameRecording,
+  uploadRecording,
+} from '../api/recordings';
+import Badge from '../components/ui/Badge';
+import Button from '../components/ui/Button';
+import EmptyState from '../components/ui/EmptyState';
+import Input from '../components/ui/Input';
+import Modal from '../components/ui/Modal';
+import { SkeletonCard } from '../components/ui/Skeleton';
+import { useToast } from '../components/ui/Toast';
+import { formatDurationMs } from '../lib/audio';
+import { formatNoteDate } from '../lib/formatDate';
+
+const ACCEPTED_AUDIO_EXTENSIONS = ['.mp3', '.wav', '.m4a', '.webm'];
+
+function hasAllowedExtension(filename = '') {
+  const lower = filename.toLowerCase();
+  return ACCEPTED_AUDIO_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
+export default function AudioLibrary() {
+  const { showToast } = useToast();
+  const fileInputRef = useRef(null);
+
+  const [recordings, setRecordings] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadError, setUploadError] = useState('');
+
+  const [recordingToRename, setRecordingToRename] = useState(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [renameError, setRenameError] = useState('');
+  const [isRenaming, setIsRenaming] = useState(false);
+
+  const [recordingToDelete, setRecordingToDelete] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const loadRecordings = useCallback(async (signal) => {
+    setLoading(true);
+    setError('');
+
+    try {
+      const data = await fetchRecordings({ signal });
+      if (!signal?.aborted) {
+        setRecordings(data);
+      }
+    } catch (err) {
+      if (signal?.aborted) return;
+      if (err?.response?.status === 401) return;
+
+      if (!err?.response) {
+        setError("Can't reach the server, try again.");
+      } else {
+        const detail = err.response.data?.detail;
+        setError(
+          typeof detail === 'string'
+            ? detail
+            : 'Unable to load your audio library right now.'
+        );
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadRecordings(controller.signal);
+    return () => controller.abort();
+  }, [loadRecordings]);
+
+  const handleFileSelected = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setUploadError('');
+
+    if (!hasAllowedExtension(file.name)) {
+      setUploadError('Unsupported audio format. Use MP3, WAV, M4A or WebM.');
+      return;
+    }
+
+    setIsUploading(true);
+    setUploadProgress(0);
+
+    try {
+      const created = await uploadRecording(file, {
+        onUploadProgress: (progressEvent) => {
+          if (progressEvent.total) {
+            setUploadProgress(
+              Math.round((progressEvent.loaded / progressEvent.total) * 100)
+            );
+          }
+        },
+      });
+      setRecordings((prev) => [created, ...prev]);
+      showToast({
+        title: 'Audio uploaded',
+        message: `'${created.title}' was added to your library.`,
+        variant: 'success',
+      });
+    } catch (err) {
+      if (err?.response?.status === 401) return;
+
+      const message = !err?.response
+        ? "Can't reach the server, try again."
+        : typeof err.response.data?.detail === 'string'
+        ? err.response.data.detail
+        : 'Unable to upload recording.';
+      setUploadError(message);
+      showToast({
+        title: 'Upload failed',
+        message,
+        variant: 'error',
+      });
+    } finally {
+      setIsUploading(false);
+      setUploadProgress(0);
+    }
+  };
+
+  const openRenameModal = (recording) => {
+    setRecordingToRename(recording);
+    setRenameValue(recording.title || '');
+    setRenameError('');
+  };
+
+  const handleConfirmRename = async (event) => {
+    event.preventDefault();
+    if (!recordingToRename || isRenaming) return;
+
+    const trimmed = renameValue.trim();
+    if (!trimmed) {
+      setRenameError('Title cannot be empty.');
+      return;
+    }
+    if (trimmed.length > 255) {
+      setRenameError('Title must be 255 characters or less.');
+      return;
+    }
+
+    setIsRenaming(true);
+    setRenameError('');
+    try {
+      const updated = await renameRecording(recordingToRename.id, trimmed);
+      setRecordings((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item))
+      );
+      setRecordingToRename(null);
+      showToast({
+        title: 'Recording renamed',
+        message: `Updated title to '${updated.title}'.`,
+        variant: 'success',
+      });
+    } catch (err) {
+      if (err?.response?.status === 401) return;
+      const message = !err?.response
+        ? "Can't reach the server, try again."
+        : typeof err.response.data?.detail === 'string'
+        ? err.response.data.detail
+        : 'Could not rename recording.';
+      setRenameError(message);
+    } finally {
+      setIsRenaming(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!recordingToDelete || isDeleting) return;
+
+    setIsDeleting(true);
+    try {
+      await deleteRecording(recordingToDelete.id);
+      setRecordings((prev) =>
+        prev.filter((item) => item.id !== recordingToDelete.id)
+      );
+      showToast({
+        title: 'Recording deleted',
+        message: `'${recordingToDelete.title}' was permanently removed.`,
+        variant: 'success',
+      });
+      setRecordingToDelete(null);
+    } catch (err) {
+      if (err?.response?.status === 401) return;
+      showToast({
+        title: 'Could not delete recording',
+        message: !err?.response
+          ? "Can't reach the server, try again."
+          : 'Please try again.',
+        variant: 'error',
+      });
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-border pb-5">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2.5">
+            <h1 className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink leading-tight">
+              Audio Library
+            </h1>
+            {!loading && !error ? (
+              <Badge variant="neutral">
+                {recordings.length}{' '}
+                {recordings.length === 1 ? 'recording' : 'recordings'}
+              </Badge>
+            ) : null}
+          </div>
+          <p className="text-sm text-ink-secondary">
+            Upload audio files, play them back, and generate transcripts.
+          </p>
+        </div>
+
+        <div className="shrink-0">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".mp3,.wav,.m4a,.webm,audio/*"
+            onChange={handleFileSelected}
+            className="sr-only"
+            aria-label="Upload audio file"
+          />
+          <Button
+            variant="primary"
+            leftIcon={Upload}
+            loading={isUploading}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            {isUploading
+              ? uploadProgress > 0
+                ? `Uploading ${uploadProgress}%`
+                : 'Uploading...'
+              : 'Upload Audio'}
+          </Button>
+        </div>
+      </header>
+
+      {uploadError ? (
+        <div
+          role="alert"
+          className="bg-surface border border-danger/40 rounded-xl p-4 flex items-start gap-3"
+        >
+          <AlertCircle
+            size={18}
+            strokeWidth={1.75}
+            className="text-danger shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <p className="text-sm text-danger">{uploadError}</p>
+        </div>
+      ) : null}
+
+      {loading ? (
+        <div
+          aria-busy="true"
+          aria-label="Loading audio library"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+        >
+          {[0, 1, 2].map((idx) => (
+            <SkeletonCard key={idx} />
+          ))}
+        </div>
+      ) : error ? (
+        <div
+          role="alert"
+          className="bg-surface border border-danger/40 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3">
+            <AlertCircle
+              size={18}
+              strokeWidth={1.75}
+              className="text-danger shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <div className="space-y-1">
+              <h2 className="text-sm font-semibold text-ink">
+                Could not load audio library
+              </h2>
+              <p className="text-sm text-ink-secondary">{error}</p>
+            </div>
+          </div>
+          <Button
+            variant="secondary"
+            leftIcon={RefreshCw}
+            onClick={() => loadRecordings()}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : recordings.length === 0 ? (
+        <EmptyState
+          icon={AudioLines}
+          title="No recordings uploaded yet"
+          description="Upload an MP3, WAV, M4A, or WebM audio file to listen and transcribe it."
+          action={
+            <Button
+              variant="primary"
+              leftIcon={Upload}
+              loading={isUploading}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Upload Audio
+            </Button>
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {recordings.map((recording) => {
+            const durationLabel = formatDurationMs(
+              Math.round((recording.duration || 0) * 1000)
+            );
+            return (
+              <article
+                key={recording.id}
+                className="bg-surface border border-border hover:border-ink-muted rounded-xl p-5 flex flex-col justify-between gap-4 transition-[border-color] duration-150 ease-in-out"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <Link
+                      to={`/recordings/${recording.id}`}
+                      className="font-serif text-lg font-semibold text-ink hover:text-accent transition-[color] duration-150 ease-in-out line-clamp-2 rounded"
+                    >
+                      {recording.title}
+                    </Link>
+                    <Badge variant="neutral" className="shrink-0">
+                      {recording.source || 'uploaded'}
+                    </Badge>
+                  </div>
+
+                  <div className="flex items-center gap-3 text-xs text-ink-muted">
+                    <span className="font-mono">{durationLabel}</span>
+                    <span>·</span>
+                    <span>{formatNoteDate(recording.created_at)}</span>
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-border/70 flex items-center justify-between gap-2">
+                  <Link
+                    to={`/recordings/${recording.id}`}
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:text-accent-hover transition-[color] duration-150 ease-in-out rounded"
+                  >
+                    <span>Open &amp; Transcribe</span>
+                    <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
+                  </Link>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => openRenameModal(recording)}
+                      aria-label={`Rename ${recording.title}`}
+                      title="Rename recording"
+                      className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-sunken transition-[color,background-color] duration-150 ease-in-out cursor-pointer"
+                    >
+                      <Pencil size={18} strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRecordingToDelete(recording)}
+                      aria-label={`Delete ${recording.title}`}
+                      title="Delete recording"
+                      className="p-1.5 rounded-lg text-ink-muted hover:text-danger hover:bg-danger/10 transition-[color,background-color] duration-150 ease-in-out cursor-pointer"
+                    >
+                      <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Rename Modal */}
+      <Modal
+        isOpen={Boolean(recordingToRename)}
+        onClose={isRenaming ? undefined : () => setRecordingToRename(null)}
+        title="Rename recording"
+        description="Update the display title for this audio recording."
+      >
+        <form onSubmit={handleConfirmRename} className="space-y-4">
+          <Input
+            label="Recording title"
+            value={renameValue}
+            maxLength={255}
+            onChange={(e) => {
+              setRenameValue(e.target.value);
+              if (renameError) setRenameError('');
+            }}
+            error={renameError}
+            disabled={isRenaming}
+            autoFocus
+          />
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <Button
+              variant="secondary"
+              onClick={() => setRecordingToRename(null)}
+              disabled={isRenaming}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={isRenaming}>
+              Save Title
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Delete Confirmation Modal */}
+      <Modal
+        isOpen={Boolean(recordingToDelete)}
+        onClose={isDeleting ? undefined : () => setRecordingToDelete(null)}
+        title={`Delete '${recordingToDelete?.title || 'recording'}'?`}
+        description="This action is permanent and removes both the audio file and any saved transcription."
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setRecordingToDelete(null)}
+              disabled={isDeleting}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={handleConfirmDelete}
+              loading={isDeleting}
+            >
+              Delete Recording
+            </Button>
+          </>
+        }
+      />
+    </div>
+  );
+}

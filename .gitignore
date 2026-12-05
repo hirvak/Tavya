@@ -1,0 +1,28 @@
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node
+node_modules/
+dist/
+
+# IDE
+.vscode/
+
+# Audio and generated files
+backend/storage/
+*.wav
+*.mp3
+*.webm
+*.m4a
+
+# Python testing
+.pytest_cache/
+.coverage
