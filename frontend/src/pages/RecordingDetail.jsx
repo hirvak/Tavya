@@ -26,7 +26,7 @@ import Modal from '../components/ui/Modal';
 import Skeleton from '../components/ui/Skeleton';
 import { useToast } from '../components/ui/Toast';
 import { useTranscription } from '../hooks/useTranscription';
-import { formatDurationMs } from '../lib/audio';
+import { formatDurationMs, getRecordingSourceMeta } from '../lib/audio';
 import { formatDetailedDate } from '../lib/formatDate';
 
 function findActiveSegmentId(segments, currentTimeSec) {
@@ -406,6 +406,7 @@ export default function RecordingDetail() {
   }
 
   const maxSliderMs = Math.max(totalDurationMs, 100);
+  const sourceMeta = getRecordingSourceMeta(recording.source);
 
   return (
     <div className="space-y-6">
@@ -441,11 +442,11 @@ export default function RecordingDetail() {
               <h1 className="font-serif text-[26px] sm:text-[28px] font-semibold text-ink leading-tight break-words">
                 {recording.title}
               </h1>
-              <Badge variant="neutral">{recording.source || 'uploaded'}</Badge>
+              <Badge variant={sourceMeta.variant}>{sourceMeta.label}</Badge>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
-              <span>Uploaded {formatDetailedDate(recording.created_at)}</span>
+              <span>Created {formatDetailedDate(recording.created_at)}</span>
               <span>·</span>
               <span className="font-mono">
                 Duration {formatDurationMs(totalDurationMs)}

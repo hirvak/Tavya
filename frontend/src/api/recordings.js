@@ -1,5 +1,8 @@
 import apiClient from './client';
 
+export const UPLOAD_TIMEOUT_MS = 120000;
+const ALLOWED_RECORDING_SOURCES = new Set(['uploaded', 'recorded']);
+
 /**
  * Fetches all audio recordings belonging to the authenticated user.
  * Trailing slash is required by the FastAPI router.
@@ -11,14 +14,33 @@ export async function fetchRecordings({ signal } = {}) {
 
 /**
  * Uploads an audio file (.mp3, .wav, .m4a, .webm) for the authenticated user.
+ * Optionally accepts `title` and `source` ('uploaded' | 'recorded') metadata.
  */
-export async function uploadRecording(file, { signal, onUploadProgress } = {}) {
+export async function uploadRecording(
+  file,
+  { title, source, signal, onUploadProgress, timeout = UPLOAD_TIMEOUT_MS } = {}
+) {
   const formData = new FormData();
   formData.append('file', file);
+
+  if (typeof title === 'string') {
+    const trimmedTitle = title.trim();
+    if (trimmedTitle) {
+      formData.append('title', trimmedTitle);
+    }
+  }
+
+  if (source !== undefined && source !== null && source !== '') {
+    if (!ALLOWED_RECORDING_SOURCES.has(source)) {
+      throw new Error('Recording source must be "uploaded" or "recorded".');
+    }
+    formData.append('source', source);
+  }
 
   const response = await apiClient.post('/recordings/upload', formData, {
     signal,
     onUploadProgress,
+    timeout,
   });
   return response.data;
 }

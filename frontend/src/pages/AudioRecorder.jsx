@@ -1,10 +1,24 @@
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Info, MicOff, ShieldAlert } from 'lucide-react';
+import { uploadRecording } from '../api/recordings';
+import { startTranscription } from '../api/transcriptions';
 import AudioPreviewCard from '../components/recorder/AudioPreviewCard';
 import RecorderControls from '../components/recorder/RecorderControls';
+import SaveRecordingCard from '../components/recorder/SaveRecordingCard';
 import WaveformVisualizer from '../components/recorder/WaveformVisualizer';
 import Badge from '../components/ui/Badge';
+import Button from '../components/ui/Button';
+import Modal from '../components/ui/Modal';
 import { useToast } from '../components/ui/Toast';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
+import {
+  MAX_RECORDING_SIZE_BYTES,
+  MAX_RECORDING_SIZE_MB,
+  formatFileSize,
+  validateRecordingFormat,
+} from '../lib/audio';
+import { formatDetailedDate } from '../lib/formatDate';
 
 const PERMISSION_DISPLAY = {
   prompt: {
@@ -39,7 +53,19 @@ const PERMISSION_DISPLAY = {
   },
 };
 
+function extractApiError(err, fallbackMessage) {
+  if (!err?.response) {
+    return "Can't reach the server, try again.";
+  }
+  const detail = err.response.data?.detail;
+  if (typeof detail === 'string' && detail.trim()) {
+    return detail;
+  }
+  return fallbackMessage;
+}
+
 export default function AudioRecorder() {
+  const navigate = useNavigate();
   const { showToast } = useToast();
   const {
     isSupported,
@@ -56,17 +82,68 @@ export default function AudioRecorder() {
     deleteRecording,
   } = useAudioRecorder();
 
+  const [title, setTitle] = useState('');
+  const [titleError, setTitleError] = useState('');
+  const [saveAction, setSaveAction] = useState(null); // null | 'save' | 'transcribe' | 'retry-transcription'
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [saveError, setSaveError] = useState('');
+  const [savedRecording, setSavedRecording] = useState(null);
+  const [transcriptionError, setTranscriptionError] = useState('');
+  const [discardAction, setDiscardAction] = useState(null); // null | 'delete' | 'rerecord'
+
+  const isSubmittingRef = useRef(false);
+  const savedRecordingRef = useRef(null);
+
+  useEffect(() => {
+    isSubmittingRef.current = false;
+    savedRecordingRef.current = null;
+    setSaveAction(null);
+    setUploadProgress(0);
+    setSaveError('');
+    setSavedRecording(null);
+    setTranscriptionError('');
+    setTitleError('');
+    setDiscardAction(null);
+
+    if (recording) {
+      setTitle(`Voice recording - ${formatDetailedDate(recording.createdAt)}`);
+    } else {
+      setTitle('');
+    }
+  }, [recording]);
+
+  const isBusy = saveAction !== null;
+  const hasActiveRecording =
+    status === 'recording' || status === 'paused' || status === 'stopping';
+  const hasUnsavedRecording =
+    status === 'stopped' && Boolean(recording) && !savedRecording;
+  const shouldWarnBeforeUnload = hasActiveRecording || hasUnsavedRecording;
+
+  useEffect(() => {
+    if (!shouldWarnBeforeUnload) return undefined;
+
+    const handleBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [shouldWarnBeforeUnload]);
+
   const permInfo = PERMISSION_DISPLAY[permissionState] || PERMISSION_DISPLAY.prompt;
   const PermIcon = permInfo.icon;
 
   const handleDownload = () => {
-    if (!recording?.url) return;
+    if (!recording?.url || isBusy) return;
 
     const timestamp = new Date()
       .toISOString()
       .replace(/[:.]/g, '-')
       .slice(0, 19);
-    const filename = `voicenote-${timestamp}.${recording.extension}`;
+    const filename = recording.extension
+      ? `voicenote-${timestamp}.${recording.extension}`
+      : `voicenote-${timestamp}`;
 
     const anchor = document.createElement('a');
     anchor.href = recording.url;
@@ -82,13 +159,245 @@ export default function AudioRecorder() {
     });
   };
 
-  const handleDelete = () => {
+  const handleRequestRerecord = () => {
+    if (isBusy) return;
+    if (hasUnsavedRecording) {
+      setDiscardAction('rerecord');
+      return;
+    }
+    startRecording();
+  };
+
+  const handleRequestDelete = () => {
+    if (isBusy) return;
+    if (hasUnsavedRecording) {
+      setDiscardAction('delete');
+      return;
+    }
     deleteRecording();
     showToast({
       title: 'Recording cleared',
       message: 'You can start a new recording whenever you are ready.',
       variant: 'info',
     });
+  };
+
+  const handleConfirmDiscard = () => {
+    const action = discardAction;
+    setDiscardAction(null);
+
+    if (action === 'rerecord') {
+      startRecording();
+      return;
+    }
+
+    if (action === 'delete') {
+      deleteRecording();
+      showToast({
+        title: 'Recording discarded',
+        message: 'The unsaved recording was removed from this session.',
+        variant: 'info',
+      });
+    }
+  };
+
+  const validateForUpload = () => {
+    if (!recording?.blob || recording.sizeBytes <= 0) {
+      setSaveError('This recording is empty and cannot be uploaded.');
+      return null;
+    }
+
+    const formatCheck = validateRecordingFormat(recording.mimeType);
+    if (!formatCheck.valid) {
+      setSaveError(formatCheck.error);
+      return null;
+    }
+
+    if (recording.sizeBytes > MAX_RECORDING_SIZE_BYTES) {
+      setSaveError(
+        `This recording (${formatFileSize(
+          recording.sizeBytes
+        )}) exceeds the ${MAX_RECORDING_SIZE_MB} MB upload limit.`
+      );
+      return null;
+    }
+
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      setTitleError('Recording title cannot be blank.');
+      return null;
+    }
+    if (trimmedTitle.length > 255) {
+      setTitleError('Title must be 255 characters or less.');
+      return null;
+    }
+
+    return {
+      trimmedTitle,
+      extension: formatCheck.extension,
+    };
+  };
+
+  const uploadCurrentRecording = async ({ trimmedTitle, extension }) => {
+    const timestamp = new Date(recording.createdAt || Date.now())
+      .toISOString()
+      .replace(/[:.]/g, '-')
+      .slice(0, 19);
+    const filename = `voicenote-${timestamp}.${extension}`;
+    const audioFile = new File([recording.blob], filename, {
+      type: recording.mimeType || recording.blob.type,
+    });
+
+    const created = await uploadRecording(audioFile, {
+      title: trimmedTitle,
+      source: 'recorded',
+      onUploadProgress: (progressEvent) => {
+        if (progressEvent.total) {
+          setUploadProgress(
+            Math.min(
+              100,
+              Math.round((progressEvent.loaded / progressEvent.total) * 100)
+            )
+          );
+        }
+      },
+    });
+
+    savedRecordingRef.current = created;
+    setSavedRecording(created);
+    return created;
+  };
+
+  const handleSaveToLibrary = async () => {
+    if (isSubmittingRef.current || savedRecordingRef.current) return;
+
+    setSaveError('');
+    setTitleError('');
+    setTranscriptionError('');
+
+    const validated = validateForUpload();
+    if (!validated) return;
+
+    isSubmittingRef.current = true;
+    setSaveAction('save');
+    setUploadProgress(0);
+
+    try {
+      const created = await uploadCurrentRecording(validated);
+      showToast({
+        title: 'Recording saved',
+        message: `'${created.title}' was added to your Audio Library.`,
+        variant: 'success',
+      });
+    } catch (err) {
+      if (err?.response?.status === 401) return;
+      const message = extractApiError(
+        err,
+        'Unable to save recording. Please try again.'
+      );
+      setSaveError(message);
+      showToast({
+        title: 'Save failed',
+        message,
+        variant: 'error',
+      });
+    } finally {
+      isSubmittingRef.current = false;
+      setSaveAction(null);
+      setUploadProgress(0);
+    }
+  };
+
+  const queueTranscriptionAndOpen = async (targetRecording) => {
+    try {
+      await startTranscription(targetRecording.id, null);
+      showToast({
+        title: 'Recording saved & queued',
+        message: 'Transcription has been queued.',
+        variant: 'success',
+      });
+      navigate(`/recordings/${targetRecording.id}`);
+    } catch (err) {
+      if (err?.response?.status === 401) return;
+      const message = extractApiError(
+        err,
+        'Could not start transcription automatically. Open the recording or retry below.'
+      );
+      setTranscriptionError(message);
+      showToast({
+        title: 'Recording saved, transcription failed to start',
+        message,
+        variant: 'error',
+      });
+    }
+  };
+
+  const handleSaveAndTranscribe = async () => {
+    if (isSubmittingRef.current) return;
+
+    setSaveError('');
+    setTitleError('');
+    setTranscriptionError('');
+
+    let targetRecording = savedRecordingRef.current;
+
+    if (!targetRecording) {
+      const validated = validateForUpload();
+      if (!validated) return;
+
+      isSubmittingRef.current = true;
+      setSaveAction('transcribe');
+      setUploadProgress(0);
+
+      try {
+        targetRecording = await uploadCurrentRecording(validated);
+      } catch (err) {
+        if (err?.response?.status === 401) return;
+        const message = extractApiError(
+          err,
+          'Unable to upload recording. Please try again.'
+        );
+        setSaveError(message);
+        showToast({
+          title: 'Upload failed',
+          message,
+          variant: 'error',
+        });
+        return;
+      } finally {
+        if (!savedRecordingRef.current) {
+          isSubmittingRef.current = false;
+          setSaveAction(null);
+          setUploadProgress(0);
+        }
+      }
+    } else {
+      isSubmittingRef.current = true;
+      setSaveAction('retry-transcription');
+    }
+
+    try {
+      await queueTranscriptionAndOpen(targetRecording);
+    } finally {
+      isSubmittingRef.current = false;
+      setSaveAction(null);
+      setUploadProgress(0);
+    }
+  };
+
+  const handleRetryTranscription = async () => {
+    if (isSubmittingRef.current || !savedRecordingRef.current) return;
+
+    isSubmittingRef.current = true;
+    setSaveAction('retry-transcription');
+    setTranscriptionError('');
+
+    try {
+      await queueTranscriptionAndOpen(savedRecordingRef.current);
+    } finally {
+      isSubmittingRef.current = false;
+      setSaveAction(null);
+    }
   };
 
   return (
@@ -99,8 +408,8 @@ export default function AudioRecorder() {
             Audio Recorder
           </h1>
           <p className="text-sm text-ink-secondary">
-            Capture voice memos directly in your browser, preview playback, and
-            download locally.
+            Capture voice memos in your browser, preview playback, and save them
+            to your Audio Library to transcribe.
           </p>
         </div>
 
@@ -161,18 +470,70 @@ export default function AudioRecorder() {
           status={status}
           isSupported={isSupported}
           hasRecording={Boolean(recording)}
-          onStart={startRecording}
+          isBusy={isBusy}
+          onStart={handleRequestRerecord}
           onPause={pauseRecording}
           onResume={resumeRecording}
           onStop={stopRecording}
           onDownload={handleDownload}
-          onDelete={handleDelete}
+          onDelete={handleRequestDelete}
         />
       </section>
 
       {status === 'stopped' && recording ? (
-        <AudioPreviewCard recording={recording} />
+        <>
+          <AudioPreviewCard
+            recording={recording}
+            isSaved={Boolean(savedRecording)}
+          />
+
+          <SaveRecordingCard
+            recording={recording}
+            title={title}
+            titleError={titleError}
+            onTitleChange={(nextValue) => {
+              setTitle(nextValue);
+              if (titleError) setTitleError('');
+              if (saveError) setSaveError('');
+            }}
+            saveAction={saveAction}
+            uploadProgress={uploadProgress}
+            saveError={saveError}
+            savedRecording={savedRecording}
+            transcriptionError={transcriptionError}
+            onSave={handleSaveToLibrary}
+            onSaveAndTranscribe={handleSaveAndTranscribe}
+            onRetryTranscription={handleRetryTranscription}
+            onOpenRecording={(recordingId) =>
+              navigate(`/recordings/${recordingId}`)
+            }
+            onOpenLibrary={() => navigate('/library')}
+          />
+        </>
       ) : null}
+
+      <Modal
+        isOpen={Boolean(discardAction)}
+        onClose={() => setDiscardAction(null)}
+        title={
+          discardAction === 'rerecord'
+            ? 'Replace unsaved recording?'
+            : 'Discard unsaved recording?'
+        }
+        description="This recording has not been saved to your Audio Library yet. Continuing will permanently discard it from this browser session."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setDiscardAction(null)}>
+              Keep Recording
+            </Button>
+            <Button variant="danger" onClick={handleConfirmDiscard}>
+              {discardAction === 'rerecord'
+                ? 'Discard & Re-record'
+                : 'Discard Recording'}
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }

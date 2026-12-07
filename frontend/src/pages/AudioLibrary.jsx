@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
   AudioLines,
+  Mic,
   Pencil,
   RefreshCw,
   Trash2,
@@ -22,7 +23,7 @@ import Input from '../components/ui/Input';
 import Modal from '../components/ui/Modal';
 import { SkeletonCard } from '../components/ui/Skeleton';
 import { useToast } from '../components/ui/Toast';
-import { formatDurationMs } from '../lib/audio';
+import { formatDurationMs, getRecordingSourceMeta } from '../lib/audio';
 import { formatNoteDate } from '../lib/formatDate';
 
 const ACCEPTED_AUDIO_EXTENSIONS = ['.mp3', '.wav', '.m4a', '.webm'];
@@ -33,6 +34,7 @@ function hasAllowedExtension(filename = '') {
 }
 
 export default function AudioLibrary() {
+  const navigate = useNavigate();
   const { showToast } = useToast();
   const fileInputRef = useRef(null);
 
@@ -234,7 +236,7 @@ export default function AudioLibrary() {
           </p>
         </div>
 
-        <div className="shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <input
             ref={fileInputRef}
             type="file"
@@ -243,6 +245,14 @@ export default function AudioLibrary() {
             className="sr-only"
             aria-label="Upload audio file"
           />
+          <Button
+            variant="secondary"
+            leftIcon={Mic}
+            disabled={isUploading}
+            onClick={() => navigate('/record')}
+          >
+            Record Audio
+          </Button>
           <Button
             variant="primary"
             leftIcon={Upload}
@@ -314,16 +324,26 @@ export default function AudioLibrary() {
         <EmptyState
           icon={AudioLines}
           title="No recordings uploaded yet"
-          description="Upload an MP3, WAV, M4A, or WebM audio file to listen and transcribe it."
+          description="Record in your browser or upload an MP3, WAV, M4A, or WebM audio file to listen and transcribe it."
           action={
-            <Button
-              variant="primary"
-              leftIcon={Upload}
-              loading={isUploading}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              Upload Audio
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <Button
+                variant="primary"
+                leftIcon={Upload}
+                loading={isUploading}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Upload Audio
+              </Button>
+              <Button
+                variant="secondary"
+                leftIcon={Mic}
+                disabled={isUploading}
+                onClick={() => navigate('/record')}
+              >
+                Record Audio
+              </Button>
+            </div>
           }
         />
       ) : (
@@ -332,6 +352,7 @@ export default function AudioLibrary() {
             const durationLabel = formatDurationMs(
               Math.round((recording.duration || 0) * 1000)
             );
+            const sourceMeta = getRecordingSourceMeta(recording.source);
             return (
               <article
                 key={recording.id}
@@ -345,8 +366,8 @@ export default function AudioLibrary() {
                     >
                       {recording.title}
                     </Link>
-                    <Badge variant="neutral" className="shrink-0">
-                      {recording.source || 'uploaded'}
+                    <Badge variant={sourceMeta.variant} className="shrink-0">
+                      {sourceMeta.label}
                     </Badge>
                   </div>
 

@@ -14,6 +14,7 @@ import NotFound from '../pages/NotFound';
 import RecordingDetail from '../pages/RecordingDetail';
 import Register from '../pages/Register';
 import { SettingsPlaceholder } from '../pages/Stage2WorkspacePages';
+import TextToSpeech from '../pages/TextToSpeech';
 import ProtectedRoute from './ProtectedRoute';
 import PublicOnlyRoute from './PublicOnlyRoute';
 
@@ -41,6 +42,7 @@ export default function AppRoutes() {
             <Route path="/notes/:id/edit" element={<NoteEdit />} />
             <Route path="/record" element={<AudioRecorder />} />
             <Route path="/library" element={<AudioLibrary />} />
+            <Route path="/text-to-speech" element={<TextToSpeech />} />
             <Route path="/recordings/:id" element={<RecordingDetail />} />
             <Route path="/settings" element={<SettingsPlaceholder />} />
           </Route>

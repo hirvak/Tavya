@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  getFileExtensionForMime,
   getSupportedAudioMimeType,
   isAudioRecordingSupported,
   mapMicrophoneError,
+  validateRecordingFormat,
 } from '../lib/audio';
 
 const BAR_COUNT = 28;
@@ -12,7 +12,7 @@ const IDLE_LEVELS = Array.from({ length: BAR_COUNT }, () => 0.12);
 export function useAudioRecorder() {
   const isSupported = isAudioRecordingSupported();
 
-  const [status, setStatus] = useState('idle'); // 'idle' | 'recording' | 'paused' | 'stopped'
+  const [status, setStatus] = useState('idle'); // 'idle' | 'recording' | 'paused' | 'stopping' | 'stopped'
   const [permissionState, setPermissionState] = useState(
     isSupported ? 'prompt' : 'unsupported'
   );
@@ -31,6 +31,8 @@ export function useAudioRecorder() {
   const activeStartRef = useRef(0);
   const accumulatedMsRef = useRef(0);
   const objectUrlRef = useRef(null);
+  const isStartingRef = useRef(false);
+  const isStoppingRef = useRef(false);
   const isUnmountedRef = useRef(false);
 
   const stopTimer = useCallback(() => {
@@ -169,23 +171,34 @@ export function useAudioRecorder() {
   }, [stopTimer, stopVisualizer, stopMediaTracks, revokeCurrentUrl]);
 
   const startRecording = useCallback(async () => {
+    if (isStartingRef.current || isStoppingRef.current) return;
+    if (
+      mediaRecorderRef.current &&
+      mediaRecorderRef.current.state !== 'inactive'
+    ) {
+      return;
+    }
+
     if (!isSupported) {
       setPermissionState('unsupported');
       setError('Audio recording is not supported in this browser.');
       return;
     }
 
+    isStartingRef.current = true;
     setError('');
     revokeCurrentUrl();
     setRecording(null);
     chunksRef.current = [];
     accumulatedMsRef.current = 0;
+    activeStartRef.current = 0;
     setDurationMs(0);
 
     let stream = null;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (err) {
+      isStartingRef.current = false;
       const mapped = mapMicrophoneError(err);
       setPermissionState(mapped.permission);
       setError(mapped.message);
@@ -194,6 +207,7 @@ export function useAudioRecorder() {
     }
 
     if (isUnmountedRef.current) {
+      isStartingRef.current = false;
       stream.getTracks().forEach((t) => t.stop());
       return;
     }
@@ -212,6 +226,7 @@ export function useAudioRecorder() {
       try {
         recorder = new window.MediaRecorder(stream);
       } catch (fallbackErr) {
+        isStartingRef.current = false;
         stopMediaTracks();
         setError(
           fallbackErr?.message ||
@@ -231,54 +246,70 @@ export function useAudioRecorder() {
     };
 
     recorder.onerror = () => {
+      isStartingRef.current = false;
+      isStoppingRef.current = false;
       if (isUnmountedRef.current) return;
       stopTimer();
       stopVisualizer();
       stopMediaTracks();
+      mediaRecorderRef.current = null;
+      chunksRef.current = [];
       setStatus('idle');
       setLevels(IDLE_LEVELS);
       setError('An error occurred while recording audio. Please try again.');
     };
 
     recorder.onstop = () => {
+      isStartingRef.current = false;
+      isStoppingRef.current = false;
       stopTimer();
       stopVisualizer();
       stopMediaTracks();
+      mediaRecorderRef.current = null;
 
       if (isUnmountedRef.current) {
         chunksRef.current = [];
         return;
       }
 
-      const finalMime =
-        recorder.mimeType || preferredMime || chunksRef.current[0]?.type || 'audio/webm';
-      const blob = new Blob(chunksRef.current, { type: finalMime });
+      const chunks = chunksRef.current;
       chunksRef.current = [];
+
+      const firstChunkType = chunks.find((chunk) => chunk?.type)?.type || '';
+      const detectedMime = recorder.mimeType || firstChunkType || preferredMime || '';
+      const rawBlob = detectedMime
+        ? new Blob(chunks, { type: detectedMime })
+        : new Blob(chunks);
 
       const finalDuration =
         accumulatedMsRef.current +
         (activeStartRef.current ? Date.now() - activeStartRef.current : 0);
       activeStartRef.current = 0;
 
-      if (blob.size === 0) {
+      if (rawBlob.size === 0) {
         setStatus('idle');
         setLevels(IDLE_LEVELS);
         setError('No audio data was captured. Please try recording again.');
         return;
       }
 
+      const actualMime = rawBlob.type || detectedMime || '';
+      const formatCheck = validateRecordingFormat(actualMime);
+
       revokeCurrentUrl();
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(rawBlob);
       objectUrlRef.current = url;
 
       setDurationMs(finalDuration);
       setLevels(IDLE_LEVELS);
       setRecording({
-        blob,
+        blob: rawBlob,
         url,
-        mimeType: finalMime,
-        extension: getFileExtensionForMime(finalMime),
-        sizeBytes: blob.size,
+        mimeType: actualMime,
+        extension: formatCheck.extension,
+        isUploadSupported: formatCheck.valid,
+        formatError: formatCheck.error,
+        sizeBytes: rawBlob.size,
         durationMs: finalDuration,
         createdAt: new Date().toISOString(),
       });
@@ -287,11 +318,14 @@ export function useAudioRecorder() {
 
     try {
       recorder.start(250);
+      isStartingRef.current = false;
       setStatus('recording');
       startTimer();
       startVisualizer(stream);
     } catch (startErr) {
+      isStartingRef.current = false;
       stopMediaTracks();
+      mediaRecorderRef.current = null;
       setError(startErr?.message || 'Could not start recording.');
       setStatus('idle');
     }
@@ -354,24 +388,43 @@ export function useAudioRecorder() {
 
   const stopRecording = useCallback(() => {
     const recorder = mediaRecorderRef.current;
-    if (!recorder || recorder.state === 'inactive') return;
+    if (!recorder || recorder.state === 'inactive' || isStoppingRef.current) {
+      return;
+    }
+
+    isStoppingRef.current = true;
+    if (recorder.state === 'paused') {
+      activeStartRef.current = 0;
+    } else if (activeStartRef.current) {
+      accumulatedMsRef.current += Date.now() - activeStartRef.current;
+      activeStartRef.current = 0;
+    }
+
+    stopTimer();
+    setDurationMs(accumulatedMsRef.current);
+    setStatus('stopping');
 
     try {
-      if (recorder.state === 'paused') {
-        activeStartRef.current = 0;
-      }
       recorder.stop();
     } catch (err) {
+      isStoppingRef.current = false;
       stopTimer();
       stopVisualizer();
       stopMediaTracks();
+      mediaRecorderRef.current = null;
       setError(err?.message || 'Could not stop recording.');
       setStatus('idle');
     }
   }, [stopMediaTracks, stopTimer, stopVisualizer]);
 
   const deleteRecording = useCallback(() => {
+    isStartingRef.current = false;
+    isStoppingRef.current = false;
+    stopTimer();
+    stopVisualizer();
+    stopMediaTracks();
     revokeCurrentUrl();
+    chunksRef.current = [];
     setRecording(null);
     accumulatedMsRef.current = 0;
     activeStartRef.current = 0;
@@ -379,7 +432,7 @@ export function useAudioRecorder() {
     setLevels(IDLE_LEVELS);
     setError('');
     setStatus('idle');
-  }, [revokeCurrentUrl]);
+  }, [revokeCurrentUrl, stopMediaTracks, stopTimer, stopVisualizer]);
 
   return {
     isSupported,

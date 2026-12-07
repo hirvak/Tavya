@@ -5,6 +5,7 @@ const STATUS_META = {
   idle: { label: 'Ready', badgeVariant: 'neutral' },
   recording: { label: 'Recording', badgeVariant: 'accent' },
   paused: { label: 'Paused', badgeVariant: 'warning' },
+  stopping: { label: 'Finalizing...', badgeVariant: 'warning' },
   stopped: { label: 'Recorded', badgeVariant: 'success' },
 };
 

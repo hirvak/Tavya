@@ -5,6 +5,7 @@ export default function RecorderControls({
   status,
   isSupported,
   hasRecording,
+  isBusy = false,
   onStart,
   onPause,
   onResume,
@@ -20,7 +21,7 @@ export default function RecorderControls({
           size="lg"
           leftIcon={Mic}
           onClick={onStart}
-          disabled={!isSupported}
+          disabled={!isSupported || isBusy}
         >
           Start Recording
         </Button>
@@ -54,6 +55,16 @@ export default function RecorderControls({
     );
   }
 
+  if (status === 'stopping') {
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <Button variant="secondary" size="lg" loading disabled>
+          Finalizing recording...
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-wrap items-center justify-center gap-3">
       <Button
@@ -61,7 +72,7 @@ export default function RecorderControls({
         size="md"
         leftIcon={RotateCcw}
         onClick={onStart}
-        disabled={!isSupported}
+        disabled={!isSupported || isBusy}
       >
         Re-record
       </Button>
@@ -70,7 +81,7 @@ export default function RecorderControls({
         size="md"
         leftIcon={Download}
         onClick={onDownload}
-        disabled={!hasRecording}
+        disabled={!hasRecording || isBusy}
       >
         Download Recording
       </Button>
@@ -79,7 +90,7 @@ export default function RecorderControls({
         size="md"
         leftIcon={Trash2}
         onClick={onDelete}
-        disabled={!hasRecording}
+        disabled={!hasRecording || isBusy}
       >
         Delete
       </Button>

@@ -10,12 +10,6 @@ import {
   Volume2,
 } from 'lucide-react';
 import BrandMark from './BrandMark';
-import Badge from '../ui/Badge';
-
-const AUDIO_ITEMS = [
-  { label: 'Text to Speech', icon: Volume2 },
-  { label: 'Speech to Text', icon: Mic },
-];
 
 export default function Sidebar({ user = null, onNavigate, onLogout }) {
   const location = useLocation();
@@ -197,22 +191,31 @@ export default function Sidebar({ user = null, onNavigate, onLogout }) {
                 </>
               </NavLink>
             </li>
-            {AUDIO_ITEMS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <li key={item.label}>
-                  <div
-                    aria-disabled="true"
-                    title="Planned for future backend phase"
-                    className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-ink-muted cursor-not-allowed select-none"
-                  >
-                    <Icon size={18} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
-                    <span className="flex-1 truncate">{item.label}</span>
-                    <Badge variant="soon">Soon</Badge>
-                  </div>
-                </li>
-              );
-            })}
+            <li>
+              <NavLink
+                to="/text-to-speech"
+                onClick={onNavigate}
+                className={({ isActive }) => linkClass(isActive)}
+              >
+                {({ isActive }) => (
+                  <>
+                    {isActive ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-1.5 bottom-1.5 w-0.5 bg-accent rounded-full"
+                      />
+                    ) : null}
+                    <Volume2
+                      size={18}
+                      strokeWidth={1.75}
+                      className={`shrink-0 ${isActive ? 'text-accent' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span className="flex-1 truncate">Text to Speech</span>
+                  </>
+                )}
+              </NavLink>
+            </li>
           </ul>
         </div>
       </nav>

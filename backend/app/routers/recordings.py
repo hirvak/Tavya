@@ -1,12 +1,18 @@
+
 import mimetypes
-
-from fastapi.responses import FileResponse
-
-from app.schemas.recording import RecordingUpdate
-from app.services.storage_service import delete_audio_file
 from pathlib import Path
+from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+    status,
+)
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -14,9 +20,9 @@ from app.db import get_db
 from app.dependencies import get_current_user
 from app.models.user import User
 from app.models.recording import Recording
-from app.schemas.recording import RecordingResponse
-from app.services.storage_service import save_audio_file
+from app.schemas.recording import RecordingResponse, RecordingUpdate
 from app.services.audio_processing import get_audio_metadata
+from app.services.storage_service import save_audio_file, delete_audio_file
 
 
 router = APIRouter(
@@ -35,6 +41,8 @@ ALLOWED_EXTENSIONS = {".mp3", ".wav", ".m4a", ".webm"}
 )
 async def upload_recording(
     file: UploadFile = File(...),
+    title: str | None = Form(default=None, max_length=255),
+    source: Literal["uploaded", "recorded"] = Form(default="uploaded"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -53,10 +61,22 @@ async def upload_recording(
             detail="Unsupported audio format. Use MP3, WAV, M4A or WebM."
         )
 
+    # 2. Determine recording title
+    if title is not None:
+        title = title.strip()
+
+        if not title:
+            raise HTTPException(
+                status_code=400,
+                detail="Title cannot be empty."
+            )
+    else:
+        title = Path(file.filename).stem[:255] or "Untitled recording"
+
     file_path = None
 
     try:
-        # 2. Save file with size limit
+        # 3. Save file with size limit
         max_bytes = settings.MAX_AUDIO_SIZE_MB * 1024 * 1024
 
         file_path = await save_audio_file(
@@ -66,10 +86,10 @@ async def upload_recording(
             max_bytes=max_bytes
         )
 
-        # 3. Inspect actual audio content
+        # 4. Inspect actual audio content
         metadata = get_audio_metadata(file_path)
 
-        # 4. Validate duration
+        # 5. Validate duration
         duration = metadata["duration"]
 
         if duration <= 0:
@@ -78,15 +98,13 @@ async def upload_recording(
         if duration > settings.MAX_AUDIO_DURATION_SECONDS:
             raise ValueError("Audio exceeds the maximum duration limit.")
 
-        # 5. Create database record
-        title = Path(file.filename).stem[:255] or "Untitled recording"
-
+        # 6. Create database record
         new_recording = Recording(
             user_id=current_user.id,
             title=title,
             file_path=str(file_path),
             duration=duration,
-            source="uploaded"
+            source=source
         )
 
         db.add(new_recording)
@@ -117,6 +135,7 @@ async def upload_recording(
             detail="Unable to upload recording."
         )
 
+
 @router.get("/", response_model=list[RecordingResponse])
 def get_recordings(
     db: Session = Depends(get_db),
@@ -127,6 +146,7 @@ def get_recordings(
     ).order_by(
         Recording.created_at.desc()
     ).all()
+
 
 @router.get("/{recording_id}/audio")
 def get_recording_audio(
@@ -168,6 +188,7 @@ def get_recording_audio(
         filename=file_path.name
     )
 
+
 @router.patch("/{recording_id}", response_model=RecordingResponse)
 def rename_recording(
     recording_id: int,
@@ -198,6 +219,7 @@ def rename_recording(
     db.refresh(recording)
 
     return recording
+
 
 @router.delete("/{recording_id}")
 def delete_recording(

@@ -1,6 +1,8 @@
+
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
@@ -21,13 +23,21 @@ class Settings(BaseSettings):
     FFMPEG_BINARY: str = "ffmpeg"
     FFPROBE_BINARY: str = "ffprobe"
 
+    # Azure Speech configuration (STT + TTS)
+    AZURE_SPEECH_KEY: str | None = None
+    AZURE_SPEECH_REGION: str | None = None
+
+    # Azure Translator configuration
+    AZURE_TRANSLATOR_KEY: str | None = None
+    AZURE_TRANSLATOR_ENDPOINT: str = (
+        "https://api.cognitive.microsofttranslator.com"
+    )
+    AZURE_TRANSLATOR_REGION: str | None = None
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",
     )
-
-    AZURE_SPEECH_KEY: str | None = None
-    AZURE_SPEECH_REGION: str | None = None
 
 
 settings = Settings()

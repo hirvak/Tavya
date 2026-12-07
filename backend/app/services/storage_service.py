@@ -74,3 +74,35 @@ def delete_audio_file(file_path: str | Path) -> None:
     """Delete an audio file from disk if it exists."""
     path = Path(file_path)
     path.unlink(missing_ok=True)
+
+
+
+def save_audio_bytes(
+    audio_data: bytes,
+    user_id: int,
+    extension: str,
+    max_bytes: int,
+) -> Path:
+    """Save generated audio bytes to a user's storage directory."""
+
+    if not audio_data:
+        raise ValueError("Generated audio is empty.")
+
+    if len(audio_data) > max_bytes:
+        raise ValueError(
+            "Generated audio exceeds the maximum file size."
+        )
+
+    user_dir = get_user_storage_dir(user_id)
+    filename = generate_audio_filename(extension)
+    file_path = user_dir / filename
+
+    try:
+        with file_path.open("wb") as destination:
+            destination.write(audio_data)
+
+    except Exception:
+        file_path.unlink(missing_ok=True)
+        raise
+
+    return file_path

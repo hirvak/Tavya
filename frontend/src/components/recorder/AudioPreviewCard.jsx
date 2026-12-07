@@ -8,7 +8,7 @@ import {
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 
-export default function AudioPreviewCard({ recording }) {
+export default function AudioPreviewCard({ recording, isSaved = false }) {
   const audioRef = useRef(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
@@ -130,9 +130,9 @@ export default function AudioPreviewCard({ recording }) {
           aria-hidden="true"
         />
         <span>
-          Stored in browser memory only. Download locally to save this audio
-          file—backend audio upload and library storage will be added in a later
-          stage.
+          {isSaved
+            ? 'Saved to your Audio Library. Preview playback remains available here.'
+            : 'Stored in browser memory until you save it to your Audio Library or download locally.'}
         </span>
       </p>
     </section>

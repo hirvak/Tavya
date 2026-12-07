@@ -7,6 +7,7 @@ import {
   Pencil,
   RefreshCw,
   Trash2,
+  Volume2,
 } from 'lucide-react';
 import { deleteNote, fetchNoteById, updateNote } from '../api/notes';
 import DeleteNoteModal from '../components/notes/DeleteNoteModal';
@@ -207,13 +208,29 @@ export default function NoteDetail() {
           <span>Back to My Notes</span>
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <FavouriteButton
             isFavourite={Boolean(note?.is_favourite)}
             loading={isTogglingFavourite}
             onToggle={handleToggleFavourite}
             className="border border-border bg-surface"
           />
+          {hasContent ? (
+            <Button
+              variant="secondary"
+              leftIcon={Volume2}
+              onClick={() =>
+                navigate('/text-to-speech', {
+                  state: {
+                    prefillText: note.content,
+                    prefillTitle: note.title,
+                  },
+                })
+              }
+            >
+              Convert to Speech
+            </Button>
+          ) : null}
           <Link to={`/notes/${note.id}/edit`}>
             <Button variant="secondary" leftIcon={Pencil}>
               Edit
