@@ -11,7 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
 
-
+from app.models.tag import note_tags
 class Note(Base):
     __tablename__ = "notes"
 
@@ -65,5 +65,10 @@ class Note(Base):
     )
 
     recording: Mapped["Recording | None"] = relationship(
+        back_populates="notes",
+    )
+
+    tags: Mapped[list["Tag"]] = relationship(
+        secondary=note_tags,
         back_populates="notes",
     )

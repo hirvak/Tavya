@@ -10,6 +10,7 @@ from app.routers import (
     tts,
     translation,
     search,
+    tags,
 )
 
 
@@ -37,6 +38,7 @@ app.include_router(transcriptions.router)
 app.include_router(tts.router)
 app.include_router(translation.router)
 app.include_router(search.router)
+app.include_router(tags.router)
 
 @app.get("/health")
 def health_check():
