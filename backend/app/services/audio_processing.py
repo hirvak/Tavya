@@ -24,6 +24,19 @@ def _parse_duration(value) -> float | None:
     return duration
 
 
+def _parse_ffprobe_json(raw_output: str, error_message: str) -> dict:
+    """Parse FFprobe stdout and require a top-level JSON object."""
+    try:
+        parsed = json.loads(raw_output)
+    except json.JSONDecodeError as exc:
+        raise ValueError(error_message) from exc
+
+    if not isinstance(parsed, dict):
+        raise ValueError(error_message)
+
+    return parsed
+
+
 def _get_duration_from_packets(file_path: Path) -> float | None:
     """
     Calculate audio duration from packet timestamps.
@@ -51,16 +64,16 @@ def _get_duration_from_packets(file_path: Path) -> float | None:
             timeout=120,
         )
 
-        packet_data = json.loads(result.stdout)
-
     except subprocess.TimeoutExpired as exc:
         raise ValueError("Audio duration inspection timed out.") from exc
     except subprocess.CalledProcessError as exc:
         raise ValueError("Unable to inspect audio packets.") from exc
-    except json.JSONDecodeError as exc:
-        raise ValueError("Invalid audio packet metadata.") from exc
 
+    packet_data = _parse_ffprobe_json(result.stdout, "Invalid audio packet metadata.")
     packets = packet_data.get("packets", [])
+
+    if not isinstance(packets, list):
+        raise ValueError("Invalid audio packet metadata.")
 
     if not packets:
         return None
@@ -69,6 +82,9 @@ def _get_duration_from_packets(file_path: Path) -> float | None:
     last_end_timestamp = None
 
     for packet in packets:
+        if not isinstance(packet, dict):
+            raise ValueError("Invalid audio packet metadata.")
+
         timestamp = _parse_duration(packet.get("pts_time"))
 
         # Packet timestamps can be zero or negative, so parse them
@@ -127,27 +143,32 @@ def get_audio_metadata(file_path: str | Path) -> dict:
             timeout=30,
         )
 
-        metadata = json.loads(result.stdout)
-
     except subprocess.TimeoutExpired as exc:
         raise ValueError("Audio inspection timed out.") from exc
     except subprocess.CalledProcessError as exc:
         raise ValueError("Unable to read this audio file.") from exc
-    except json.JSONDecodeError as exc:
-        raise ValueError("Invalid audio metadata.") from exc
+
+    metadata = _parse_ffprobe_json(result.stdout, "Invalid audio metadata.")
+    streams = metadata.get("streams", [])
+
+    if not isinstance(streams, list):
+        raise ValueError("Invalid audio metadata.")
 
     audio_streams = [
         stream
-        for stream in metadata.get("streams", [])
-        if stream.get("codec_type") == "audio"
+        for stream in streams
+        if isinstance(stream, dict) and stream.get("codec_type") == "audio"
     ]
 
     if not audio_streams:
         raise ValueError("The uploaded file contains no audio stream.")
 
     # First try the container duration.
-    duration = _parse_duration(
-        metadata.get("format", {}).get("duration")
+    format_info = metadata.get("format")
+    duration = (
+        _parse_duration(format_info.get("duration"))
+        if isinstance(format_info, dict)
+        else None
     )
 
     # Some formats expose duration at the audio stream level instead.

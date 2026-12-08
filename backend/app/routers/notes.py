@@ -7,7 +7,8 @@ from app.models.user import User
 from app.models.note import Note
 from app.schemas.note import NoteCreate, NoteUpdate, NoteResponse
 from app.dependencies import get_current_user
-
+from app.models.tag import Tag
+from app.schemas.tag import NoteTagsUpdate
 
 router = APIRouter(
     prefix="/notes",
@@ -144,3 +145,47 @@ def delete_note(
     db.commit()
 
     return {"message": "Note deleted successfully"}
+
+
+@router.put("/{note_id}/tags", response_model=NoteResponse)
+def update_note_tags(
+    note_id: int,
+    tag_data: NoteTagsUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # Find the note belonging to the logged-in user
+    note = db.query(Note).filter(
+        Note.id == note_id,
+        Note.user_id == current_user.id,
+    ).first()
+
+    if not note:
+        raise HTTPException(
+            status_code=404,
+            detail="Note not found.",
+        )
+
+    # Find only tags belonging to the logged-in user
+    tags = []
+
+    if tag_data.tag_ids:
+        tags = db.query(Tag).filter(
+            Tag.id.in_(tag_data.tag_ids),
+            Tag.user_id == current_user.id,
+        ).all()
+
+        # Reject missing or foreign-user tag IDs
+        if len(tags) != len(tag_data.tag_ids):
+            raise HTTPException(
+                status_code=404,
+                detail="One or more tags were not found.",
+            )
+
+    # Replace the note's existing tag associations
+    note.tags = tags
+
+    db.commit()
+    db.refresh(note)
+
+    return note

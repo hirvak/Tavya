@@ -14,7 +14,10 @@ import {
 } from 'lucide-react';
 import { exportTranscriptionText } from '../../api/transcriptions';
 import { useTranscription } from '../../hooks/useTranscription';
-import { formatDurationMs } from '../../lib/audio';
+import {
+  formatDurationMs,
+  formatTranscriptLanguageLabel,
+} from '../../lib/audio';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 import Skeleton from '../ui/Skeleton';
@@ -31,16 +34,6 @@ const LANGUAGE_OPTIONS = [
   { value: 'gu-IN', label: 'Gujarati (gu-IN)' },
 ];
 
-function getDetectedLanguageLabel(code) {
-  if (!code) return 'Unknown';
-  const labels = {
-    'en-US': 'English',
-    'hi-IN': 'Hindi',
-    'gu-IN': 'Gujarati',
-  };
-  return labels[code] || code;
-}
-
 function buildFallbackExportFilename(recordingTitle, recordingId) {
   const safeTitle = (recordingTitle || '')
     .replace(/[^A-Za-z0-9._-]+/g, '_')
@@ -53,6 +46,7 @@ export default function TranscriptionPanel({
   recordingTitle = '',
   transcriptionState = null,
   activeSegmentId = null,
+  highlightedSegmentId = null,
   isPlaying = false,
   audioReady = false,
   onSeekToTime,
@@ -244,7 +238,7 @@ export default function TranscriptionPanel({
             <>
               <Badge variant="neutral">
                 <Languages size={14} strokeWidth={1.75} aria-hidden="true" />
-                <span>{getDetectedLanguageLabel(transcription?.language)}</span>
+                <span>{formatTranscriptLanguageLabel(transcription?.language)}</span>
               </Badge>
               <Badge variant="success">
                 <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -511,6 +505,7 @@ export default function TranscriptionPanel({
           <TranscriptSegments
             segments={transcription?.segments}
             activeSegmentId={activeSegmentId}
+            highlightedSegmentId={highlightedSegmentId}
             isPlaying={isPlaying}
             audioReady={audioReady}
             selectedIds={selectedIds}

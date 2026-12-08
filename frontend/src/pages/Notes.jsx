@@ -1,8 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, FileText, Plus, RefreshCw, Search, Star } from 'lucide-react';
+import {
+  AlertCircle,
+  FileText,
+  Plus,
+  RefreshCw,
+  Search,
+  Star,
+  Tag as TagIcon,
+} from 'lucide-react';
 import { deleteNote, fetchNotes, updateNote } from '../api/notes';
+import { fetchTags } from '../api/tags';
 import DeleteNoteModal from '../components/notes/DeleteNoteModal';
+import ManageTagsModal from '../components/notes/ManageTagsModal';
 import NoteCard from '../components/notes/NoteCard';
 import NoteToolbar from '../components/notes/NoteToolbar';
 import Badge from '../components/ui/Badge';
@@ -18,6 +28,13 @@ export default function Notes() {
 
   const showFavouritesOnly = searchParams.get('favourite') === 'true';
   const urlQuery = searchParams.get('q') || '';
+  const rawTagParam = searchParams.get('tag');
+  const selectedTagId =
+    rawTagParam !== null &&
+    Number.isInteger(Number(rawTagParam)) &&
+    Number(rawTagParam) > 0
+      ? Number(rawTagParam)
+      : null;
 
   const [searchInput, setSearchInput] = useState(urlQuery);
   const debouncedSearch = useDebounce(searchInput, 300);
@@ -27,6 +44,8 @@ export default function Notes() {
 
   const [viewMode, setViewMode] = useState('grid');
   const [notes, setNotes] = useState([]);
+  const [tags, setTags] = useState([]);
+  const [manageTagsOpen, setManageTagsOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -98,11 +117,28 @@ export default function Notes() {
     [debouncedSearch, showFavouritesOnly]
   );
 
+  const loadTags = useCallback(async (signal) => {
+    try {
+      const list = await fetchTags({ signal });
+      if (!signal?.aborted) {
+        setTags(list);
+      }
+    } catch {
+      // Tag bar stays cleanly hidden/unchanged on silent fetch failure; ManageTagsModal surfaces retry
+    }
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     loadNotes(controller.signal);
     return () => controller.abort();
   }, [loadNotes]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadTags(controller.signal);
+    return () => controller.abort();
+  }, [loadTags]);
 
   const handleFilterChange = (favouritesOnly) => {
     const next = new URLSearchParams(searchParams);
@@ -112,6 +148,33 @@ export default function Notes() {
       next.delete('favourite');
     }
     setSearchParams(next);
+  };
+
+  const handleTagFilterChange = (nextTagId) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextTagId !== null) {
+      next.set('tag', String(nextTagId));
+    } else {
+      next.delete('tag');
+    }
+    setSearchParams(next);
+  };
+
+  const handleTagsChanged = (nextTags, changeInfo) => {
+    setTags(nextTags);
+
+    if (
+      changeInfo?.type === 'delete' &&
+      selectedTagId === changeInfo.tag?.id
+    ) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('tag');
+      setSearchParams(next, { replace: true });
+    }
+
+    if (changeInfo?.type === 'rename' || changeInfo?.type === 'delete') {
+      loadNotes();
+    }
   };
 
   const handleClearSearch = () => {
@@ -177,6 +240,17 @@ export default function Notes() {
   };
 
   const trimmedSearch = debouncedSearch.trim();
+  const visibleNotes = useMemo(() => {
+    if (selectedTagId === null) return notes;
+    return notes.filter((note) =>
+      Array.isArray(note?.tags) && note.tags.some((t) => t.id === selectedTagId)
+    );
+  }, [notes, selectedTagId]);
+
+  const selectedTag = useMemo(
+    () => tags.find((tag) => tag.id === selectedTagId) || null,
+    [tags, selectedTagId]
+  );
 
   return (
     <div className="space-y-6">
@@ -188,22 +262,31 @@ export default function Notes() {
             </h1>
             {!loading && !error ? (
               <Badge variant="neutral">
-                {notes.length} {notes.length === 1 ? 'note' : 'notes'}
+                {visibleNotes.length} {visibleNotes.length === 1 ? 'note' : 'notes'}
               </Badge>
             ) : null}
           </div>
           <p className="text-sm text-ink-secondary">
             {showFavouritesOnly
               ? 'Your starred notes kept close at hand.'
-              : 'Search, filter, and organize your written notes.'}
+              : 'Search, tag, filter, and organize your written notes.'}
           </p>
         </div>
 
-        <Link to="/notes/new" className="shrink-0">
-          <Button variant="primary" leftIcon={Plus}>
-            Create New Note
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <Button
+            variant="secondary"
+            leftIcon={TagIcon}
+            onClick={() => setManageTagsOpen(true)}
+          >
+            Manage Tags
           </Button>
-        </Link>
+          <Link to="/notes/new">
+            <Button variant="primary" leftIcon={Plus}>
+              Create New Note
+            </Button>
+          </Link>
+        </div>
       </header>
 
       <NoteToolbar
@@ -212,6 +295,9 @@ export default function Notes() {
         onClearSearch={handleClearSearch}
         showFavouritesOnly={showFavouritesOnly}
         onFilterChange={handleFilterChange}
+        tags={tags}
+        selectedTagId={selectedTagId}
+        onTagFilterChange={handleTagFilterChange}
         viewMode={viewMode}
         onViewModeChange={setViewMode}
       />
@@ -253,7 +339,7 @@ export default function Notes() {
             Retry
           </Button>
         </div>
-      ) : notes.length === 0 ? (
+      ) : visibleNotes.length === 0 ? (
         trimmedSearch ? (
           <EmptyState
             icon={Search}
@@ -262,6 +348,20 @@ export default function Notes() {
             action={
               <Button variant="secondary" onClick={handleClearSearch}>
                 Clear search
+              </Button>
+            }
+          />
+        ) : selectedTagId !== null ? (
+          <EmptyState
+            icon={TagIcon}
+            title={`No notes tagged '${selectedTag?.name || 'selected tag'}'`}
+            description="Assign this tag to a note or clear the tag filter."
+            action={
+              <Button
+                variant="secondary"
+                onClick={() => handleTagFilterChange(null)}
+              >
+                Clear tag filter
               </Button>
             }
           />
@@ -298,7 +398,7 @@ export default function Notes() {
               : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'
           }
         >
-          {notes.map((note) => (
+          {visibleNotes.map((note) => (
             <NoteCard
               key={note.id}
               note={note}
@@ -317,6 +417,12 @@ export default function Notes() {
         isDeleting={isDeleting}
         onCancel={() => setNoteToDelete(null)}
         onConfirm={handleConfirmDelete}
+      />
+
+      <ManageTagsModal
+        isOpen={manageTagsOpen}
+        onClose={() => setManageTagsOpen(false)}
+        onTagsChanged={handleTagsChanged}
       />
     </div>
   );

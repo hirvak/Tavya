@@ -152,6 +152,20 @@ export function getRecordingSourceMeta(source = 'uploaded') {
   return { label: 'Uploaded', variant: 'neutral' };
 }
 
+const TRANSCRIPT_LANGUAGE_LABELS = {
+  en: 'English',
+  hi: 'Hindi',
+  gu: 'Gujarati',
+};
+
+export function formatTranscriptLanguageLabel(code) {
+  if (!code || typeof code !== 'string') return 'Unknown';
+  const normalized = code.trim();
+  if (!normalized) return 'Unknown';
+  const base = normalized.split('-')[0].toLowerCase();
+  return TRANSCRIPT_LANGUAGE_LABELS[base] || normalized;
+}
+
 export function formatDurationMs(ms = 0) {
   const safeSeconds = Math.max(0, Math.floor(ms / 1000));
   const minutes = Math.floor(safeSeconds / 60);

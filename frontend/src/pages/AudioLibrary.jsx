@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
@@ -7,8 +7,10 @@ import {
   Mic,
   Pencil,
   RefreshCw,
+  Search,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   deleteRecording,
@@ -16,6 +18,12 @@ import {
   renameRecording,
   uploadRecording,
 } from '../api/recordings';
+import {
+  DEFAULT_SEARCH_PAGE_SIZE,
+  MAX_SEARCH_QUERY_LENGTH,
+  searchTranscriptSegments,
+} from '../api/search';
+import TranscriptSearchResults from '../components/transcription/TranscriptSearchResults';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import EmptyState from '../components/ui/EmptyState';
@@ -23,6 +31,7 @@ import Input from '../components/ui/Input';
 import Modal from '../components/ui/Modal';
 import { SkeletonCard } from '../components/ui/Skeleton';
 import { useToast } from '../components/ui/Toast';
+import { useDebounce } from '../hooks/useDebounce';
 import { formatDurationMs, getRecordingSourceMeta } from '../lib/audio';
 import { formatNoteDate } from '../lib/formatDate';
 
@@ -33,10 +42,34 @@ function hasAllowedExtension(filename = '') {
   return ACCEPTED_AUDIO_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
+function parsePositiveInt(raw, fallback, max = Infinity) {
+  const num = Number(raw);
+  if (Number.isInteger(num) && num >= 1 && num <= max) return num;
+  return fallback;
+}
+
 export default function AudioLibrary() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { showToast } = useToast();
   const fileInputRef = useRef(null);
+
+  const urlQuery = searchParams.get('q') || '';
+  const urlPage = parsePositiveInt(searchParams.get('page'), 1);
+  const urlPageSize = parsePositiveInt(
+    searchParams.get('page_size'),
+    DEFAULT_SEARCH_PAGE_SIZE,
+    100
+  );
+
+  const [searchInput, setSearchInput] = useState(urlQuery);
+  const debouncedSearch = useDebounce(searchInput, 350);
+  const prevUrlQueryRef = useRef(urlQuery);
+  const prevDebouncedRef = useRef(debouncedSearch.trim());
+
+  const [searchResults, setSearchResults] = useState(null);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState('');
 
   const [recordings, setRecordings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -89,6 +122,125 @@ export default function AudioLibrary() {
     loadRecordings(controller.signal);
     return () => controller.abort();
   }, [loadRecordings]);
+
+  // Sync local input when URL query changes externally (e.g., Back/Forward)
+  useEffect(() => {
+    if (urlQuery !== prevUrlQueryRef.current) {
+      prevUrlQueryRef.current = urlQuery;
+      setSearchInput(urlQuery);
+    }
+  }, [urlQuery]);
+
+  // Sync URL query params when debounced search input changes (resetting to page 1)
+  useEffect(() => {
+    const trimmed = debouncedSearch.trim();
+    if (trimmed === prevDebouncedRef.current) return;
+    prevDebouncedRef.current = trimmed;
+
+    const currentUrlQ = (searchParams.get('q') || '').trim();
+    if (trimmed === currentUrlQ) return;
+
+    prevUrlQueryRef.current = trimmed;
+    const next = new URLSearchParams(searchParams);
+    if (trimmed) {
+      next.set('q', trimmed);
+      next.set('page', '1');
+    } else {
+      next.delete('q');
+      next.delete('page');
+      next.delete('page_size');
+    }
+    setSearchParams(next, { replace: true });
+  }, [debouncedSearch, searchParams, setSearchParams]);
+
+  const trimmedSearch = urlQuery.trim();
+  const isSearchActive = trimmedSearch.length > 0;
+
+  const runTranscriptSearch = useCallback(
+    async (signal) => {
+      if (!trimmedSearch) {
+        setSearchResults(null);
+        setSearchLoading(false);
+        setSearchError('');
+        return;
+      }
+
+      setSearchLoading(true);
+      setSearchError('');
+
+      try {
+        const data = await searchTranscriptSegments({
+          q: trimmedSearch,
+          page: urlPage,
+          pageSize: urlPageSize,
+          signal,
+        });
+        if (!signal?.aborted) {
+          setSearchResults(data);
+        }
+      } catch (err) {
+        if (signal?.aborted) return;
+        if (err?.response?.status === 401) return;
+
+        if (!err?.response) {
+          setSearchError("Can't reach the server, try again.");
+        } else {
+          const detail = err.response.data?.detail;
+          setSearchError(
+            typeof detail === 'string'
+              ? detail
+              : Array.isArray(detail) && detail[0]?.msg
+              ? detail[0].msg
+              : 'Unable to search transcripts right now.'
+          );
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setSearchLoading(false);
+        }
+      }
+    },
+    [trimmedSearch, urlPage, urlPageSize]
+  );
+
+  useEffect(() => {
+    if (!trimmedSearch) {
+      setSearchResults(null);
+      setSearchLoading(false);
+      setSearchError('');
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    runTranscriptSearch(controller.signal);
+    return () => controller.abort();
+  }, [trimmedSearch, runTranscriptSearch]);
+
+  const handleClearSearch = () => {
+    setSearchInput('');
+    prevDebouncedRef.current = '';
+    prevUrlQueryRef.current = '';
+    setSearchError('');
+    setSearchResults(null);
+    const next = new URLSearchParams(searchParams);
+    next.delete('q');
+    next.delete('page');
+    next.delete('page_size');
+    setSearchParams(next, { replace: true });
+  };
+
+  const handlePageChange = (nextPage) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('page', String(Math.max(1, nextPage)));
+    setSearchParams(next);
+  };
+
+  const handlePageSizeChange = (nextPageSize) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('page_size', String(nextPageSize));
+    next.set('page', '1');
+    setSearchParams(next);
+  };
 
   const handleFileSelected = async (event) => {
     const file = event.target.files?.[0];
@@ -283,7 +435,50 @@ export default function AudioLibrary() {
         </div>
       ) : null}
 
-      {loading ? (
+      <div className="max-w-xl">
+        <Input
+          type="search"
+          aria-label="Search transcripts across recordings"
+          placeholder="Search transcripts across all recordings (English, Hindi, Gujarati)..."
+          leftIcon={Search}
+          maxLength={MAX_SEARCH_QUERY_LENGTH}
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          rightElement={
+            searchInput ? (
+              <button
+                type="button"
+                onClick={handleClearSearch}
+                aria-label="Clear transcript search"
+                className="p-1 rounded text-ink-muted hover:text-ink transition-[color] duration-150 ease-in-out cursor-pointer"
+              >
+                <X size={16} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            ) : null
+          }
+        />
+      </div>
+
+      {isSearchActive ? (
+        <TranscriptSearchResults
+          query={trimmedSearch}
+          results={searchResults}
+          loading={
+            searchLoading ||
+            (!searchError &&
+              (!searchResults ||
+                searchResults.page !== urlPage ||
+                searchResults.page_size !== urlPageSize))
+          }
+          error={searchError}
+          page={urlPage}
+          pageSize={urlPageSize}
+          onPageChange={handlePageChange}
+          onPageSizeChange={handlePageSizeChange}
+          onRetry={() => runTranscriptSearch()}
+          onClearSearch={handleClearSearch}
+        />
+      ) : loading ? (
         <div
           aria-busy="true"
           aria-label="Loading audio library"

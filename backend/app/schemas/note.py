@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from typing import Literal
 from pydantic import model_validator, field_validator
-
+from app.schemas.tag import TagResponse
 class NoteCreate(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     content: str = ""
@@ -26,9 +26,8 @@ class NoteResponse(BaseModel):
     is_favourite: bool
     created_at: datetime
     updated_at: datetime
-
     model_config = ConfigDict(from_attributes=True)
-
+    tags: list[TagResponse] = Field(default_factory=list)
 
 class TranscriptNoteCreate(BaseModel):
     mode: Literal["full", "selected"]

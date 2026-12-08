@@ -1,0 +1,32 @@
+# Enforce LF line endings for source/config files across Windows and Linux.
+# Overrides system core.autocrlf=true per Git precedence rules.
+* text=auto eol=lf
+
+*.py text eol=lf
+*.js text eol=lf
+*.jsx text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.ini text eol=lf
+*.mako text eol=lf
+*.sh text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+.env.example text eol=lf
+
+# Windows batch scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary audio & image assets
+*.wav binary
+*.mp3 binary
+*.m4a binary
+*.webm binary
+*.png binary
+*.jpg binary
+*.ico binary

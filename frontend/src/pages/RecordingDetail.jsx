@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -29,9 +29,20 @@ import { useTranscription } from '../hooks/useTranscription';
 import { formatDurationMs, getRecordingSourceMeta } from '../lib/audio';
 import { formatDetailedDate } from '../lib/formatDate';
 
-function findActiveSegmentId(segments, currentTimeSec) {
+function findActiveSegmentId(segments, currentTimeSec, fallbackSegmentId = null) {
   if (!Array.isArray(segments) || segments.length === 0) return null;
   if (!Number.isFinite(currentTimeSec) || currentTimeSec < 0) return null;
+
+  if (fallbackSegmentId !== null) {
+    const preferred = segments.find((segment) => segment.id === fallbackSegmentId);
+    if (
+      preferred &&
+      currentTimeSec >= preferred.start_sec &&
+      currentTimeSec <= preferred.end_sec
+    ) {
+      return preferred.id;
+    }
+  }
 
   for (const segment of segments) {
     if (
@@ -51,15 +62,40 @@ function findActiveSegmentId(segments, currentTimeSec) {
     }
   }
 
+  if (
+    fallbackSegmentId !== null &&
+    segments.some((segment) => segment.id === fallbackSegmentId)
+  ) {
+    return fallbackSegmentId;
+  }
+
   return null;
 }
 
 export default function RecordingDetail() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { showToast } = useToast();
 
   const numericId = Number(id);
+
+  const targetTimeRaw = searchParams.get('t');
+  const parsedTargetTimeSec =
+    targetTimeRaw !== null &&
+    targetTimeRaw !== '' &&
+    Number.isFinite(Number(targetTimeRaw)) &&
+    Number(targetTimeRaw) >= 0
+      ? Number(targetTimeRaw)
+      : null;
+
+  const targetSegmentRaw = searchParams.get('segment');
+  const parsedTargetSegmentId =
+    targetSegmentRaw !== null &&
+    Number.isInteger(Number(targetSegmentRaw)) &&
+    Number(targetSegmentRaw) > 0
+      ? Number(targetSegmentRaw)
+      : null;
 
   const [recording, setRecording] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -79,6 +115,7 @@ export default function RecordingDetail() {
   // Active segment synchronization (updated only when segment ID actually changes)
   const [activeSegmentId, setActiveSegmentId] = useState(null);
   const activeSegmentIdRef = useRef(null);
+  const pendingSeekRef = useRef(null);
 
   // Rename & delete modals
   const [renameOpen, setRenameOpen] = useState(false);
@@ -160,6 +197,32 @@ export default function RecordingDetail() {
     return () => controller.abort();
   }, [loadRecording]);
 
+  const applySeekOnAudio = useCallback(
+    async (audio, timeSec, fallbackSegmentId = null) => {
+      if (!audio || !Number.isFinite(timeSec)) return;
+
+      const d = audio.duration;
+      const clampedSec =
+        Number.isFinite(d) && d > 0
+          ? Math.min(Math.max(0, timeSec), d)
+          : Math.max(0, timeSec);
+
+      audio.currentTime = clampedSec;
+      setCurrentTimeMs(Math.round(clampedSec * 1000));
+      updateActiveSegment(
+        findActiveSegmentId(segmentsRef.current, clampedSec, fallbackSegmentId)
+      );
+
+      try {
+        await audio.play();
+        setIsPlaying(true);
+      } catch {
+        setIsPlaying(false);
+      }
+    },
+    [updateActiveSegment]
+  );
+
   // Fetch authenticated audio blob when recording changes
   useEffect(() => {
     revokeAudioUrl();
@@ -198,6 +261,70 @@ export default function RecordingDetail() {
     };
   }, [recording?.id, revokeAudioUrl, updateActiveSegment]);
 
+  // Track initial or updated deep-link timestamp seek (?t=...&segment=...)
+  useEffect(() => {
+    if (!recording?.id || parsedTargetTimeSec === null) {
+      pendingSeekRef.current = null;
+      return;
+    }
+
+    pendingSeekRef.current = {
+      timeSec: parsedTargetTimeSec,
+      segmentId: parsedTargetSegmentId,
+      appliedAudio: false,
+    };
+
+    setCurrentTimeMs(Math.round(parsedTargetTimeSec * 1000));
+    const matched = findActiveSegmentId(
+      segmentsRef.current,
+      parsedTargetTimeSec,
+      parsedTargetSegmentId
+    );
+    if (matched !== null) {
+      updateActiveSegment(matched);
+    }
+
+    const audio = audioRef.current;
+    if (audio && audioUrl && audio.readyState >= 1) {
+      pendingSeekRef.current.appliedAudio = true;
+      applySeekOnAudio(audio, parsedTargetTimeSec, parsedTargetSegmentId);
+    }
+  }, [
+    recording?.id,
+    audioUrl,
+    parsedTargetTimeSec,
+    parsedTargetSegmentId,
+    applySeekOnAudio,
+    updateActiveSegment,
+  ]);
+
+  // Keep active segment synced when transcription segments finish loading
+  useEffect(() => {
+    const segments = transcriptionState.transcription?.segments;
+    if (!Array.isArray(segments) || segments.length === 0) return;
+
+    const audio = audioRef.current;
+    const referenceSec =
+      audio && audio.readyState >= 1
+        ? audio.currentTime
+        : parsedTargetTimeSec;
+
+    if (referenceSec === null || !Number.isFinite(referenceSec)) return;
+
+    const matched = findActiveSegmentId(
+      segments,
+      referenceSec,
+      pendingSeekRef.current ? pendingSeekRef.current.segmentId : null
+    );
+    if (matched !== null) {
+      updateActiveSegment(matched);
+    }
+  }, [
+    transcriptionState.transcription?.segments,
+    parsedTargetTimeSec,
+    updateActiveSegment,
+  ]);
+
   const togglePlayback = async () => {
     const audio = audioRef.current;
     if (!audio || !audioUrl) return;
@@ -216,6 +343,7 @@ export default function RecordingDetail() {
   };
 
   const handleSeek = (event) => {
+    pendingSeekRef.current = null;
     const audio = audioRef.current;
     const nextMs = Number(event.target.value);
     setCurrentTimeMs(nextMs);
@@ -228,22 +356,12 @@ export default function RecordingDetail() {
 
   const handleSeekToTime = useCallback(
     async (startSec) => {
+      pendingSeekRef.current = null;
       const audio = audioRef.current;
       if (!audio || !audioUrl || !Number.isFinite(startSec)) return;
-
-      const clampedSec = Math.max(0, startSec);
-      audio.currentTime = clampedSec;
-      setCurrentTimeMs(Math.round(clampedSec * 1000));
-      updateActiveSegment(findActiveSegmentId(segmentsRef.current, clampedSec));
-
-      try {
-        await audio.play();
-        setIsPlaying(true);
-      } catch {
-        setIsPlaying(false);
-      }
+      await applySeekOnAudio(audio, Math.max(0, startSec), null);
     },
-    [audioUrl, updateActiveSegment]
+    [audioUrl, applySeekOnAudio]
   );
 
   const handleTimeUpdate = (event) => {
@@ -475,9 +593,16 @@ export default function RecordingDetail() {
                 src={audioUrl}
                 preload="metadata"
                 onLoadedMetadata={(e) => {
-                  const d = e.currentTarget.duration;
+                  const audio = e.currentTarget;
+                  const d = audio.duration;
                   if (Number.isFinite(d) && d > 0) {
                     setTotalDurationMs(Math.round(d * 1000));
+                  }
+
+                  const pending = pendingSeekRef.current;
+                  if (pending && !pending.appliedAudio) {
+                    pending.appliedAudio = true;
+                    applySeekOnAudio(audio, pending.timeSec, pending.segmentId);
                   }
                 }}
                 onTimeUpdate={handleTimeUpdate}
@@ -530,6 +655,7 @@ export default function RecordingDetail() {
             recordingTitle={recording.title}
             transcriptionState={transcriptionState}
             activeSegmentId={activeSegmentId}
+            highlightedSegmentId={parsedTargetSegmentId}
             isPlaying={isPlaying}
             audioReady={Boolean(audioUrl)}
             onSeekToTime={handleSeekToTime}

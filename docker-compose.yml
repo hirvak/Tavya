@@ -1,0 +1,24 @@
+services:
+  db:
+    image: postgres:16
+    container_name: voicenote_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-voicenote}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in root .env before starting PostgreSQL}
+      POSTGRES_DB: ${POSTGRES_DB:-voicenote}
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-voicenote} -d ${POSTGRES_DB:-voicenote}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  pgdata:
+    external: true
+    name: voicenote_pgdata

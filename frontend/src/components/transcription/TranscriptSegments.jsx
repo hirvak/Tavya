@@ -13,6 +13,7 @@ export function formatTimestampMmSs(seconds = 0) {
 export default function TranscriptSegments({
   segments = [],
   activeSegmentId = null,
+  highlightedSegmentId = null,
   isPlaying = false,
   audioReady = false,
   selectedIds = [],
@@ -37,10 +38,16 @@ export default function TranscriptSegments({
     }
   }, [segments, editingId]);
 
-  // Smoothly scroll newly active segment into view only if outside visible area
+  // Smoothly scroll newly active or deep-linked segment into view if outside visible area
   useEffect(() => {
-    if (!isPlaying || activeSegmentId == null) {
-      lastScrolledIdRef.current = null;
+    const shouldScroll =
+      activeSegmentId != null &&
+      (isPlaying || activeSegmentId === highlightedSegmentId);
+
+    if (!shouldScroll) {
+      if (!isPlaying) {
+        lastScrolledIdRef.current = null;
+      }
       return;
     }
 
@@ -57,7 +64,7 @@ export default function TranscriptSegments({
     if (isOutsideViewport) {
       el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
-  }, [activeSegmentId, isPlaying]);
+  }, [activeSegmentId, highlightedSegmentId, isPlaying]);
 
   if (!Array.isArray(segments) || segments.length === 0) {
     return null;

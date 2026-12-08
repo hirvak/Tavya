@@ -1,15 +1,37 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
-import { createNote } from '../api/notes';
+import { createNote, updateNoteTags } from '../api/notes';
+import ManageTagsModal from '../components/notes/ManageTagsModal';
 import NoteForm from '../components/notes/NoteForm';
+import NoteTagsSelector from '../components/notes/NoteTagsSelector';
 import { useToast } from '../components/ui/Toast';
+import { useTagsCatalog } from '../hooks/useTagsCatalog';
 
 export default function NoteCreate() {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const [selectedTagIds, setSelectedTagIds] = useState([]);
+  const [manageTagsOpen, setManageTagsOpen] = useState(false);
+
+  const {
+    tags: availableTags,
+    loading: tagsLoading,
+    error: tagsError,
+    reload: reloadTags,
+    addCreatedTag,
+    replaceTags,
+  } = useTagsCatalog();
+
+  const handleToggleTag = (tagId) => {
+    setSelectedTagIds((prev) =>
+      prev.includes(tagId)
+        ? prev.filter((item) => item !== tagId)
+        : [...prev, tagId]
+    );
+  };
 
   const handleCreate = async ({ title, content }) => {
     setFormError('');
@@ -17,6 +39,21 @@ export default function NoteCreate() {
 
     try {
       const created = await createNote({ title, content });
+
+      if (selectedTagIds.length > 0) {
+        try {
+          await updateNoteTags(created.id, selectedTagIds);
+        } catch {
+          showToast({
+            title: 'Note saved, tags pending',
+            message: 'Your note was created, but tags could not be assigned yet.',
+            variant: 'info',
+          });
+          navigate(`/notes/${created.id}`, { replace: true });
+          return;
+        }
+      }
+
       showToast({
         title: 'Note saved',
         message: `'${created.title}' was created.`,
@@ -53,12 +90,44 @@ export default function NoteCreate() {
         </Link>
       </div>
 
+      <section className="bg-surface border border-border rounded-xl p-5 sm:p-6">
+        <NoteTagsSelector
+          tags={availableTags}
+          selectedTagIds={selectedTagIds}
+          loading={tagsLoading}
+          error={tagsError}
+          disabled={isSubmitting}
+          onToggleTag={handleToggleTag}
+          onTagCreated={(created) => {
+            addCreatedTag(created);
+            setSelectedTagIds((prev) =>
+              prev.includes(created.id) ? prev : [...prev, created.id]
+            );
+          }}
+          onRetryLoad={() => reloadTags()}
+          onOpenManageTags={() => setManageTagsOpen(true)}
+        />
+      </section>
+
       <NoteForm
         submitLabel="Save Note"
         isSubmitting={isSubmitting}
         formError={formError}
         onSubmit={handleCreate}
         onCancel={() => navigate('/notes')}
+      />
+
+      <ManageTagsModal
+        isOpen={manageTagsOpen}
+        onClose={() => setManageTagsOpen(false)}
+        onTagsChanged={(nextTags, changeInfo) => {
+          replaceTags(nextTags);
+          if (changeInfo?.type === 'delete' && changeInfo.tag?.id) {
+            setSelectedTagIds((prev) =>
+              prev.filter((tid) => tid !== changeInfo.tag.id)
+            );
+          }
+        }}
       />
     </div>
   );

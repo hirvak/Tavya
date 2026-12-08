@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, FileQuestion, RefreshCw } from 'lucide-react';
-import { fetchNoteById, updateNote } from '../api/notes';
+import { fetchNoteById, updateNote, updateNoteTags } from '../api/notes';
+import ManageTagsModal from '../components/notes/ManageTagsModal';
 import NoteForm from '../components/notes/NoteForm';
+import NoteTagsSelector from '../components/notes/NoteTagsSelector';
 import Button from '../components/ui/Button';
 import EmptyState from '../components/ui/EmptyState';
 import Skeleton from '../components/ui/Skeleton';
 import { useToast } from '../components/ui/Toast';
+import { useTagsCatalog } from '../hooks/useTagsCatalog';
 
 export default function NoteEdit() {
   const { id } = useParams();
@@ -20,6 +23,17 @@ export default function NoteEdit() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const [selectedTagIds, setSelectedTagIds] = useState([]);
+  const [manageTagsOpen, setManageTagsOpen] = useState(false);
+
+  const {
+    tags: availableTags,
+    loading: tagsLoading,
+    error: tagsError,
+    reload: reloadTags,
+    addCreatedTag,
+    replaceTags,
+  } = useTagsCatalog();
 
   const loadNote = useCallback(
     async (signal) => {
@@ -31,6 +45,9 @@ export default function NoteEdit() {
         const data = await fetchNoteById(id, { signal });
         if (!signal?.aborted) {
           setNote(data);
+          setSelectedTagIds(
+            Array.isArray(data?.tags) ? data.tags.map((t) => t.id) : []
+          );
         }
       } catch (err) {
         if (signal?.aborted) return;
@@ -64,6 +81,14 @@ export default function NoteEdit() {
     return () => controller.abort();
   }, [loadNote]);
 
+  const handleToggleTag = (tagId) => {
+    setSelectedTagIds((prev) =>
+      prev.includes(tagId)
+        ? prev.filter((item) => item !== tagId)
+        : [...prev, tagId]
+    );
+  };
+
   const handleSave = async ({ title, content }) => {
     if (!note) return;
     setFormError('');
@@ -76,7 +101,15 @@ export default function NoteEdit() {
       updates.content = content;
     }
 
-    if (Object.keys(updates).length === 0) {
+    const originalTagIds = Array.isArray(note.tags)
+      ? [...note.tags.map((t) => t.id)].sort((a, b) => a - b)
+      : [];
+    const nextTagIds = [...selectedTagIds].sort((a, b) => a - b);
+    const tagsChanged =
+      originalTagIds.length !== nextTagIds.length ||
+      originalTagIds.some((val, idx) => val !== nextTagIds[idx]);
+
+    if (Object.keys(updates).length === 0 && !tagsChanged) {
       showToast({
         title: 'No changes to save',
         message: 'Returning to note view.',
@@ -88,7 +121,12 @@ export default function NoteEdit() {
 
     setIsSubmitting(true);
     try {
-      await updateNote(note.id, updates);
+      if (Object.keys(updates).length > 0) {
+        await updateNote(note.id, updates);
+      }
+      if (tagsChanged) {
+        await updateNoteTags(note.id, selectedTagIds);
+      }
       showToast({
         title: 'Note updated',
         message: 'Your changes have been saved.',
@@ -193,6 +231,25 @@ export default function NoteEdit() {
         </Link>
       </div>
 
+      <section className="bg-surface border border-border rounded-xl p-5 sm:p-6">
+        <NoteTagsSelector
+          tags={availableTags}
+          selectedTagIds={selectedTagIds}
+          loading={tagsLoading}
+          error={tagsError}
+          disabled={isSubmitting}
+          onToggleTag={handleToggleTag}
+          onTagCreated={(created) => {
+            addCreatedTag(created);
+            setSelectedTagIds((prev) =>
+              prev.includes(created.id) ? prev : [...prev, created.id]
+            );
+          }}
+          onRetryLoad={() => reloadTags()}
+          onOpenManageTags={() => setManageTagsOpen(true)}
+        />
+      </section>
+
       <NoteForm
         initialTitle={note.title || ''}
         initialContent={note.content || ''}
@@ -201,6 +258,19 @@ export default function NoteEdit() {
         formError={formError}
         onSubmit={handleSave}
         onCancel={() => navigate(`/notes/${note.id}`)}
+      />
+
+      <ManageTagsModal
+        isOpen={manageTagsOpen}
+        onClose={() => setManageTagsOpen(false)}
+        onTagsChanged={(nextTags, changeInfo) => {
+          replaceTags(nextTags);
+          if (changeInfo?.type === 'delete' && changeInfo.tag?.id) {
+            setSelectedTagIds((prev) =>
+              prev.filter((tid) => tid !== changeInfo.tag.id)
+            );
+          }
+        }}
       />
     </div>
   );
