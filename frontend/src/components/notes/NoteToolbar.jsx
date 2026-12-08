@@ -1,4 +1,4 @@
-import { LayoutGrid, List, Search, Star, X } from 'lucide-react';
+import { LayoutGrid, List, Search, Star, Tag as TagIcon, X } from 'lucide-react';
 import Input from '../ui/Input';
 
 export default function NoteToolbar({
@@ -7,11 +7,15 @@ export default function NoteToolbar({
   onClearSearch,
   showFavouritesOnly,
   onFilterChange,
+  tags = [],
+  selectedTagId = null,
+  onTagFilterChange,
   viewMode,
   onViewModeChange,
 }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="space-y-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div className="flex-1 max-w-md">
         <Input
           type="search"
@@ -116,6 +120,52 @@ export default function NoteToolbar({
           </button>
         </div>
       </div>
+    </div>
+
+      {tags.length > 0 || selectedTagId !== null ? (
+        <div
+          role="group"
+          aria-label="Filter notes by tag"
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          <span className="inline-flex items-center gap-1 text-xs text-ink-muted mr-1">
+            <TagIcon size={13} strokeWidth={1.75} aria-hidden="true" />
+            <span>Tag:</span>
+          </span>
+          <button
+            type="button"
+            aria-pressed={selectedTagId === null}
+            onClick={() => onTagFilterChange?.(null)}
+            className={[
+              'px-2.5 h-7 rounded-full border text-xs font-medium transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
+              selectedTagId === null
+                ? 'bg-accent-soft border-accent text-accent-hover'
+                : 'bg-surface border-border text-ink-secondary hover:text-ink hover:border-ink-muted',
+            ].join(' ')}
+          >
+            All tags
+          </button>
+          {tags.map((tag) => {
+            const isActive = selectedTagId === tag.id;
+            return (
+              <button
+                key={tag.id}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => onTagFilterChange?.(isActive ? null : tag.id)}
+                className={[
+                  'px-2.5 h-7 rounded-full border text-xs font-medium transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
+                  isActive
+                    ? 'bg-accent-soft border-accent text-accent-hover'
+                    : 'bg-surface border-border text-ink-secondary hover:text-ink hover:border-ink-muted',
+                ].join(' ')}
+              >
+                {tag.name}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }

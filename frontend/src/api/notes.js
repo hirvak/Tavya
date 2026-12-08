@@ -48,6 +48,16 @@ export async function updateNote(noteId, updates) {
 }
 
 /**
+ * Replaces all tags assigned to a note (`PUT /notes/{note_id}/tags`).
+ */
+export async function updateNoteTags(noteId, tagIds) {
+  const response = await apiClient.put(`/notes/${noteId}/tags`, {
+    tag_ids: Array.isArray(tagIds) ? tagIds : [],
+  });
+  return response.data;
+}
+
+/**
  * Permanently deletes a note (`DELETE /notes/{note_id}`).
  */
 export async function deleteNote(noteId) {

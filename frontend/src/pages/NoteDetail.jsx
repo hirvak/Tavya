@@ -3,19 +3,27 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
+  Check,
   FileQuestion,
   Pencil,
   RefreshCw,
+  Tag as TagIcon,
   Trash2,
   Volume2,
+  X,
 } from 'lucide-react';
-import { deleteNote, fetchNoteById, updateNote } from '../api/notes';
+import { deleteNote, fetchNoteById, updateNote, updateNoteTags } from '../api/notes';
+import { extractTagApiError } from '../api/tags';
 import DeleteNoteModal from '../components/notes/DeleteNoteModal';
 import FavouriteButton from '../components/notes/FavouriteButton';
+import ManageTagsModal from '../components/notes/ManageTagsModal';
+import NoteTagsSelector from '../components/notes/NoteTagsSelector';
+import TagBadgeList from '../components/notes/TagBadgeList';
 import Button from '../components/ui/Button';
 import EmptyState from '../components/ui/EmptyState';
 import Skeleton from '../components/ui/Skeleton';
 import { useToast } from '../components/ui/Toast';
+import { useTagsCatalog } from '../hooks/useTagsCatalog';
 import { formatDetailedDate } from '../lib/formatDate';
 
 export default function NoteDetail() {
@@ -31,6 +39,21 @@ export default function NoteDetail() {
   const [isTogglingFavourite, setIsTogglingFavourite] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  const [isEditingTags, setIsEditingTags] = useState(false);
+  const [draftTagIds, setDraftTagIds] = useState([]);
+  const [isSavingTags, setIsSavingTags] = useState(false);
+  const [tagSaveError, setTagSaveError] = useState('');
+  const [manageTagsOpen, setManageTagsOpen] = useState(false);
+
+  const {
+    tags: availableTags,
+    loading: tagsLoading,
+    error: tagsError,
+    reload: reloadTags,
+    addCreatedTag,
+    replaceTags,
+  } = useTagsCatalog({ enabled: isEditingTags });
 
   const loadNote = useCallback(
     async (signal) => {
@@ -93,6 +116,46 @@ export default function NoteDetail() {
       });
     } finally {
       setIsTogglingFavourite(false);
+    }
+  };
+
+  const openTagEditor = () => {
+    setDraftTagIds(
+      Array.isArray(note?.tags) ? note.tags.map((t) => t.id) : []
+    );
+    setTagSaveError('');
+    setIsEditingTags(true);
+  };
+
+  const handleToggleDraftTag = (tagId) => {
+    setDraftTagIds((prev) =>
+      prev.includes(tagId)
+        ? prev.filter((item) => item !== tagId)
+        : [...prev, tagId]
+    );
+  };
+
+  const handleSaveNoteTags = async () => {
+    if (!note || isSavingTags) return;
+    setTagSaveError('');
+    setIsSavingTags(true);
+    try {
+      await updateNoteTags(note.id, draftTagIds);
+      const refreshed = await fetchNoteById(note.id);
+      setNote(refreshed);
+      setIsEditingTags(false);
+      showToast({
+        title: 'Tags updated',
+        message: 'Assigned tags were saved to this note.',
+        variant: 'success',
+      });
+    } catch (err) {
+      if (err?.response?.status === 401) return;
+      setTagSaveError(
+        extractTagApiError(err, 'Unable to update note tags right now.')
+      );
+    } finally {
+      setIsSavingTags(false);
     }
   };
 
@@ -258,6 +321,68 @@ export default function NoteDetail() {
               <span>Updated {formatDetailedDate(note.updated_at)}</span>
             ) : null}
           </div>
+
+          <div className="pt-1 flex flex-wrap items-center gap-2">
+            <TagBadgeList tags={note?.tags} />
+            {!isEditingTags ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={TagIcon}
+                onClick={openTagEditor}
+              >
+                {note?.tags?.length ? 'Edit tags' : 'Add tags'}
+              </Button>
+            ) : null}
+          </div>
+
+          {isEditingTags ? (
+            <div className="mt-3 p-4 rounded-xl bg-sunken/50 border border-border space-y-4">
+              <NoteTagsSelector
+                tags={availableTags}
+                selectedTagIds={draftTagIds}
+                loading={tagsLoading}
+                error={tagsError}
+                disabled={isSavingTags}
+                onToggleTag={handleToggleDraftTag}
+                onTagCreated={(created) => {
+                  addCreatedTag(created);
+                  setDraftTagIds((prev) =>
+                    prev.includes(created.id) ? prev : [...prev, created.id]
+                  );
+                }}
+                onRetryLoad={() => reloadTags()}
+                onOpenManageTags={() => setManageTagsOpen(true)}
+              />
+
+              {tagSaveError ? (
+                <p role="alert" className="text-xs text-danger">
+                  {tagSaveError}
+                </p>
+              ) : null}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={X}
+                  disabled={isSavingTags}
+                  onClick={() => setIsEditingTags(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={Check}
+                  loading={isSavingTags}
+                  onClick={handleSaveNoteTags}
+                >
+                  Save Tags
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </header>
 
         {hasContent ? (
@@ -277,6 +402,22 @@ export default function NoteDetail() {
         isDeleting={isDeleting}
         onCancel={() => setDeleteModalOpen(false)}
         onConfirm={handleConfirmDelete}
+      />
+
+      <ManageTagsModal
+        isOpen={manageTagsOpen}
+        onClose={() => setManageTagsOpen(false)}
+        onTagsChanged={(nextTags, changeInfo) => {
+          replaceTags(nextTags);
+          if (changeInfo?.type === 'delete' && changeInfo.tag?.id) {
+            setDraftTagIds((prev) =>
+              prev.filter((id) => id !== changeInfo.tag.id)
+            );
+          }
+          if (changeInfo?.type === 'rename' || changeInfo?.type === 'delete') {
+            loadNote();
+          }
+        }}
       />
     </div>
   );

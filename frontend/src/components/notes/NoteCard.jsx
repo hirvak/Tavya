@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Trash2 } from 'lucide-react';
 import { formatNoteDate, getContentPreview } from '../../lib/formatDate';
 import FavouriteButton from './FavouriteButton';
+import TagBadgeList from './TagBadgeList';
 
 export default function NoteCard({
   note,
@@ -32,6 +33,7 @@ export default function NoteCard({
               {title}
             </h3>
             <p className="text-sm text-ink-secondary line-clamp-1">{preview}</p>
+            <TagBadgeList tags={note?.tags} maxVisible={4} className="pt-1" />
           </Link>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -70,6 +72,7 @@ export default function NoteCard({
         <p className="text-sm text-ink-secondary leading-relaxed line-clamp-3">
           {preview}
         </p>
+        <TagBadgeList tags={note?.tags} maxVisible={3} className="pt-1" />
       </Link>
 
       <div className="pt-2 border-t border-border/70 flex items-center justify-between gap-2">
