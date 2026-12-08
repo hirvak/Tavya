@@ -8,21 +8,17 @@ from app.routers import (
     recordings,
     transcriptions,
     tts,
-)
-from app.routers import (
-    auth,
-    notes,
-    recordings,
-    transcriptions,
-    tts,
     translation,
+    search,
 )
+
 
 app = FastAPI(
     title="VoiceNote API",
     description="Speech-to-text, text-to-speech and note-taking application.",
     version="1.0.0",
 )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -33,12 +29,15 @@ app.add_middleware(
     expose_headers=["Content-Disposition"],
 )
 
+
 app.include_router(auth.router)
 app.include_router(notes.router)
 app.include_router(recordings.router)
 app.include_router(transcriptions.router)
 app.include_router(tts.router)
 app.include_router(translation.router)
+app.include_router(search.router)
+
 @app.get("/health")
 def health_check():
     return {"status": "healthy"}
