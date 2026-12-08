@@ -1,9 +1,12 @@
 
+import logging
 import threading
 
 import azure.cognitiveservices.speech as speechsdk
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 TICKS_PER_SECOND = 10_000_000
@@ -106,9 +109,9 @@ def transcribe_audio(
         result = event.result
 
         if result.reason == speechsdk.ResultReason.NoMatch:
-            print("Azure could not recognize speech:")
-            print(
-                speechsdk.NoMatchDetails.from_result(result).reason
+            logger.debug(
+                "Azure Speech returned NoMatch (%s)",
+                speechsdk.NoMatchDetails.from_result(result).reason,
             )
             return
 
@@ -139,9 +142,6 @@ def transcribe_audio(
             "language": detected_language,
         })
 
-        print("Recognized:", result.text)
-        print("Detected language:", detected_language)
-
     # 6. Handle Azure cancellation and errors.
     def handle_canceled(event):
 
@@ -168,14 +168,23 @@ def transcribe_audio(
 
     # 9. Start continuous recognition.
     finished = False
+    recognition_started = False
 
     try:
         recognizer.start_continuous_recognition_async().get()
+        recognition_started = True
 
         finished = recognition_finished.wait(timeout=300)
 
     finally:
-        recognizer.stop_continuous_recognition_async().get()
+        if recognition_started:
+            try:
+                recognizer.stop_continuous_recognition_async().get()
+            except Exception:
+                logger.warning(
+                    "Failed to stop Azure Speech recognizer cleanly",
+                    exc_info=True,
+                )
 
     # 10. Check for errors.
     if not finished:
@@ -188,16 +197,20 @@ def transcribe_audio(
             f"Azure Speech recognition failed: {recognition_errors}"
         )
 
+    logger.info(
+        "Azure Speech recognition completed with %s segments",
+        len(segments),
+    )
+
     # 11. Combine all recognized segments.
     full_text = " ".join(
         segment["text"] for segment in segments
     )
 
-    # 12. Determine the final language.
-    actual_language = (
-        next(iter(detected_languages))
-        if detected_languages
-        else language
+    # 12. Determine the final language deterministically (first recognized segment).
+    actual_language = next(
+        (segment["language"] for segment in segments if segment.get("language")),
+        language,
     )
 
     return {

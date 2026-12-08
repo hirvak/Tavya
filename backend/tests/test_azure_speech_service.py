@@ -25,6 +25,7 @@ class _FakeSignal:
 def _build_fake_speechsdk(
     *,
     actions=None,
+    start_error: Exception | None = None,
     stop_error: Exception | None = None,
 ):
     """Build an isolated in-memory replacement for azure.cognitiveservices.speech."""
@@ -94,6 +95,8 @@ def _build_fake_speechsdk(
         def start_continuous_recognition_async(self):
             def _run_start():
                 state["start_calls"] += 1
+                if start_error is not None:
+                    raise start_error
                 if actions:
                     actions(self)
 
@@ -294,9 +297,7 @@ def test_auto_detect_language_sets_post_refinement_and_extracts_languages(monkey
     assert state["stop_calls"] == 1
 
     assert result["detected_languages"] == ["en-IN", "gu-IN", "hi-IN"]
-    # Known Phase 8.1.5 hardening note: azure_speech_service currently selects
-    # next(iter(detected_languages)) from an unordered set when multiple languages appear.
-    assert result["language"] in {"en-IN", "gu-IN", "hi-IN"}
+    assert result["language"] == "hi-IN"
     assert result["full_text"] == "Namaste. Kem cho. All set."
     assert [seg["language"] for seg in result["segments"]] == ["hi-IN", "gu-IN", "en-IN"]
 
@@ -349,3 +350,197 @@ def test_recognition_timeout_raises_timeout_error_and_stops_recognizer(monkeypat
     assert wait_calls == [300]
     assert state["start_calls"] == 1
     assert state["stop_calls"] == 1
+
+
+def test_start_failure_skips_stop_and_propagates_original_error(monkeypatch):
+    monkeypatch.setattr(settings, "AZURE_SPEECH_KEY", "test-speech-key")
+    monkeypatch.setattr(settings, "AZURE_SPEECH_REGION", "centralindia")
+
+    fake_sdk, state = _build_fake_speechsdk(
+        start_error=RuntimeError("SDK start failure"),
+        stop_error=RuntimeError("Stop should never be called"),
+    )
+    monkeypatch.setattr(azure_speech_service, "speechsdk", fake_sdk)
+
+    with pytest.raises(RuntimeError, match="SDK start failure"):
+        azure_speech_service.transcribe_audio("C:/virtual/start_fail.wav", language="en-IN")
+
+    assert state["start_calls"] == 1
+    assert state["stop_calls"] == 0
+
+
+def test_stop_failure_does_not_mask_successful_result(monkeypatch):
+    monkeypatch.setattr(settings, "AZURE_SPEECH_KEY", "test-speech-key")
+    monkeypatch.setattr(settings, "AZURE_SPEECH_REGION", "centralindia")
+
+    def _emit_ok(recognizer):
+        recognizer.recognized.emit(
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    reason="RecognizedSpeech",
+                    offset=0,
+                    duration=10_000_000,
+                    text="Completed cleanly.",
+                )
+            )
+        )
+        recognizer.session_stopped.emit(SimpleNamespace())
+
+    fake_sdk, state = _build_fake_speechsdk(
+        actions=_emit_ok,
+        stop_error=RuntimeError("Transient stop teardown error"),
+    )
+    monkeypatch.setattr(azure_speech_service, "speechsdk", fake_sdk)
+
+    result = azure_speech_service.transcribe_audio("C:/virtual/ok_stop_fail.wav", language="en-IN")
+
+    assert state["start_calls"] == 1
+    assert state["stop_calls"] == 1
+    assert result["full_text"] == "Completed cleanly."
+    assert result["language"] == "en-IN"
+
+
+def test_stop_failure_does_not_mask_timeout(monkeypatch):
+    monkeypatch.setattr(settings, "AZURE_SPEECH_KEY", "test-speech-key")
+    monkeypatch.setattr(settings, "AZURE_SPEECH_REGION", "centralindia")
+
+    class _FakeTimeoutEvent:
+        def set(self) -> None:
+            pass
+
+        def wait(self, timeout=None) -> bool:
+            return False
+
+    fake_sdk, state = _build_fake_speechsdk(
+        stop_error=RuntimeError("Stop failure after timeout"),
+    )
+    monkeypatch.setattr(azure_speech_service, "speechsdk", fake_sdk)
+    monkeypatch.setattr(azure_speech_service.threading, "Event", _FakeTimeoutEvent)
+
+    with pytest.raises(TimeoutError, match="Azure Speech recognition timed out."):
+        azure_speech_service.transcribe_audio("C:/virtual/timeout_stop_fail.wav", language="en-IN")
+
+    assert state["start_calls"] == 1
+    assert state["stop_calls"] == 1
+
+
+def test_stop_failure_does_not_mask_cancellation_error(monkeypatch):
+    monkeypatch.setattr(settings, "AZURE_SPEECH_KEY", "test-speech-key")
+    monkeypatch.setattr(settings, "AZURE_SPEECH_REGION", "centralindia")
+
+    def _emit_cancel(recognizer):
+        recognizer.canceled.emit(
+            SimpleNamespace(
+                cancellation_details=SimpleNamespace(
+                    reason="Error",
+                    error_details="Primary Azure error",
+                )
+            )
+        )
+
+    fake_sdk, state = _build_fake_speechsdk(
+        actions=_emit_cancel,
+        stop_error=RuntimeError("Secondary stop failure"),
+    )
+    monkeypatch.setattr(azure_speech_service, "speechsdk", fake_sdk)
+
+    with pytest.raises(RuntimeError, match="Primary Azure error"):
+        azure_speech_service.transcribe_audio("C:/virtual/cancel_stop_fail.wav", language="en-IN")
+
+    assert state["start_calls"] == 1
+    assert state["stop_calls"] == 1
+
+
+def test_transcribe_audio_does_not_print_or_log_transcript_plaintext(
+    monkeypatch,
+    capsys,
+    caplog,
+):
+    monkeypatch.setattr(settings, "AZURE_SPEECH_KEY", "test-speech-key")
+    monkeypatch.setattr(settings, "AZURE_SPEECH_REGION", "centralindia")
+    secret_phrase = "Private medical and banking transcript phrase"
+
+    def _emit_secret(recognizer):
+        recognizer.recognized.emit(
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    reason="NoMatch",
+                    nomatch_reason="InitialSilenceTimeout",
+                )
+            )
+        )
+        recognizer.recognized.emit(
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    reason="RecognizedSpeech",
+                    offset=0,
+                    duration=10_000_000,
+                    text=secret_phrase,
+                    detected_language="en-IN",
+                )
+            )
+        )
+        recognizer.session_stopped.emit(SimpleNamespace())
+
+    fake_sdk, _ = _build_fake_speechsdk(actions=_emit_secret)
+    monkeypatch.setattr(azure_speech_service, "speechsdk", fake_sdk)
+
+    with caplog.at_level("DEBUG"):
+        result = azure_speech_service.transcribe_audio("C:/virtual/private.wav", language=None)
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    assert secret_phrase not in caplog.text
+    assert result["full_text"] == secret_phrase
+
+
+def test_auto_detect_language_prefers_first_recognized_segment_and_fallbacks(monkeypatch):
+    monkeypatch.setattr(settings, "AZURE_SPEECH_KEY", "test-speech-key")
+    monkeypatch.setattr(settings, "AZURE_SPEECH_REGION", "centralindia")
+
+    def _emit_reversed(recognizer):
+        recognizer.recognized.emit(
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    reason="RecognizedSpeech",
+                    offset=0,
+                    duration=10_000_000,
+                    text="Kem cho.",
+                    detected_language="gu-IN",
+                )
+            )
+        )
+        recognizer.recognized.emit(
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    reason="RecognizedSpeech",
+                    offset=15_000_000,
+                    duration=10_000_000,
+                    text="Namaste.",
+                    detected_language="hi-IN",
+                )
+            )
+        )
+        recognizer.session_stopped.emit(SimpleNamespace())
+
+    fake_sdk, _ = _build_fake_speechsdk(actions=_emit_reversed)
+    monkeypatch.setattr(azure_speech_service, "speechsdk", fake_sdk)
+
+    result_multi = azure_speech_service.transcribe_audio("C:/virtual/rev.wav", language=None)
+    assert result_multi["language"] == "gu-IN"
+    assert result_multi["detected_languages"] == ["gu-IN", "hi-IN"]
+
+    # Fallback when no segment language is detected
+    def _emit_empty(recognizer):
+        recognizer.session_stopped.emit(SimpleNamespace())
+
+    fake_empty_sdk, _ = _build_fake_speechsdk(actions=_emit_empty)
+    monkeypatch.setattr(azure_speech_service, "speechsdk", fake_empty_sdk)
+
+    result_none = azure_speech_service.transcribe_audio("C:/virtual/silent.wav", language=None)
+    assert result_none["language"] is None
+    assert result_none["detected_languages"] == []
+
+    result_manual = azure_speech_service.transcribe_audio("C:/virtual/silent.wav", language="hi-IN")
+    assert result_manual["language"] == "hi-IN"

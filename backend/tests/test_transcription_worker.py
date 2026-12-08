@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
+
 from app.core.config import settings
 from app.core.constants import MAX_RETRIES
 from app.models.recording import Recording
@@ -438,9 +440,7 @@ def test_w6_process_transcription_azure_failure_marks_failed_and_cleans_temp(
     db_session.expire_all()
     updated = db_session.query(Transcription).filter(Transcription.id == job.id).one()
     assert updated.status == "failed"
-    # Known Phase 8.1.5 regression target: worker currently stores raw str(exc)[:2000]
-    # instead of sanitizing internal/SDK exceptions into user-safe messages.
-    assert updated.error_message == "Azure Speech recognition failed: simulated outage"
+    assert updated.error_message == "Speech recognition service failed. Please retry."
     assert updated.processing_started_at is None
     assert updated.completed_at is None
     assert not captured_temp["path"].exists()
@@ -844,3 +844,414 @@ def test_w14_run_worker_runs_startup_and_periodic_recovery(
     # 1 startup recovery + 1 periodic recovery at t=65.0 (>= 60s)
     assert len(recovery_calls) == 2
     assert sleep_calls == [7, 7]
+
+
+def test_w15_process_transcription_closes_db_session_before_ffmpeg_and_azure(
+    db_session,
+    worker_session_factory,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, _ = authenticated_user
+    _, job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Short Session Lifecycle",
+        status="pending",
+    )
+
+    events = []
+    real_factory = worker_session_factory
+
+    class _TrackedSession:
+        def __init__(self, inner) -> None:
+            self._inner = inner
+            events.append("open")
+
+        def close(self) -> None:
+            events.append("close")
+            self._inner.close()
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+    monkeypatch.setattr(transcription_worker, "SessionLocal", lambda: _TrackedSession(real_factory()))
+
+    claimed_id = claim_next_job()
+    assert claimed_id == job.id
+    events.clear()
+
+    def _mock_convert(*, source_path, output_path):
+        events.append("ffmpeg")
+        assert events == ["open", "close", "ffmpeg"]
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_bytes(b"RIFFshort-session-wav")
+        return Path(output_path)
+
+    def _mock_transcribe(*, audio_file_path, language):
+        events.append("azure")
+        assert events == ["open", "close", "ffmpeg", "azure"]
+        return {
+            "language": "en-IN",
+            "detected_languages": ["en-IN"],
+            "full_text": "Session closed cleanly.",
+            "segments": [{"start": 0.0, "end": 1.0, "text": "Session closed cleanly."}],
+        }
+
+    monkeypatch.setattr("app.worker.transcription_worker.convert_to_wav", _mock_convert)
+    monkeypatch.setattr("app.worker.transcription_worker.transcribe_audio", _mock_transcribe)
+
+    process_transcription(claimed_id)
+
+    assert events == ["open", "close", "ffmpeg", "azure", "open", "close"]
+
+
+def test_w16_process_transcription_aborts_completion_if_deleted_mid_processing(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+    recording, job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Deleted Mid Processing",
+        status="pending",
+    )
+    job_id = job.id
+    claimed_id = claim_next_job()
+    assert claimed_id == job_id
+
+    def _mock_convert(*, source_path, output_path):
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_bytes(b"RIFFdeleted-mid-run")
+        return Path(output_path)
+
+    def _mock_transcribe_deleting_recording(*, audio_file_path, language):
+        del_resp = client.delete(f"/recordings/{recording.id}", headers=headers)
+        assert del_resp.status_code == 200
+        return {
+            "language": "en-IN",
+            "detected_languages": ["en-IN"],
+            "full_text": "Should not recreate.",
+            "segments": [{"start": 0.0, "end": 1.0, "text": "Should not recreate."}],
+        }
+
+    monkeypatch.setattr("app.worker.transcription_worker.convert_to_wav", _mock_convert)
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.transcribe_audio",
+        _mock_transcribe_deleting_recording,
+    )
+
+    process_transcription(claimed_id)
+
+    db_session.expire_all()
+    assert db_session.query(Transcription).filter(Transcription.id == job_id).first() is None
+    assert (
+        db_session.query(TranscriptSegment)
+        .filter(TranscriptSegment.transcription_id == job_id)
+        .count()
+        == 0
+    )
+    assert _processing_temp_files(temp_audio_storage) == []
+
+
+def test_w17_process_transcription_aborts_completion_if_lease_reclaimed(
+    db_session,
+    worker_session_factory,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, _ = authenticated_user
+    _, job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Stolen Lease Completion",
+        status="pending",
+    )
+    claimed_id = claim_next_job()
+    assert claimed_id == job.id
+
+    new_lease_ts = datetime(2026, 4, 1, 12, 0, 0, tzinfo=timezone.utc)
+
+    def _mock_convert(*, source_path, output_path):
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_bytes(b"RIFFstolen-lease")
+        return Path(output_path)
+
+    def _mock_transcribe_with_stolen_lease(*, audio_file_path, language):
+        reclaim_session = worker_session_factory()
+        try:
+            row = reclaim_session.query(Transcription).filter(Transcription.id == job.id).one()
+            row.processing_started_at = new_lease_ts
+            reclaim_session.commit()
+        finally:
+            reclaim_session.close()
+        return {
+            "language": "en-IN",
+            "detected_languages": ["en-IN"],
+            "full_text": "Stale worker output",
+            "segments": [{"start": 0.0, "end": 1.0, "text": "Stale worker output"}],
+        }
+
+    monkeypatch.setattr("app.worker.transcription_worker.convert_to_wav", _mock_convert)
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.transcribe_audio",
+        _mock_transcribe_with_stolen_lease,
+    )
+
+    process_transcription(claimed_id)
+
+    db_session.expire_all()
+    persisted = db_session.query(Transcription).filter(Transcription.id == job.id).one()
+    assert persisted.status == "processing"
+    assert persisted.processing_started_at == new_lease_ts
+    assert persisted.full_text is None
+    assert (
+        db_session.query(TranscriptSegment)
+        .filter(TranscriptSegment.transcription_id == job.id)
+        .count()
+        == 0
+    )
+    assert _processing_temp_files(temp_audio_storage) == []
+
+
+def test_w18_process_transcription_aborts_failure_write_if_lease_stolen(
+    db_session,
+    worker_session_factory,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, _ = authenticated_user
+    _, job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Stolen Lease Failure",
+        status="pending",
+    )
+    claimed_id = claim_next_job()
+    assert claimed_id == job.id
+
+    new_lease_ts = datetime(2026, 4, 2, 12, 0, 0, tzinfo=timezone.utc)
+
+    def _mock_convert(*, source_path, output_path):
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_bytes(b"RIFFstolen-lease-fail")
+        return Path(output_path)
+
+    def _mock_transcribe_stolen_then_fail(*, audio_file_path, language):
+        reclaim_session = worker_session_factory()
+        try:
+            row = reclaim_session.query(Transcription).filter(Transcription.id == job.id).one()
+            row.processing_started_at = new_lease_ts
+            reclaim_session.commit()
+        finally:
+            reclaim_session.close()
+        raise RuntimeError("Old worker Azure failure")
+
+    monkeypatch.setattr("app.worker.transcription_worker.convert_to_wav", _mock_convert)
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.transcribe_audio",
+        _mock_transcribe_stolen_then_fail,
+    )
+
+    process_transcription(claimed_id)
+
+    db_session.expire_all()
+    persisted = db_session.query(Transcription).filter(Transcription.id == job.id).one()
+    assert persisted.status == "processing"
+    assert persisted.processing_started_at == new_lease_ts
+    assert persisted.error_message is None
+    assert _processing_temp_files(temp_audio_storage) == []
+
+
+def test_w19_process_transcription_replaces_existing_segments_without_duplication(
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, _ = authenticated_user
+    _, job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Replace Segments",
+        status="pending",
+        segments=[(0.0, 1.0, "Stale segment 1"), (1.0, 2.0, "Stale segment 2")],
+    )
+    claimed_id = claim_next_job()
+    assert claimed_id == job.id
+
+    def _mock_convert(*, source_path, output_path):
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_bytes(b"RIFFreplace-segments")
+        return Path(output_path)
+
+    def _mock_transcribe(*, audio_file_path, language):
+        return {
+            "language": "en-IN",
+            "detected_languages": ["en-IN"],
+            "full_text": "Fresh replacement segment.",
+            "segments": [{"start": 0.0, "end": 2.5, "text": "Fresh replacement segment."}],
+        }
+
+    monkeypatch.setattr("app.worker.transcription_worker.convert_to_wav", _mock_convert)
+    monkeypatch.setattr("app.worker.transcription_worker.transcribe_audio", _mock_transcribe)
+
+    process_transcription(claimed_id)
+
+    db_session.expire_all()
+    segments = (
+        db_session.query(TranscriptSegment)
+        .filter(TranscriptSegment.transcription_id == job.id)
+        .all()
+    )
+    assert [(s.start_sec, s.end_sec, s.text) for s in segments] == [
+        (0.0, 2.5, "Fresh replacement segment."),
+    ]
+
+
+def test_w20_process_transcription_sanitizes_internal_os_errors_and_cleans_temp_wav(
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, _ = authenticated_user
+    _, job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Internal OSError Audio",
+        status="pending",
+    )
+    claimed_id = claim_next_job()
+    assert claimed_id == job.id
+
+    captured_temp = {}
+
+    def _mock_convert_os_error(*, source_path, output_path):
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_bytes(b"partial-temp-wav")
+        captured_temp["path"] = Path(output_path)
+        raise OSError("/sensitive/host/path/audio.wav: permission denied")
+
+    monkeypatch.setattr("app.worker.transcription_worker.convert_to_wav", _mock_convert_os_error)
+
+    process_transcription(claimed_id)
+
+    db_session.expire_all()
+    updated = db_session.query(Transcription).filter(Transcription.id == job.id).one()
+    assert updated.status == "failed"
+    assert updated.error_message == "Transcription failed due to an internal processing error."
+    assert "/sensitive/host/path" not in updated.error_message
+    assert not captured_temp["path"].exists()
+    assert _processing_temp_files(temp_audio_storage) == []
+
+
+def test_w21_process_transcription_rejects_audio_path_outside_storage(
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, _ = authenticated_user
+    outside_file = (temp_audio_storage.parent / "outside_audio.wav").resolve()
+    outside_file.write_bytes(b"RIFFoutside-audio")
+
+    traversal_path = temp_audio_storage / ".." / "outside_audio.wav"
+    recording = Recording(
+        user_id=user["id"],
+        title="Escaped Traversal Path",
+        file_path=str(traversal_path),
+        duration=5.0,
+        source="uploaded",
+    )
+    db_session.add(recording)
+    db_session.flush()
+    job = Transcription(recording_id=recording.id, status="pending")
+    db_session.add(job)
+    db_session.commit()
+    db_session.refresh(job)
+
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.convert_to_wav",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("convert_to_wav must not be called")),
+    )
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.transcribe_audio",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("transcribe_audio must not be called")),
+    )
+
+    claimed_id = claim_next_job()
+    assert claimed_id == job.id
+    process_transcription(claimed_id)
+
+    db_session.expire_all()
+    updated = db_session.query(Transcription).filter(Transcription.id == job.id).one()
+    assert updated.status == "failed"
+    assert updated.error_message == "Transcription failed due to an internal processing error."
+    assert _processing_temp_files(temp_audio_storage) == []
+
+
+def test_w22_process_transcription_rejects_symlink_escape(
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, _ = authenticated_user
+    user_dir = temp_audio_storage / str(user["id"])
+    user_dir.mkdir(parents=True, exist_ok=True)
+
+    outside_target = (temp_audio_storage.parent / "secret_outside.wav").resolve()
+    outside_target.write_bytes(b"RIFFsecret-outside")
+
+    symlink_path = user_dir / "escape_link.wav"
+    try:
+        symlink_path.symlink_to(outside_target)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Symlink creation unavailable on this platform: {exc}")
+
+    recording = Recording(
+        user_id=user["id"],
+        title="Symlink Escape",
+        file_path=str(symlink_path),
+        duration=5.0,
+        source="uploaded",
+    )
+    db_session.add(recording)
+    db_session.flush()
+    job = Transcription(recording_id=recording.id, status="pending")
+    db_session.add(job)
+    db_session.commit()
+    db_session.refresh(job)
+
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.convert_to_wav",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("convert_to_wav must not be called")),
+    )
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.transcribe_audio",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("transcribe_audio must not be called")),
+    )
+
+    claimed_id = claim_next_job()
+    assert claimed_id == job.id
+    process_transcription(claimed_id)
+
+    db_session.expire_all()
+    updated = db_session.query(Transcription).filter(Transcription.id == job.id).one()
+    assert updated.status == "failed"
+    assert updated.error_message == "Transcription failed due to an internal processing error."
+    assert _processing_temp_files(temp_audio_storage) == []

@@ -64,12 +64,58 @@ def claim_next_job():
         db.close()
 
 
-def process_transcription(transcription_id: int):
-    """Convert audio, call Azure Speech and save the transcript."""
+_SAFE_FFMPEG_VALUE_ERRORS = frozenset({
+    "Unable to convert this audio file.",
+    "Audio conversion timed out.",
+})
 
+
+class _MissingSourceAudioError(FileNotFoundError):
+    """Internal marker error for missing source audio files."""
+
+
+def _as_utc(dt: datetime) -> datetime:
+    """Normalize a datetime to UTC for consistent lease comparisons."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _sanitize_worker_error(exc: Exception) -> str:
+    """Map worker exceptions to safe user-facing messages without internal details."""
+    if isinstance(exc, _MissingSourceAudioError):
+        return "Original audio file not found."
+    if isinstance(exc, TimeoutError):
+        return "Transcription timed out. Please try again."
+    if isinstance(exc, RuntimeError):
+        return "Speech recognition service failed. Please retry."
+    if isinstance(exc, ValueError) and str(exc) in _SAFE_FFMPEG_VALUE_ERRORS:
+        return str(exc)
+    return "Transcription failed due to an internal processing error."
+
+
+def _validate_source_audio_path(raw_file_path: str) -> Path:
+    """Resolve source audio path and ensure it remains within AUDIO_STORAGE_DIR."""
+    try:
+        storage_root = settings.AUDIO_STORAGE_DIR.resolve()
+        resolved_path = Path(raw_file_path).resolve()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ValueError("Invalid audio path.") from exc
+
+    if not resolved_path.is_relative_to(storage_root):
+        raise ValueError("Audio file path escapes storage directory.")
+
+    if not resolved_path.is_file():
+        raise _MissingSourceAudioError("Original audio file not found.")
+
+    return resolved_path
+
+
+def _load_claimed_job(
+    transcription_id: int,
+) -> tuple[str, str | None, datetime] | None:
+    """Load claimed job metadata in a short-lived read session before external work."""
     db = SessionLocal()
-    processed_audio_path = None
-
     try:
         transcription = (
             db.query(Transcription)
@@ -80,35 +126,69 @@ def process_transcription(transcription_id: int):
 
         if not transcription:
             logger.error("Transcription %s not found", transcription_id)
+            return None
+
+        if (
+            transcription.status != "processing"
+            or transcription.processing_started_at is None
+        ):
+            logger.warning(
+                "Skipping transcription %s with status '%s'",
+                transcription_id,
+                transcription.status,
+            )
+            return None
+
+        if not transcription.recording:
+            logger.error("Recording missing for transcription %s", transcription_id)
+            return None
+
+        return (
+            str(transcription.recording.file_path),
+            transcription.requested_language,
+            _as_utc(transcription.processing_started_at),
+        )
+
+    except Exception:
+        db.rollback()
+        logger.exception("Unable to load transcription job %s", transcription_id)
+        raise
+
+    finally:
+        db.close()
+
+
+def _persist_completion(
+    transcription_id: int,
+    claimed_lease: datetime,
+    result: dict,
+) -> None:
+    """Persist transcript segments and completion status if lease ownership still holds."""
+    db = SessionLocal()
+    try:
+        transcription = (
+            db.query(Transcription)
+            .options(selectinload(Transcription.segments))
+            .filter(Transcription.id == transcription_id)
+            .with_for_update()
+            .first()
+        )
+
+        if (
+            not transcription
+            or transcription.status != "processing"
+            or transcription.processing_started_at is None
+            or _as_utc(transcription.processing_started_at) != claimed_lease
+        ):
+            logger.warning(
+                "Aborting completion update for transcription %s; lease no longer active",
+                transcription_id,
+            )
+            db.rollback()
             return
 
-        audio_path = Path(transcription.recording.file_path)
-
-        if not audio_path.is_file():
-            raise FileNotFoundError("Original audio file not found.")
-
-        processed_audio_path = (
-            settings.AUDIO_STORAGE_DIR
-            / "_processing"
-            / f"{uuid4().hex}.wav"
-        )
-
-        convert_to_wav(
-            source_path=audio_path,
-            output_path=processed_audio_path,
-        )
-
-        result = transcribe_audio(
-            audio_file_path=str(processed_audio_path),
-            language=transcription.requested_language,
-        )
-
-        transcription.full_text = result["full_text"]
-        transcription.language = result["language"]
-        transcription.status = "completed"
-        transcription.error_message = None
-        transcription.processing_started_at = None
-        transcription.completed_at = datetime.now(timezone.utc)
+        transcription.segments.clear()
+        db.flush()
 
         for segment in result["segments"]:
             db.add(
@@ -120,6 +200,13 @@ def process_transcription(transcription_id: int):
                 )
             )
 
+        transcription.full_text = result["full_text"]
+        transcription.language = result["language"]
+        transcription.status = "completed"
+        transcription.error_message = None
+        transcription.processing_started_at = None
+        transcription.completed_at = datetime.now(timezone.utc)
+
         db.commit()
 
         logger.info(
@@ -127,24 +214,103 @@ def process_transcription(transcription_id: int):
             transcription_id,
         )
 
-    except Exception as exc:
+    except Exception:
         db.rollback()
+        raise
 
+    finally:
+        db.close()
+
+
+def _persist_failure(
+    transcription_id: int,
+    claimed_lease: datetime,
+    safe_error_message: str,
+) -> None:
+    """Persist sanitized failure state in a fresh session if lease still matches."""
+    db = SessionLocal()
+    try:
         failed_transcription = (
             db.query(Transcription)
             .filter(Transcription.id == transcription_id)
+            .with_for_update()
             .first()
         )
 
-        if failed_transcription:
-            failed_transcription.status = "failed"
-            failed_transcription.error_message = str(exc)[:2000]
-            failed_transcription.processing_started_at = None
-            db.commit()
+        if (
+            not failed_transcription
+            or failed_transcription.status != "processing"
+            or failed_transcription.processing_started_at is None
+            or _as_utc(failed_transcription.processing_started_at) != claimed_lease
+        ):
+            logger.warning(
+                "Skipping failure update for transcription %s; lease no longer active",
+                transcription_id,
+            )
+            db.rollback()
+            return
 
+        failed_transcription.status = "failed"
+        failed_transcription.error_message = safe_error_message[:2000]
+        failed_transcription.processing_started_at = None
+        db.commit()
+
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        logger.exception(
+            "Unable to persist failure status for transcription %s",
+            transcription_id,
+        )
+
+    finally:
+        try:
+            db.close()
+        except Exception:
+            pass
+
+
+def process_transcription(transcription_id: int):
+    """Convert audio, call Azure Speech, and persist transcript using fenced short sessions."""
+    claimed = _load_claimed_job(transcription_id)
+    if claimed is None:
+        return
+
+    raw_file_path, requested_language, claimed_lease = claimed
+    processed_audio_path = None
+
+    try:
+        source_audio_path = _validate_source_audio_path(raw_file_path)
+
+        processed_audio_path = (
+            settings.AUDIO_STORAGE_DIR
+            / "_processing"
+            / f"{uuid4().hex}.wav"
+        )
+
+        convert_to_wav(
+            source_path=source_audio_path,
+            output_path=processed_audio_path,
+        )
+
+        result = transcribe_audio(
+            audio_file_path=str(processed_audio_path),
+            language=requested_language,
+        )
+
+        _persist_completion(transcription_id, claimed_lease, result)
+
+    except Exception as exc:
         logger.exception(
             "Transcription job %s failed",
             transcription_id,
+        )
+        _persist_failure(
+            transcription_id,
+            claimed_lease,
+            _sanitize_worker_error(exc),
         )
 
     finally:
@@ -156,8 +322,6 @@ def process_transcription(transcription_id: int):
                     "Could not delete temporary file: %s",
                     processed_audio_path,
                 )
-
-        db.close()
 
 
 def recover_interrupted_jobs(
