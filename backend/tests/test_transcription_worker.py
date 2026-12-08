@@ -4,13 +4,17 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from app.core.config import settings
+from app.core.constants import MAX_RETRIES
 from app.models.recording import Recording
 from app.models.transcript_segment import TranscriptSegment
 from app.models.transcription import Transcription
+from app.worker import transcription_worker
 from app.worker.transcription_worker import (
     claim_next_job,
     process_transcription,
     recover_interrupted_jobs,
+    run_worker,
 )
 
 
@@ -26,6 +30,8 @@ def _create_recording_and_job(
     processing_started_at: datetime | None = None,
     error_message: str | None = None,
     full_text: str | None = None,
+    retry_count: int = 0,
+    segments: list[tuple[float, float, str]] | None = None,
     write_audio_file: bool = True,
 ) -> tuple[Recording, Transcription, Path]:
     """Create a Recording with an isolated test audio file and a Transcription row."""
@@ -54,8 +60,21 @@ def _create_recording_and_job(
         processing_started_at=processing_started_at,
         error_message=error_message,
         full_text=full_text,
+        retry_count=retry_count,
     )
     db_session.add(transcription)
+    db_session.flush()
+
+    for start_sec, end_sec, text in segments or []:
+        db_session.add(
+            TranscriptSegment(
+                transcription_id=transcription.id,
+                start_sec=start_sec,
+                end_sec=end_sec,
+                text=text,
+            )
+        )
+
     db_session.commit()
     db_session.refresh(recording)
     db_session.refresh(transcription)
@@ -429,13 +448,14 @@ def test_w6_process_transcription_azure_failure_marks_failed_and_cleans_temp(
     assert db_session.query(TranscriptSegment).filter(TranscriptSegment.transcription_id == job.id).count() == 0
 
 
-def test_w7_recover_interrupted_jobs_requeues_processing_and_preserves_others(
+def test_w7_recover_interrupted_jobs_requeues_stale_and_preserves_others(
     db_session,
     authenticated_user,
     temp_audio_storage,
 ):
     user, _ = authenticated_user
     t0 = datetime(2026, 3, 4, 9, 0, 0, tzinfo=timezone.utc)
+    now = t0 + timedelta(seconds=1000)
 
     _, proc_1, _ = _create_recording_and_job(
         db_session,
@@ -482,9 +502,8 @@ def test_w7_recover_interrupted_jobs_requeues_processing_and_preserves_others(
         error_message="Original failure",
     )
 
-    # Known Phase 8.1.5 regression target: recover_interrupted_jobs() currently requeues
-    # every 'processing' row unconditionally without a processing_started_at lease threshold.
-    recover_interrupted_jobs()
+    recovered_count = recover_interrupted_jobs(stale_after_seconds=900, now=now)
+    assert recovered_count == 2
 
     db_session.expire_all()
     expected_msg = (
@@ -495,10 +514,12 @@ def test_w7_recover_interrupted_jobs_requeues_processing_and_preserves_others(
         recovered = db_session.query(Transcription).filter(Transcription.id == job_id).one()
         assert recovered.status == "pending"
         assert recovered.processing_started_at is None
+        assert recovered.retry_count == 1
         assert recovered.error_message == expected_msg
 
     pending_row = db_session.query(Transcription).filter(Transcription.id == existing_pending.id).one()
     assert pending_row.status == "pending"
+    assert pending_row.retry_count == 0
     assert pending_row.error_message is None
 
     assert db_session.query(Transcription).filter(Transcription.id == completed_job.id).one().status == "completed"
@@ -552,3 +573,274 @@ def test_w8_process_transcription_when_recording_deleted_before_processing(
     db_session.expire_all()
     assert db_session.query(Transcription).filter(Transcription.id == job_id).first() is None
     assert _processing_temp_files(temp_audio_storage) == []
+
+
+def test_w9_claim_next_job_uses_id_asc_tiebreaker_for_equal_created_at(
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, _ = authenticated_user
+    same_ts = datetime(2026, 3, 5, 12, 0, 0, tzinfo=timezone.utc)
+
+    _, job_a, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Tie A",
+        status="pending",
+        created_at=same_ts,
+    )
+    _, job_b, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Tie B",
+        status="pending",
+        created_at=same_ts,
+    )
+    _, job_c, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Tie C",
+        status="pending",
+        created_at=same_ts,
+    )
+    assert job_a.id < job_b.id < job_c.id
+
+    assert claim_next_job() == job_a.id
+    assert claim_next_job() == job_b.id
+    assert claim_next_job() == job_c.id
+    assert claim_next_job() is None
+
+
+def test_w10_recover_lease_boundaries_fresh_null_and_exact_cutoff(
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, _ = authenticated_user
+    now = datetime(2026, 3, 6, 12, 0, 0, tzinfo=timezone.utc)
+    stale_after = 900
+    cutoff = now - timedelta(seconds=stale_after)
+
+    _, fresh_job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Fresh Job",
+        status="processing",
+        processing_started_at=now - timedelta(seconds=60),
+    )
+    _, just_inside_lease, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Inside Lease Boundary",
+        status="processing",
+        processing_started_at=cutoff + timedelta(seconds=1),
+    )
+    _, exact_cutoff_job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Exact Cutoff Stale",
+        status="processing",
+        processing_started_at=cutoff,
+    )
+    _, null_timestamp_job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Null Lease Stale",
+        status="processing",
+        processing_started_at=None,
+    )
+
+    recovered_count = recover_interrupted_jobs(stale_after_seconds=stale_after, now=now)
+    assert recovered_count == 2
+
+    db_session.expire_all()
+    for active_id in (fresh_job.id, just_inside_lease.id):
+        row = db_session.query(Transcription).filter(Transcription.id == active_id).one()
+        assert row.status == "processing"
+        assert row.processing_started_at is not None
+        assert row.retry_count == 0
+
+    for stale_id in (exact_cutoff_job.id, null_timestamp_job.id):
+        row = db_session.query(Transcription).filter(Transcription.id == stale_id).one()
+        assert row.status == "pending"
+        assert row.processing_started_at is None
+        assert row.retry_count == 1
+
+
+def test_w11_recover_clears_segments_and_fails_at_max_retries(
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, _ = authenticated_user
+    now = datetime(2026, 3, 7, 12, 0, 0, tzinfo=timezone.utc)
+    stale_ts = now - timedelta(seconds=1200)
+
+    _, requeue_with_segments, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Requeue Clearing Segments",
+        status="processing",
+        processing_started_at=stale_ts,
+        retry_count=MAX_RETRIES - 1,
+        segments=[(0.0, 2.0, "Leftover segment")],
+    )
+    _, exhausted_job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Exhausted Retries Job",
+        status="processing",
+        processing_started_at=stale_ts,
+        retry_count=MAX_RETRIES,
+    )
+
+    recovered_count = recover_interrupted_jobs(stale_after_seconds=900, now=now)
+    assert recovered_count == 2
+
+    db_session.expire_all()
+    requeued = (
+        db_session.query(Transcription)
+        .filter(Transcription.id == requeue_with_segments.id)
+        .one()
+    )
+    assert requeued.status == "pending"
+    assert requeued.retry_count == MAX_RETRIES
+    assert requeued.processing_started_at is None
+    assert (
+        db_session.query(TranscriptSegment)
+        .filter(TranscriptSegment.transcription_id == requeue_with_segments.id)
+        .count()
+        == 0
+    )
+
+    exhausted = db_session.query(Transcription).filter(Transcription.id == exhausted_job.id).one()
+    assert exhausted.status == "failed"
+    assert exhausted.retry_count == MAX_RETRIES
+    assert exhausted.processing_started_at is None
+    assert (
+        exhausted.error_message
+        == "Transcription stopped responding and exceeded the maximum retry limit."
+    )
+
+
+def test_w12_recover_interrupted_jobs_skip_locked_with_two_sessions(
+    db_session,
+    worker_session_factory,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, _ = authenticated_user
+    now = datetime(2026, 3, 8, 12, 0, 0, tzinfo=timezone.utc)
+    stale_ts = now - timedelta(seconds=1200)
+
+    _, locked_stale, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Locked Stale Job",
+        status="processing",
+        processing_started_at=stale_ts,
+    )
+    _, unlocked_stale, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Unlocked Stale Job",
+        status="processing",
+        created_at=datetime(2026, 3, 8, 11, 59, 0, tzinfo=timezone.utc),
+        processing_started_at=stale_ts,
+    )
+
+    lock_session = worker_session_factory()
+    try:
+        locked_row = (
+            lock_session.query(Transcription)
+            .filter(Transcription.id == locked_stale.id)
+            .with_for_update()
+            .one()
+        )
+        assert locked_row.status == "processing"
+
+        # Independent recovery worker skips locked_stale and recovers unlocked_stale immediately
+        recovered_while_locked = recover_interrupted_jobs(stale_after_seconds=900, now=now)
+        assert recovered_while_locked == 1
+    finally:
+        lock_session.rollback()
+        lock_session.close()
+
+    db_session.expire_all()
+    assert db_session.query(Transcription).filter(Transcription.id == unlocked_stale.id).one().status == "pending"
+    assert db_session.query(Transcription).filter(Transcription.id == locked_stale.id).one().status == "processing"
+
+    # Once lock releases, subsequent recovery picks up locked_stale
+    assert recover_interrupted_jobs(stale_after_seconds=900, now=now) == 1
+    db_session.expire_all()
+    assert db_session.query(Transcription).filter(Transcription.id == locked_stale.id).one().status == "pending"
+
+
+def test_w13_second_worker_startup_cannot_steal_fresh_active_job(
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, _ = authenticated_user
+    _, active_job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Active Worker 1 Job",
+        status="pending",
+    )
+
+    # Worker 1 claims the job (sets processing_started_at = utcnow)
+    claimed_by_w1 = claim_next_job()
+    assert claimed_by_w1 == active_job.id
+
+    # Worker 2 starts up and runs recovery + claim_next_job()
+    assert recover_interrupted_jobs() == 0
+    assert claim_next_job() is None
+
+    db_session.expire_all()
+    persisted = db_session.query(Transcription).filter(Transcription.id == active_job.id).one()
+    assert persisted.status == "processing"
+    assert persisted.retry_count == 0
+    assert persisted.processing_started_at is not None
+
+
+def test_w14_run_worker_runs_startup_and_periodic_recovery(
+    monkeypatch,
+):
+    recovery_calls = []
+    sleep_calls = []
+    monotonic_values = iter([0.0, 10.0, 65.0])
+
+    monkeypatch.setattr(settings, "WORKER_POLL_INTERVAL_SECONDS", 7)
+    monkeypatch.setattr(settings, "WORKER_RECOVERY_INTERVAL_SECONDS", 60)
+    monkeypatch.setattr(
+        transcription_worker,
+        "recover_interrupted_jobs",
+        lambda: recovery_calls.append("recovered") or 0,
+    )
+    monkeypatch.setattr(transcription_worker, "claim_next_job", lambda: None)
+    monkeypatch.setattr(transcription_worker.time, "monotonic", lambda: next(monotonic_values))
+    monkeypatch.setattr(
+        transcription_worker.time,
+        "sleep",
+        lambda seconds: sleep_calls.append(seconds),
+    )
+
+    run_worker(max_iterations=2)
+
+    # 1 startup recovery + 1 periodic recovery at t=65.0 (>= 60s)
+    assert len(recovery_calls) == 2
+    assert sleep_calls == [7, 7]

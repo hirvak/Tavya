@@ -1,6 +1,7 @@
 
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +23,11 @@ class Settings(BaseSettings):
     # FFmpeg configuration
     FFMPEG_BINARY: str = "ffmpeg"
     FFPROBE_BINARY: str = "ffprobe"
+
+    # Worker configuration
+    WORKER_POLL_INTERVAL_SECONDS: int = Field(default=3, ge=1)
+    WORKER_STALE_JOB_SECONDS: int = Field(default=900, ge=1)
+    WORKER_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=1)
 
     # Azure Speech configuration (STT + TTS)
     AZURE_SPEECH_KEY: str | None = None

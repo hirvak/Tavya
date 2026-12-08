@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.constants import MAX_RETRIES
 from app.db import get_db
 from app.dependencies import get_current_user
 
@@ -29,8 +30,6 @@ router = APIRouter(
     prefix="/recordings",
     tags=["Transcriptions"],
 )
-
-MAX_RETRIES = 3
 
 
 # --------------------------------------------------

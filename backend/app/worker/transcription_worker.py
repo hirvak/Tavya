@@ -1,13 +1,15 @@
 
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy.orm import joinedload
+from sqlalchemy import or_
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.core.config import settings
+from app.core.constants import MAX_RETRIES
 from app.db import SessionLocal
 from app.models.transcription import Transcription
 from app.models.transcript_segment import TranscriptSegment
@@ -22,8 +24,6 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
-POLL_INTERVAL = 3
-
 
 def claim_next_job():
     """Find and claim one pending transcription job."""
@@ -34,7 +34,7 @@ def claim_next_job():
         transcription = (
             db.query(Transcription)
             .filter(Transcription.status == "pending")
-            .order_by(Transcription.created_at.asc())
+            .order_by(Transcription.created_at.asc(), Transcription.id.asc())
             .with_for_update(skip_locked=True)
             .first()
         )
@@ -160,32 +160,76 @@ def process_transcription(transcription_id: int):
         db.close()
 
 
-def recover_interrupted_jobs():
-    """Requeue jobs left processing after a worker interruption."""
+def recover_interrupted_jobs(
+    stale_after_seconds: int | None = None,
+    now: datetime | None = None,
+) -> int:
+    """Requeue stale processing jobs within retry limits and fail exhausted ones."""
+    timeout_seconds = (
+        settings.WORKER_STALE_JOB_SECONDS
+        if stale_after_seconds is None
+        else stale_after_seconds
+    )
+    if timeout_seconds <= 0:
+        raise ValueError("stale_after_seconds must be positive.")
+
+    reference_time = now if now is not None else datetime.now(timezone.utc)
+    if reference_time.tzinfo is None:
+        reference_time = reference_time.replace(tzinfo=timezone.utc)
+
+    cutoff = reference_time - timedelta(seconds=timeout_seconds)
 
     db = SessionLocal()
 
     try:
         interrupted_jobs = (
             db.query(Transcription)
-            .filter(Transcription.status == "processing")
+            .options(selectinload(Transcription.segments))
+            .filter(
+                Transcription.status == "processing",
+                or_(
+                    Transcription.processing_started_at.is_(None),
+                    Transcription.processing_started_at <= cutoff,
+                ),
+            )
+            .order_by(Transcription.created_at.asc(), Transcription.id.asc())
+            .with_for_update(skip_locked=True)
             .all()
         )
 
+        requeued_count = 0
+        exhausted_count = 0
+
         for job in interrupted_jobs:
-            job.status = "pending"
-            job.processing_started_at = None
-            job.error_message = (
-                "Previous worker stopped before completing this job. "
-                "Job has been queued again."
-            )
+            if job.retry_count < MAX_RETRIES:
+                job.retry_count += 1
+                job.segments.clear()
+                job.status = "pending"
+                job.processing_started_at = None
+                job.error_message = (
+                    "Previous worker stopped before completing this job. "
+                    "Job has been queued again."
+                )
+                requeued_count += 1
+            else:
+                job.status = "failed"
+                job.processing_started_at = None
+                job.error_message = (
+                    "Transcription stopped responding and exceeded "
+                    "the maximum retry limit."
+                )
+                exhausted_count += 1
 
         db.commit()
 
         logger.info(
-            "Recovered %s interrupted transcription jobs.",
+            "Recovered %s stale transcription jobs (%s requeued, %s failed).",
             len(interrupted_jobs),
+            requeued_count,
+            exhausted_count,
         )
+
+        return len(interrupted_jobs)
 
     except Exception:
         db.rollback()
@@ -196,19 +240,27 @@ def recover_interrupted_jobs():
         db.close()
 
 
-def run_worker():
-    """Continuously look for pending transcription jobs."""
+def run_worker(max_iterations: int | None = None):
+    """Continuously look for pending transcription jobs and recover stale leases."""
 
     logger.info("VoiceNote transcription worker started.")
 
     recover_interrupted_jobs()
+    last_recovery_at = time.monotonic()
+    iterations = 0
 
-    while True:
+    while max_iterations is None or iterations < max_iterations:
+        iterations += 1
         try:
+            now_mono = time.monotonic()
+            if now_mono - last_recovery_at >= settings.WORKER_RECOVERY_INTERVAL_SECONDS:
+                recover_interrupted_jobs()
+                last_recovery_at = now_mono
+
             transcription_id = claim_next_job()
 
             if transcription_id is None:
-                time.sleep(POLL_INTERVAL)
+                time.sleep(settings.WORKER_POLL_INTERVAL_SECONDS)
                 continue
 
             process_transcription(transcription_id)
@@ -219,7 +271,7 @@ def run_worker():
 
         except Exception:
             logger.exception("Unexpected worker error")
-            time.sleep(POLL_INTERVAL)
+            time.sleep(settings.WORKER_POLL_INTERVAL_SECONDS)
 
 
 if __name__ == "__main__":
