@@ -1,5 +1,12 @@
 """Transcription API endpoints integration tests against voicenote_test (Phase 8.1.5 Batch 2)."""
+from unittest.mock import patch
 
+from app.services.ai_errors import (
+    AIProviderResponseError,
+    AIProviderUnavailableError,
+    AIProviderTimeoutError,
+)
+from app.schemas.ai_notes import AINoteResponse
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -9,6 +16,7 @@ from app.models.recording import Recording
 from app.models.transcript_segment import TranscriptSegment
 from app.models.transcription import Transcription
 
+from app.schemas.ai_summary import AISummaryResponse
 
 def _seed_recording(
     db_session,
@@ -766,3 +774,745 @@ def test_transcriptions_cross_user_isolation_returns_404(
     assert persisted_tx.full_text == "User A private transcript."
     assert persisted_tx.segments[0].text == "User A private transcript."
     assert db_session.query(Note).filter(Note.recording_id == rec_a.id).count() == 0
+
+
+def test_generate_ai_summary_success(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    transcript_text = (
+        "The team discussed the project deadline. "
+        "Rahul will complete the dashboard and Priya "
+        "will finish authentication by Friday."
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text=transcript_text,
+    )
+
+    # Mock the AI service so no real Azure API call is made.
+    def fake_generate_summary(transcript, language):
+        assert transcript == transcript_text
+        assert language == "en"
+
+        return AISummaryResponse(
+            summary="The team discussed the project deadline.",
+            key_points=[
+                "The dashboard must be completed.",
+                "Authentication must be finished.",
+            ],
+            action_items=[
+                "Rahul will complete the dashboard.",
+                "Priya will finish authentication by Friday.",
+            ],
+            language="en",
+        )
+
+    monkeypatch.setattr(
+        "app.routers.transcriptions.generate_summary",
+        fake_generate_summary,
+    )
+
+    response = client.post(
+        f"/recordings/{recording.id}/transcription/summary",
+        json={"language": "en"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["summary"] == (
+        "The team discussed the project deadline."
+    )
+    assert len(body["key_points"]) == 2
+    assert len(body["action_items"]) == 2
+    assert body["language"] == "en"
+
+
+def test_generate_ai_summary_missing_recording_and_transcription(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, headers = authenticated_user
+
+    # Case 1: Recording does not exist.
+    missing_recording_response = client.post(
+        "/recordings/999999/transcription/summary",
+        json={"language": "en"},
+        headers=headers,
+    )
+
+    assert missing_recording_response.status_code == 404
+    assert missing_recording_response.json() == {
+        "detail": "Recording not found."
+    }
+
+    # Case 2: Recording exists, but transcription does not.
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    missing_transcription_response = client.post(
+        f"/recordings/{recording.id}/transcription/summary",
+        json={"language": "en"},
+        headers=headers,
+    )
+
+    assert missing_transcription_response.status_code == 404
+    assert missing_transcription_response.json() == {
+        "detail": "Transcription not found."
+    }
+
+def test_generate_ai_summary_cross_user_access_returns_404(
+    client,
+    db_session,
+    authenticated_user,
+    second_authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user_a, _ = authenticated_user
+    _, headers_b = second_authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user_a["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="Private transcript belonging to user A.",
+    )
+
+    # The AI service must not be called for an unauthorized user.
+    def unexpected_summary_call(*args, **kwargs):
+        raise AssertionError("AI service should not be called.")
+
+    monkeypatch.setattr(
+        "app.routers.transcriptions.generate_summary",
+        unexpected_summary_call,
+    )
+
+    response = client.post(
+        f"/recordings/{recording.id}/transcription/summary",
+        json={"language": "en"},
+        headers=headers_b,
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {
+        "detail": "Recording not found."
+    }
+
+
+def test_generate_ai_summary_rejects_incomplete_and_empty_transcripts(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, headers = authenticated_user
+
+    # Case 1: Transcription is still processing.
+    pending_recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=pending_recording.id,
+        status="processing",
+        full_text="Partial transcript.",
+    )
+
+    pending_response = client.post(
+        f"/recordings/{pending_recording.id}/transcription/summary",
+        json={"language": "en"},
+        headers=headers,
+    )
+
+    assert pending_response.status_code == 409
+    assert pending_response.json() == {
+        "detail": "Only completed transcriptions can be summarized."
+    }
+
+    # Case 2: Transcription is completed but contains only whitespace.
+    empty_recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=empty_recording.id,
+        status="completed",
+        full_text="   ",
+    )
+
+    empty_response = client.post(
+        f"/recordings/{empty_recording.id}/transcription/summary",
+        json={"language": "en"},
+        headers=headers,
+    )
+
+    assert empty_response.status_code == 409
+    assert empty_response.json() == {
+        "detail": "Transcript contains no text to summarize."
+    }
+
+
+def test_generate_ai_summary_requires_authentication(client):
+    response = client.post(
+        "/recordings/1/transcription/summary",
+        json={"language": "en"},
+    )
+
+    assert response.status_code == 401
+    assert response.headers.get("www-authenticate") == "Bearer"
+
+
+def test_generate_ai_summary_rejects_unsupported_language(
+    client,
+    authenticated_user,
+):
+    _, headers = authenticated_user
+
+    for language in ("fr", "es", "en-IN", ""):
+        response = client.post(
+            "/recordings/1/transcription/summary",
+            json={"language": language},
+            headers=headers,
+        )
+
+        assert response.status_code == 422
+
+def test_generate_ai_summary_handles_timeout(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="The team discussed the project deadline.",
+    )
+
+    def raise_timeout(*args, **kwargs):
+        raise AIProviderTimeoutError("AI service timed out.")
+
+    monkeypatch.setattr(
+        "app.routers.transcriptions.generate_summary",
+        raise_timeout,
+    )
+
+    response = client.post(
+        f"/recordings/{recording.id}/transcription/summary",
+        json={"language": "en"},
+        headers=headers,
+    )
+
+    assert response.status_code == 504
+    assert response.json() == {
+        "detail": "AI service request timed out."
+    }
+
+def test_generate_ai_summary_handles_connection_error(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="The team discussed the project deadline.",
+    )
+
+    def raise_connection_error(*args, **kwargs):
+        raise AIProviderUnavailableError("Connection error.")
+
+    monkeypatch.setattr(
+        "app.routers.transcriptions.generate_summary",
+        raise_connection_error,
+    )
+
+    response = client.post(
+        f"/recordings/{recording.id}/transcription/summary",
+        json={"language": "en"},
+        headers=headers,
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "AI service is temporarily unavailable."
+    }
+
+def test_generate_ai_summary_handles_rate_limit(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="The team discussed the project deadline.",
+    )
+
+    def raise_rate_limit(*args, **kwargs):
+        raise AIProviderUnavailableError("Rate limit exceeded.")
+
+    monkeypatch.setattr(
+        "app.routers.transcriptions.generate_summary",
+        raise_rate_limit,
+    )
+
+    response = client.post(
+        f"/recordings/{recording.id}/transcription/summary",
+        json={"language": "en"},
+        headers=headers,
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "AI service is temporarily unavailable."
+    }
+
+def test_generate_ai_summary_handles_invalid_response(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="The team discussed the project deadline.",
+    )
+
+    def raise_invalid_response(*args, **kwargs):
+        raise AIProviderResponseError("Invalid AI response.")
+
+    monkeypatch.setattr(
+        "app.routers.transcriptions.generate_summary",
+        raise_invalid_response,
+    )
+
+    response = client.post(
+        f"/recordings/{recording.id}/transcription/summary",
+        json={"language": "en"},
+        headers=headers,
+    )
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "Unable to generate the AI response."
+    }
+
+
+
+def test_generate_ai_notes_success(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        full_text="We discussed the project timeline and deadlines.",
+    )
+
+    mock_result = AINoteResponse(
+        title="Project Meeting Notes",
+        content="## Discussion\n- Project timeline\n- Deadlines",
+        note_type="meeting",
+        language="en",
+    )
+
+    with patch(
+        "app.routers.transcriptions.generate_ai_notes",
+        return_value=mock_result,
+    ) as mock_generate:
+
+        response = client.post(
+            f"/recordings/{recording.id}/transcription/ai-notes",
+            json={
+                "note_type": "meeting",
+                "language": "en",
+            },
+            headers=headers,
+        )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["title"] == "Project Meeting Notes"
+    assert body["note_type"] == "meeting"
+    assert body["language"] == "en"
+    assert "Project timeline" in body["content"]
+
+    mock_generate.assert_called_once()
+
+
+def test_generate_ai_notes_missing_recording_and_transcription(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, headers = authenticated_user
+
+    # Case 1: Recording does not exist.
+    missing_recording_response = client.post(
+        "/recordings/999999/transcription/ai-notes",
+        json={
+            "note_type": "meeting",
+            "language": "en",
+        },
+        headers=headers,
+    )
+
+    assert missing_recording_response.status_code == 404
+    assert missing_recording_response.json() == {
+        "detail": "Recording not found."
+    }
+
+    # Case 2: Recording exists, but transcription does not.
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    missing_transcription_response = client.post(
+        f"/recordings/{recording.id}/transcription/ai-notes",
+        json={
+            "note_type": "meeting",
+            "language": "en",
+        },
+        headers=headers,
+    )
+
+    assert missing_transcription_response.status_code == 404
+    assert missing_transcription_response.json() == {
+        "detail": "Transcription not found."
+    }
+
+
+def test_generate_ai_notes_rejects_incomplete_and_empty_transcripts(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, headers = authenticated_user
+
+    # Case 1: Transcription is still processing.
+    pending_recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=pending_recording.id,
+        status="processing",
+        full_text="Partial transcript.",
+    )
+
+    pending_response = client.post(
+        f"/recordings/{pending_recording.id}/transcription/ai-notes",
+        json={"note_type": "meeting", "language": "en"},
+        headers=headers,
+    )
+
+    assert pending_response.status_code == 409
+    assert pending_response.json() == {
+        "detail": "Only completed transcriptions can generate AI notes."
+    }
+
+    # Case 2: Transcription is completed but contains only whitespace.
+    empty_recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=empty_recording.id,
+        status="completed",
+        full_text="   ",
+    )
+
+    empty_response = client.post(
+        f"/recordings/{empty_recording.id}/transcription/ai-notes",
+        json={"note_type": "meeting", "language": "en"},
+        headers=headers,
+    )
+
+    assert empty_response.status_code == 409
+    assert empty_response.json() == {
+        "detail": "Transcription contains no text."
+    }
+
+
+def test_generate_ai_notes_cross_user_access_returns_404(
+    client,
+    db_session,
+    authenticated_user,
+    second_authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user_a, _ = authenticated_user
+    _, headers_b = second_authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user_a["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="Private transcript belonging to user A.",
+    )
+
+    def unexpected_ai_notes_call(*args, **kwargs):
+        raise AssertionError("AI notes service should not be called.")
+
+    monkeypatch.setattr(
+        "app.routers.transcriptions.generate_ai_notes",
+        unexpected_ai_notes_call,
+    )
+
+    response = client.post(
+        f"/recordings/{recording.id}/transcription/ai-notes",
+        json={"note_type": "meeting", "language": "en"},
+        headers=headers_b,
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {
+        "detail": "Recording not found."
+    }
+
+
+def test_generate_ai_notes_requires_authentication(client):
+    response = client.post(
+        "/recordings/1/transcription/ai-notes",
+        json={
+            "note_type": "meeting",
+            "language": "en",
+        },
+    )
+
+    assert response.status_code == 401
+    assert response.headers.get("www-authenticate") == "Bearer"
+
+
+def test_generate_ai_notes_handles_timeout(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="The team discussed the project deadline.",
+    )
+
+    def raise_timeout(*args, **kwargs):
+        raise AIProviderTimeoutError("AI service timed out.")
+
+    monkeypatch.setattr(
+        "app.routers.transcriptions.generate_ai_notes",
+        raise_timeout,
+    )
+
+    response = client.post(
+        f"/recordings/{recording.id}/transcription/ai-notes",
+        json={"note_type": "meeting", "language": "en"},
+        headers=headers,
+    )
+
+    assert response.status_code == 504
+    assert response.json() == {
+        "detail": "AI service request timed out."
+    }
+
+
+def test_generate_ai_notes_handles_connection_error(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="The team discussed the project deadline.",
+    )
+
+    def raise_connection_error(*args, **kwargs):
+        raise AIProviderUnavailableError("Connection error.")
+
+    monkeypatch.setattr(
+        "app.routers.transcriptions.generate_ai_notes",
+        raise_connection_error,
+    )
+
+    response = client.post(
+        f"/recordings/{recording.id}/transcription/ai-notes",
+        json={"note_type": "meeting", "language": "en"},
+        headers=headers,
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "AI service is temporarily unavailable."
+    }
+
+
+def test_generate_ai_notes_handles_rate_limit(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="The team discussed the project deadline.",
+    )
+
+    def raise_rate_limit(*args, **kwargs):
+        raise AIProviderUnavailableError("Rate limit exceeded.")
+
+    monkeypatch.setattr(
+        "app.routers.transcriptions.generate_ai_notes",
+        raise_rate_limit,
+    )
+
+    response = client.post(
+        f"/recordings/{recording.id}/transcription/ai-notes",
+        json={"note_type": "meeting", "language": "en"},
+        headers=headers,
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "AI service is temporarily unavailable."
+    }

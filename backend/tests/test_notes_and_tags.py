@@ -1,4 +1,28 @@
+
 """Initial Notes and Tags API integration tests (Phase 8.1.3 Batch 1)."""
+
+from app.models.note import Note
+from app.models.recording import Recording
+
+
+def _create_test_recording(db_session, user_id, tmp_path, filename):
+    """Create an isolated recording for note association tests."""
+    audio_file = tmp_path / filename
+    audio_file.write_bytes(b"test audio content")
+
+    recording = Recording(
+        user_id=user_id,
+        title="Test Recording",
+        file_path=str(audio_file),
+        duration=1.0,
+        source="uploaded",
+    )
+
+    db_session.add(recording)
+    db_session.commit()
+    db_session.refresh(recording)
+
+    return recording
 
 
 def test_n1_create_note_and_verify_defaults(client, authenticated_user):
@@ -30,8 +54,109 @@ def test_n1_create_note_and_verify_defaults(client, authenticated_user):
     minimal_note = minimal_resp.json()
     assert minimal_note["title"] == "Title Only Note"
     assert minimal_note["content"] == ""
+    assert minimal_note["recording_id"] is None
     assert minimal_note["is_favourite"] is False
     assert minimal_note["tags"] == []
+
+
+def test_n2_create_note_with_valid_recording_association(
+    client,
+    db_session,
+    authenticated_user,
+    tmp_path,
+):
+    user, headers = authenticated_user
+
+    recording = _create_test_recording(
+        db_session,
+        user_id=user["id"],
+        tmp_path=tmp_path,
+        filename="valid-recording.wav",
+    )
+
+    response = client.post(
+        "/notes/",
+        json={
+            "title": "AI Generated Meeting Notes",
+            "content": "Discussion points and action items.",
+            "recording_id": recording.id,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+
+    note_data = response.json()
+
+    assert note_data["user_id"] == user["id"]
+    assert note_data["recording_id"] == recording.id
+    assert note_data["title"] == "AI Generated Meeting Notes"
+    assert note_data["content"] == "Discussion points and action items."
+
+    # Verify the recording association was persisted in the database.
+    db_session.expire_all()
+
+    persisted_note = db_session.query(Note).filter(
+        Note.id == note_data["id"],
+        Note.user_id == user["id"],
+    ).one()
+
+    assert persisted_note.recording_id == recording.id
+
+
+def test_n3_create_note_rejects_nonexistent_recording(
+    client,
+    authenticated_user,
+):
+    _, headers = authenticated_user
+
+    response = client.post(
+        "/notes/",
+        json={
+            "title": "Invalid Recording Note",
+            "content": "This should not be saved.",
+            "recording_id": 999999999,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {
+        "detail": "Recording not found."
+    }
+
+
+def test_n4_create_note_rejects_another_users_recording(
+    client,
+    db_session,
+    authenticated_user,
+    second_authenticated_user,
+    tmp_path,
+):
+    user_a, _ = authenticated_user
+    _, headers_b = second_authenticated_user
+
+    recording_a = _create_test_recording(
+        db_session,
+        user_id=user_a["id"],
+        tmp_path=tmp_path,
+        filename="user-a-recording.wav",
+    )
+
+    response = client.post(
+        "/notes/",
+        json={
+            "title": "Unauthorized Recording Note",
+            "content": "This must not be associated with another user's recording.",
+            "recording_id": recording_a.id,
+        },
+        headers=headers_b,
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {
+        "detail": "Recording not found."
+    }
 
 
 def test_n5_partial_patch_update_and_favourite_toggle(client, authenticated_user):

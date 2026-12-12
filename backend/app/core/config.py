@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     )
     AZURE_TRANSLATOR_REGION: str | None = None
 
+    # Azure OpenAI configuration
+    AZURE_OPENAI_API_KEY: str | None = None
+    AZURE_OPENAI_ENDPOINT: str | None = None
+    AZURE_OPENAI_CHAT_DEPLOYMENT: str = "gpt-4.1-mini"
+    AZURE_OPENAI_TIMEOUT_SECONDS: int = Field(default=60, ge=1)
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",

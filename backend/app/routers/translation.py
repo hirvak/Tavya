@@ -7,6 +7,11 @@ from app.schemas.translation import (
     TranslationRequest,
     TranslationResponse,
 )
+from app.services.ai_errors import (
+    AIProviderResponseError,
+    AIProviderTimeoutError,
+    AIProviderUnavailableError,
+)
 from app.services.azure_translation_service import translate_text
 
 
@@ -28,13 +33,11 @@ def translate(
     """Translate text between English, Hindi and Gujarati."""
 
     try:
-        result = translate_text(
+        return translate_text(
             text=request.text,
             source_language=request.source_language,
             target_language=request.target_language,
         )
-
-        return result
 
     except ValueError as exc:
         raise HTTPException(
@@ -42,9 +45,20 @@ def translate(
             detail=str(exc),
         ) from exc
 
-    except RuntimeError as exc:
-        # Do not expose provider credentials or internal details.
+    except AIProviderResponseError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The translation service returned an invalid response.",
+        ) from exc
+
+    except AIProviderUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Translation service is currently unavailable.",
+        ) from exc
+
+    except AIProviderTimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="The translation service request timed out.",
         ) from exc

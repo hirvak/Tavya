@@ -1,3 +1,4 @@
+
 # Web framework & ASGI server
 fastapi==0.165.1
 uvicorn==0.55.0
@@ -21,3 +22,4 @@ python-multipart==0.0.34
 
 # External AI services
 azure-cognitiveservices-speech==1.53.1
+openai==2.54.0

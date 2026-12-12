@@ -11,6 +11,7 @@ from app.routers import (
     translation,
     search,
     tags,
+    ai_workspace,
 )
 
 
@@ -39,6 +40,8 @@ app.include_router(tts.router)
 app.include_router(translation.router)
 app.include_router(search.router)
 app.include_router(tags.router)
+app.include_router(ai_workspace.router)
+
 
 @app.get("/health")
 def health_check():

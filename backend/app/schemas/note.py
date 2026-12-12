@@ -1,14 +1,22 @@
 
 from datetime import datetime
-
-from pydantic import BaseModel, ConfigDict, Field
-
 from typing import Literal
-from pydantic import model_validator, field_validator
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_validator,
+    field_validator,
+)
+
 from app.schemas.tag import TagResponse
+
+
 class NoteCreate(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     content: str = ""
+    recording_id: int | None = Field(default=None, gt=0)
 
 
 class NoteUpdate(BaseModel):
@@ -26,16 +34,21 @@ class NoteResponse(BaseModel):
     is_favourite: bool
     created_at: datetime
     updated_at: datetime
+
     model_config = ConfigDict(from_attributes=True)
+
     tags: list[TagResponse] = Field(default_factory=list)
+
 
 class TranscriptNoteCreate(BaseModel):
     mode: Literal["full", "selected"]
+
     title: str | None = Field(
         default=None,
         min_length=1,
         max_length=255,
     )
+
     segment_ids: list[int] | None = Field(default=None, min_length=1)
 
     @field_validator("title")
@@ -43,8 +56,10 @@ class TranscriptNoteCreate(BaseModel):
     def validate_title(cls, value):
         if value is not None:
             value = value.strip()
+
             if not value:
                 raise ValueError("Title cannot be empty.")
+
         return value
 
     @model_validator(mode="after")

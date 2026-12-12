@@ -82,6 +82,8 @@ os.environ["AZURE_SPEECH_KEY"] = ""
 os.environ["AZURE_SPEECH_REGION"] = ""
 os.environ["AZURE_TRANSLATOR_KEY"] = ""
 os.environ["AZURE_TRANSLATOR_REGION"] = ""
+os.environ["AZURE_OPENAI_API_KEY"] = ""
+os.environ["AZURE_OPENAI_ENDPOINT"] = ""
 
 import azure.cognitiveservices.speech as speechsdk  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

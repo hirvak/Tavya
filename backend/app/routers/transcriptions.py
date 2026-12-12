@@ -1,7 +1,8 @@
+
 import re
 
-from fastapi.responses import PlainTextResponse
 from pathlib import Path
+from fastapi.responses import PlainTextResponse
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, selectinload
@@ -25,6 +26,26 @@ from app.schemas.transcription import (
     TranscriptSegmentUpdate,
 )
 
+from app.schemas.ai_summary import (
+    AISummaryRequest,
+    AISummaryResponse,
+)
+
+from app.services.ai_summary_service import generate_summary
+
+from app.services.ai_errors import (
+    AIProviderResponseError,
+    AIProviderUnavailableError,
+    AIProviderTimeoutError,
+)
+
+from app.schemas.ai_notes import (
+    AINoteRequest,
+    AINoteResponse,
+)
+
+from app.services.ai_notes_service import generate_ai_notes
+
 
 router = APIRouter(
     prefix="/recordings",
@@ -47,7 +68,6 @@ def create_transcription(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # Verify recording ownership.
     recording = db.query(Recording).filter(
         Recording.id == recording_id,
         Recording.user_id == current_user.id,
@@ -59,7 +79,6 @@ def create_transcription(
             detail="Recording not found.",
         )
 
-    # Check that the original audio file exists.
     audio_path = Path(recording.file_path)
 
     if not audio_path.is_file():
@@ -68,7 +87,6 @@ def create_transcription(
             detail="Audio file not found.",
         )
 
-    # Check whether a transcription already exists.
     existing = db.query(Transcription).filter(
         Transcription.recording_id == recording_id
     ).first()
@@ -82,7 +100,6 @@ def create_transcription(
             ),
         )
 
-    # Create a pending transcription job.
     transcription = Transcription(
         recording_id=recording_id,
         requested_language=request.language,
@@ -109,7 +126,6 @@ def get_transcription(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # Verify recording ownership.
     recording = db.query(Recording).filter(
         Recording.id == recording_id,
         Recording.user_id == current_user.id,
@@ -121,7 +137,6 @@ def get_transcription(
             detail="Recording not found.",
         )
 
-    # Fetch transcription and its segments.
     transcription = db.query(Transcription).options(
         selectinload(Transcription.segments)
     ).filter(
@@ -151,7 +166,6 @@ def retry_transcription(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # Verify recording ownership.
     recording = db.query(Recording).filter(
         Recording.id == recording_id,
         Recording.user_id == current_user.id,
@@ -163,7 +177,6 @@ def retry_transcription(
             detail="Recording not found.",
         )
 
-    # Lock the transcription row.
     transcription = (
         db.query(Transcription)
         .filter(Transcription.recording_id == recording_id)
@@ -177,7 +190,6 @@ def retry_transcription(
             detail="Transcription not found.",
         )
 
-    # Only failed jobs can be retried.
     if transcription.status != "failed":
         raise HTTPException(
             status_code=409,
@@ -187,14 +199,12 @@ def retry_transcription(
             ),
         )
 
-    # Enforce retry limit.
     if transcription.retry_count >= MAX_RETRIES:
         raise HTTPException(
             status_code=409,
             detail="Maximum retry limit reached.",
         )
 
-    # Verify original audio exists.
     audio_path = Path(recording.file_path)
 
     if not audio_path.is_file():
@@ -203,10 +213,8 @@ def retry_transcription(
             detail="Original audio file not found.",
         )
 
-    # Remove previous transcript segments.
     transcription.segments.clear()
 
-    # Reset transcription for another attempt.
     transcription.retry_count += 1
     transcription.status = "pending"
     transcription.error_message = None
@@ -216,7 +224,6 @@ def retry_transcription(
 
     db.commit()
 
-    # Fetch updated transcription.
     updated = db.query(Transcription).options(
         selectinload(Transcription.segments)
     ).filter(
@@ -242,7 +249,6 @@ def create_note_from_transcript(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # Verify recording ownership.
     recording = db.query(Recording).filter(
         Recording.id == recording_id,
         Recording.user_id == current_user.id,
@@ -254,7 +260,6 @@ def create_note_from_transcript(
             detail="Recording not found.",
         )
 
-    # Fetch transcription and segments.
     transcription = db.query(Transcription).options(
         selectinload(Transcription.segments)
     ).filter(
@@ -267,14 +272,12 @@ def create_note_from_transcript(
             detail="Transcription not found.",
         )
 
-    # Only completed transcriptions can become notes.
     if transcription.status != "completed":
         raise HTTPException(
             status_code=409,
             detail="Only completed transcriptions can be saved as notes.",
         )
 
-    # Generate content based on selected mode.
     if request.mode == "full":
         content = transcription.full_text or ""
 
@@ -287,7 +290,6 @@ def create_note_from_transcript(
             if segment.id in selected_ids
         ]
 
-        # Verify every selected segment belongs to this transcription.
         if len(selected_segments) != len(selected_ids):
             raise HTTPException(
                 status_code=400,
@@ -297,7 +299,6 @@ def create_note_from_transcript(
                 ),
             )
 
-        # Preserve chronological order.
         selected_segments.sort(
             key=lambda segment: (
                 segment.start_sec,
@@ -311,17 +312,14 @@ def create_note_from_transcript(
             if segment.text.strip()
         )
 
-    # Reject empty transcript content.
     if not content.strip():
         raise HTTPException(
             status_code=409,
             detail="The selected transcript contains no text.",
         )
 
-    # Generate default title if needed.
     title = request.title or f"Notes from {recording.title}"
 
-    # Create an editable note linked to the recording.
     new_note = Note(
         user_id=current_user.id,
         recording_id=recording.id,
@@ -351,7 +349,6 @@ def update_transcript_segment(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # Verify recording ownership.
     recording = db.query(Recording).filter(
         Recording.id == recording_id,
         Recording.user_id == current_user.id,
@@ -363,7 +360,6 @@ def update_transcript_segment(
             detail="Recording not found.",
         )
 
-    # Fetch transcription and its segments.
     transcription = db.query(Transcription).options(
         selectinload(Transcription.segments)
     ).filter(
@@ -376,14 +372,12 @@ def update_transcript_segment(
             detail="Transcription not found.",
         )
 
-    # Only completed transcriptions can be edited.
     if transcription.status != "completed":
         raise HTTPException(
             status_code=409,
             detail="Only completed transcriptions can be edited.",
         )
 
-    # Find segment within this transcription.
     segment = db.query(TranscriptSegment).filter(
         TranscriptSegment.id == segment_id,
         TranscriptSegment.transcription_id == transcription.id,
@@ -395,11 +389,8 @@ def update_transcript_segment(
             detail="Transcript segment not found.",
         )
 
-    # Update only the segment text.
-    # Original timestamps remain unchanged.
     segment.text = request.text
 
-    # Rebuild full transcript using updated segments.
     ordered_segments = sorted(
         transcription.segments,
         key=lambda item: (
@@ -414,7 +405,6 @@ def update_transcript_segment(
         if item.text.strip()
     )
 
-    # Save changes.
     try:
         db.commit()
         db.refresh(segment)
@@ -439,7 +429,6 @@ def export_transcription(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # 1. Verify recording ownership.
     recording = db.query(Recording).filter(
         Recording.id == recording_id,
         Recording.user_id == current_user.id,
@@ -451,7 +440,6 @@ def export_transcription(
             detail="Recording not found.",
         )
 
-    # 2. Fetch transcription.
     transcription = db.query(Transcription).filter(
         Transcription.recording_id == recording_id
     ).first()
@@ -462,21 +450,18 @@ def export_transcription(
             detail="Transcription not found.",
         )
 
-    # 3. Only completed transcriptions can be exported.
     if transcription.status != "completed":
         raise HTTPException(
             status_code=409,
             detail="Only completed transcriptions can be exported.",
         )
 
-    # 4. Check transcript content.
     if not transcription.full_text or not transcription.full_text.strip():
         raise HTTPException(
             status_code=409,
             detail="Transcript contains no text to export.",
         )
 
-    # 5. Generate a safe filename.
     safe_title = re.sub(
         r"[^A-Za-z0-9._-]+",
         "_",
@@ -488,7 +473,6 @@ def export_transcription(
 
     filename = f"{safe_title}_transcript.txt"
 
-    # 6. Return downloadable UTF-8 text file.
     return PlainTextResponse(
         content=transcription.full_text,
         media_type="text/plain",
@@ -498,3 +482,176 @@ def export_transcription(
             )
         },
     )
+
+
+# --------------------------------------------------
+# 7. GENERATE AI SUMMARY
+# --------------------------------------------------
+
+@router.post(
+    "/{recording_id}/transcription/summary",
+    response_model=AISummaryResponse,
+    status_code=status.HTTP_200_OK,
+)
+def create_ai_summary(
+    recording_id: int,
+    request: AISummaryRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    recording = db.query(Recording).filter(
+        Recording.id == recording_id,
+        Recording.user_id == current_user.id,
+    ).first()
+
+    if not recording:
+        raise HTTPException(
+            status_code=404,
+            detail="Recording not found.",
+        )
+
+    transcription = db.query(Transcription).filter(
+        Transcription.recording_id == recording_id
+    ).first()
+
+    if not transcription:
+        raise HTTPException(
+            status_code=404,
+            detail="Transcription not found.",
+        )
+
+    if transcription.status != "completed":
+        raise HTTPException(
+            status_code=409,
+            detail="Only completed transcriptions can be summarized.",
+        )
+
+    transcript = transcription.full_text or ""
+
+    if not transcript.strip():
+        raise HTTPException(
+            status_code=409,
+            detail="Transcript contains no text to summarize.",
+        )
+
+    try:
+        return generate_summary(
+            transcript=transcript,
+            language=request.language,
+        )
+
+    except AIProviderTimeoutError as exc:
+        raise HTTPException(
+            status_code=504,
+            detail="AI service request timed out.",
+        ) from exc
+
+    except AIProviderUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="AI service is temporarily unavailable.",
+        ) from exc
+
+    except AIProviderResponseError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to generate the AI response.",
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
+
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="AI service is not properly configured.",
+        ) from exc
+
+
+# --------------------------------------------------
+# 8. GENERATE AI-POWERED NOTES
+# --------------------------------------------------
+
+@router.post(
+    "/{recording_id}/transcription/ai-notes",
+    response_model=AINoteResponse,
+)
+def create_ai_notes(
+    recording_id: int,
+    request: AINoteRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    recording = db.query(Recording).filter(
+        Recording.id == recording_id,
+        Recording.user_id == current_user.id,
+    ).first()
+
+    if not recording:
+        raise HTTPException(
+            status_code=404,
+            detail="Recording not found.",
+        )
+
+    transcription = db.query(Transcription).filter(
+        Transcription.recording_id == recording_id,
+    ).first()
+
+    if not transcription:
+        raise HTTPException(
+            status_code=404,
+            detail="Transcription not found.",
+        )
+
+    if transcription.status != "completed":
+        raise HTTPException(
+            status_code=409,
+            detail="Only completed transcriptions can generate AI notes.",
+        )
+
+    transcript = (transcription.full_text or "").strip()
+
+    if not transcript:
+        raise HTTPException(
+            status_code=409,
+            detail="Transcription contains no text.",
+        )
+
+    try:
+        return generate_ai_notes(
+            transcript=transcript,
+            request=request,
+        )
+
+    except AIProviderTimeoutError as exc:
+        raise HTTPException(
+            status_code=504,
+            detail="AI service request timed out.",
+        ) from exc
+
+    except AIProviderUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="AI service is temporarily unavailable.",
+        ) from exc
+
+    except AIProviderResponseError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to generate the AI response.",
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
+
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="AI service is not properly configured.",
+        ) from exc
