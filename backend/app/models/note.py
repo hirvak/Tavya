@@ -7,6 +7,7 @@ from sqlalchemy import (
     ForeignKey,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -41,6 +42,19 @@ class Note(Base):
         Text,
         nullable=False,
         default="",
+    )
+
+    content_type: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="normal",
+        server_default="normal",
+    )
+
+    structured_content: Mapped[dict | None] = mapped_column(
+        JSONB,
+        nullable=True,
+        default=None,
     )
 
     is_favourite: Mapped[bool] = mapped_column(

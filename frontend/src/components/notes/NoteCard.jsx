@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
 import { Trash2 } from 'lucide-react';
+import { getNoteContentTypeLabel, isValidStructuredNote } from '../../lib/aiFormatting';
 import { formatNoteDate, getContentPreview } from '../../lib/formatDate';
+import Badge from '../ui/Badge';
 import FavouriteButton from './FavouriteButton';
 import TagBadgeList from './TagBadgeList';
 
@@ -12,6 +14,7 @@ export default function NoteCard({
   onRequestDelete,
 }) {
   const title = note?.title?.trim() || 'Untitled note';
+  const isStructured = isValidStructuredNote(note);
   const preview = getContentPreview(note?.content, viewMode === 'list' ? 140 : 180);
   const dateLabel = formatNoteDate(note?.updated_at || note?.created_at);
 
@@ -29,9 +32,16 @@ export default function NoteCard({
             to={`/notes/${note.id}`}
             className="flex-1 min-w-0 space-y-1 rounded-lg"
           >
-            <h3 className="font-serif text-lg font-semibold text-ink truncate">
-              {title}
-            </h3>
+            <div className="flex items-center gap-2 min-w-0">
+              <h3 className="font-serif text-lg font-semibold text-ink truncate">
+                {title}
+              </h3>
+              {isStructured ? (
+                <Badge variant="accent" className="shrink-0">
+                  {getNoteContentTypeLabel(note.content_type)}
+                </Badge>
+              ) : null}
+            </div>
             <p className="text-sm text-ink-secondary line-clamp-1">{preview}</p>
             <TagBadgeList tags={note?.tags} maxVisible={4} className="pt-1" />
           </Link>
@@ -66,9 +76,16 @@ export default function NoteCard({
         to={`/notes/${note.id}`}
         className="flex-1 space-y-2 rounded-lg"
       >
-        <h3 className="font-serif text-lg font-semibold text-ink line-clamp-2 leading-snug">
-          {title}
-        </h3>
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="font-serif text-lg font-semibold text-ink line-clamp-2 leading-snug">
+            {title}
+          </h3>
+          {isStructured ? (
+            <Badge variant="accent" className="shrink-0">
+              {getNoteContentTypeLabel(note.content_type)}
+            </Badge>
+          ) : null}
+        </div>
         <p className="text-sm text-ink-secondary leading-relaxed line-clamp-3">
           {preview}
         </p>

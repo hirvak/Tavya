@@ -3,10 +3,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
+  AudioLines,
   Check,
   FileQuestion,
   Pencil,
   RefreshCw,
+  Sparkles,
   Tag as TagIcon,
   Trash2,
   Volume2,
@@ -14,16 +16,23 @@ import {
 } from 'lucide-react';
 import { deleteNote, fetchNoteById, updateNote, updateNoteTags } from '../api/notes';
 import { extractTagApiError } from '../api/tags';
+import AiStructuredNoteView from '../components/ai/AiStructuredNoteView';
 import DeleteNoteModal from '../components/notes/DeleteNoteModal';
 import FavouriteButton from '../components/notes/FavouriteButton';
 import ManageTagsModal from '../components/notes/ManageTagsModal';
 import NoteTagsSelector from '../components/notes/NoteTagsSelector';
 import TagBadgeList from '../components/notes/TagBadgeList';
+import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import EmptyState from '../components/ui/EmptyState';
 import Skeleton from '../components/ui/Skeleton';
 import { useToast } from '../components/ui/Toast';
 import { useTagsCatalog } from '../hooks/useTagsCatalog';
+import {
+  getNoteContentTypeLabel,
+  isValidStructuredNote,
+  stripMarkdownForSpeech,
+} from '../lib/aiFormatting';
 import { formatDetailedDate } from '../lib/formatDate';
 
 export default function NoteDetail() {
@@ -258,7 +267,10 @@ export default function NoteDetail() {
   }
 
   const title = note?.title?.trim() || 'Untitled note';
-  const hasContent = typeof note?.content === 'string' && note.content.trim().length > 0;
+  const isStructured = isValidStructuredNote(note);
+  const hasContent =
+    (typeof note?.content === 'string' && note.content.trim().length > 0) ||
+    isStructured;
 
   return (
     <div className="max-w-[720px] mx-auto space-y-6">
@@ -285,7 +297,7 @@ export default function NoteDetail() {
               onClick={() =>
                 navigate('/text-to-speech', {
                   state: {
-                    prefillText: note.content,
+                    prefillText: stripMarkdownForSpeech(note.content),
                     prefillTitle: note.title,
                   },
                 })
@@ -315,10 +327,25 @@ export default function NoteDetail() {
             {title}
           </h1>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink-muted">
+            {isStructured ? (
+              <Badge variant="accent">
+                <Sparkles size={12} strokeWidth={1.75} aria-hidden="true" />
+                <span>{getNoteContentTypeLabel(note.content_type)}</span>
+              </Badge>
+            ) : null}
             <span>Created {formatDetailedDate(note?.created_at)}</span>
             {note?.updated_at ? (
               <span>Updated {formatDetailedDate(note.updated_at)}</span>
+            ) : null}
+            {note?.recording_id ? (
+              <Link
+                to={`/recordings/${note.recording_id}`}
+                className="inline-flex items-center gap-1 font-medium text-accent hover:text-accent-hover transition-[color] duration-150"
+              >
+                <AudioLines size={13} strokeWidth={1.75} aria-hidden="true" />
+                <span>Source recording</span>
+              </Link>
             ) : null}
           </div>
 
@@ -386,9 +413,7 @@ export default function NoteDetail() {
         </header>
 
         {hasContent ? (
-          <div className="text-base leading-[1.7] text-ink whitespace-pre-wrap break-words">
-            {note.content}
-          </div>
+          <AiStructuredNoteView note={note} />
         ) : (
           <p className="text-sm text-ink-muted italic">
             This note has no body text yet.

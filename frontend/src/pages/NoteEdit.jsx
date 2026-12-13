@@ -1,15 +1,28 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, FileQuestion, RefreshCw } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  FileQuestion,
+  Info,
+  RefreshCw,
+  Save,
+} from 'lucide-react';
 import { fetchNoteById, updateNote, updateNoteTags } from '../api/notes';
+import AiStructuredNoteView from '../components/ai/AiStructuredNoteView';
 import ManageTagsModal from '../components/notes/ManageTagsModal';
 import NoteForm from '../components/notes/NoteForm';
 import NoteTagsSelector from '../components/notes/NoteTagsSelector';
+import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import EmptyState from '../components/ui/EmptyState';
 import Skeleton from '../components/ui/Skeleton';
 import { useToast } from '../components/ui/Toast';
 import { useTagsCatalog } from '../hooks/useTagsCatalog';
+import {
+  getNoteContentTypeLabel,
+  isValidStructuredNote,
+} from '../lib/aiFormatting';
 
 export default function NoteEdit() {
   const { id } = useParams();
@@ -23,6 +36,8 @@ export default function NoteEdit() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const [metadataTitle, setMetadataTitle] = useState('');
+  const [metadataTitleError, setMetadataTitleError] = useState('');
   const [selectedTagIds, setSelectedTagIds] = useState([]);
   const [manageTagsOpen, setManageTagsOpen] = useState(false);
 
@@ -45,6 +60,8 @@ export default function NoteEdit() {
         const data = await fetchNoteById(id, { signal });
         if (!signal?.aborted) {
           setNote(data);
+          setMetadataTitle(data?.title || '');
+          setMetadataTitleError('');
           setSelectedTagIds(
             Array.isArray(data?.tags) ? data.tags.map((t) => t.id) : []
           );
@@ -89,6 +106,20 @@ export default function NoteEdit() {
     );
   };
 
+  const isStructured = isValidStructuredNote(note);
+  const isStructuredBodyEditable =
+    isStructured &&
+    (note.content_type === 'ai_notes' || note.content_type === 'ai_rewrite');
+  const isStructuredReadOnlyBody = isStructured && !isStructuredBodyEditable;
+
+  const editableInitialBody = !note
+    ? ''
+    : note.content_type === 'ai_notes'
+    ? note.structured_content?.content ?? note.content ?? ''
+    : note.content_type === 'ai_rewrite'
+    ? note.structured_content?.rewritten_text ?? note.content ?? ''
+    : note.content ?? '';
+
   const handleSave = async ({ title, content }) => {
     if (!note) return;
     setFormError('');
@@ -97,7 +128,25 @@ export default function NoteEdit() {
     if (title !== note.title) {
       updates.title = title;
     }
-    if (content !== (note.content ?? '')) {
+
+    if (isStructuredBodyEditable) {
+      if (content !== editableInitialBody || title !== note.title) {
+        updates.content = content;
+        updates.content_type = note.content_type;
+        if (note.content_type === 'ai_notes') {
+          updates.structured_content = {
+            ...note.structured_content,
+            title,
+            content,
+          };
+        } else if (note.content_type === 'ai_rewrite') {
+          updates.structured_content = {
+            ...note.structured_content,
+            rewritten_text: content,
+          };
+        }
+      }
+    } else if (!isStructured && content !== (note.content ?? '')) {
       updates.content = content;
     }
 
@@ -149,6 +198,21 @@ export default function NoteEdit() {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleMetadataSubmit = async (event) => {
+    event.preventDefault();
+    const trimmed = metadataTitle.trim();
+    if (!trimmed) {
+      setMetadataTitleError('Title is required');
+      return;
+    }
+    if (trimmed.length > 255) {
+      setMetadataTitleError('Title must be 255 characters or less');
+      return;
+    }
+    setMetadataTitleError('');
+    await handleSave({ title: trimmed, content: note?.content ?? '' });
   };
 
   if (loading) {
@@ -250,15 +314,119 @@ export default function NoteEdit() {
         />
       </section>
 
-      <NoteForm
-        initialTitle={note.title || ''}
-        initialContent={note.content || ''}
-        submitLabel="Save Note"
-        isSubmitting={isSubmitting}
-        formError={formError}
-        onSubmit={handleSave}
-        onCancel={() => navigate(`/notes/${note.id}`)}
-      />
+      {isStructuredReadOnlyBody ? (
+        <form
+          onSubmit={handleMetadataSubmit}
+          noValidate
+          className="bg-surface border border-border rounded-xl p-6 sm:p-8 space-y-6"
+        >
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2 pb-1">
+              <Badge variant="accent">
+                {getNoteContentTypeLabel(note.content_type)}
+              </Badge>
+            </div>
+            <label htmlFor="structured-note-title-input" className="sr-only">
+              Note title
+            </label>
+            <input
+              id="structured-note-title-input"
+              name="title"
+              type="text"
+              maxLength={255}
+              placeholder="Untitled note..."
+              value={metadataTitle}
+              onChange={(e) => {
+                setMetadataTitle(e.target.value);
+                if (metadataTitleError) setMetadataTitleError('');
+              }}
+              disabled={isSubmitting}
+              aria-invalid={Boolean(metadataTitleError)}
+              className={[
+                'w-full bg-transparent font-serif text-[28px] sm:text-[36px] font-semibold text-ink leading-tight',
+                'placeholder:text-ink-muted border-b pb-3 rounded-sm',
+                'transition-[border-color] duration-150 ease-in-out',
+                metadataTitleError
+                  ? 'border-danger focus:border-danger'
+                  : 'border-border focus:border-accent',
+              ].join(' ')}
+            />
+            {metadataTitleError ? (
+              <p
+                role="alert"
+                className="inline-flex items-center gap-1.5 text-xs text-danger"
+              >
+                <AlertCircle size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span>{metadataTitleError}</span>
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex items-start gap-2.5 rounded-xl border border-border bg-elevated px-4 py-3 text-xs text-ink-secondary leading-relaxed">
+            <Info
+              size={16}
+              strokeWidth={1.75}
+              className="text-accent shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <span>
+              This note stores structured{' '}
+              <strong className="font-medium text-ink">
+                {getNoteContentTypeLabel(note.content_type)}
+              </strong>{' '}
+              data. Updating the title or tags preserves all structured sections
+              and interactive cards below.
+            </span>
+          </div>
+
+          <div className="rounded-xl border border-border bg-paper/40 p-4 sm:p-5">
+            <AiStructuredNoteView note={note} />
+          </div>
+
+          {formError ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs text-danger"
+            >
+              <AlertCircle
+                size={16}
+                strokeWidth={1.75}
+                className="shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <span>{formError}</span>
+            </div>
+          ) : null}
+
+          <div className="pt-4 border-t border-border flex items-center justify-end gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => navigate(`/notes/${note.id}`)}
+              disabled={isSubmitting}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              leftIcon={Save}
+              loading={isSubmitting}
+            >
+              Save Changes
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <NoteForm
+          initialTitle={note.title || ''}
+          initialContent={editableInitialBody}
+          submitLabel="Save Note"
+          isSubmitting={isSubmitting}
+          formError={formError}
+          onSubmit={handleSave}
+          onCancel={() => navigate(`/notes/${note.id}`)}
+        />
+      )}
 
       <ManageTagsModal
         isOpen={manageTagsOpen}

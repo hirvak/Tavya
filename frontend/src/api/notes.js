@@ -31,11 +31,26 @@ export async function fetchNoteById(noteId, { signal } = {}) {
 /**
  * Creates a new note (`POST /notes/`).
  */
-export async function createNote({ title, content = '' }) {
-  const response = await apiClient.post('/notes/', {
+export async function createNote({
+  title,
+  content = '',
+  recording_id = null,
+  content_type = 'normal',
+  structured_content = null,
+}) {
+  const payload = {
     title: title.trim(),
     content,
-  });
+    content_type,
+  };
+  if (recording_id !== null && recording_id !== undefined) {
+    payload.recording_id = recording_id;
+  }
+  if (structured_content !== null && structured_content !== undefined) {
+    payload.structured_content = structured_content;
+  }
+
+  const response = await apiClient.post('/notes/', payload);
   return response.data;
 }
 

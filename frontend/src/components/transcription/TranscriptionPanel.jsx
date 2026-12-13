@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
+  ClipboardList,
   Download,
   FilePlus2,
   Languages,
@@ -22,6 +25,8 @@ import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 import Skeleton from '../ui/Skeleton';
 import { useToast } from '../ui/Toast';
+import AiNotesModal from './AiNotesModal';
+import AiSummaryModal from './AiSummaryModal';
 import SaveTranscriptNoteModal from './SaveTranscriptNoteModal';
 import TranscriptSegments from './TranscriptSegments';
 
@@ -55,6 +60,9 @@ export default function TranscriptionPanel({
   const [selectedLanguage, setSelectedLanguage] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
   const [noteModalMode, setNoteModalMode] = useState(null); // 'full' | 'selected' | null
+  const [aiNotesModalOpen, setAiNotesModalOpen] = useState(false);
+  const [aiSummaryModalOpen, setAiSummaryModalOpen] = useState(false);
+  const [lastSavedAiNote, setLastSavedAiNote] = useState(null);
   const [isExporting, setIsExporting] = useState(false);
   const isExportingRef = useRef(false);
 
@@ -84,6 +92,9 @@ export default function TranscriptionPanel({
   useEffect(() => {
     setSelectedIds([]);
     setNoteModalMode(null);
+    setAiNotesModalOpen(false);
+    setAiSummaryModalOpen(false);
+    setLastSavedAiNote(null);
   }, [recordingId]);
 
   const handleStart = async () => {
@@ -158,6 +169,26 @@ export default function TranscriptionPanel({
     }
     showToast({
       title: 'Note created',
+      message: `'${createdNote.title}' was saved to My Notes.`,
+      variant: 'success',
+    });
+  };
+
+  const handleAiNoteSaved = (createdNote) => {
+    setAiNotesModalOpen(false);
+    setLastSavedAiNote(createdNote);
+    showToast({
+      title: 'AI note saved',
+      message: `'${createdNote.title}' was saved to My Notes.`,
+      variant: 'success',
+    });
+  };
+
+  const handleAiSummarySaved = (createdNote) => {
+    setAiSummaryModalOpen(false);
+    setLastSavedAiNote(createdNote);
+    showToast({
+      title: 'Summary saved',
       message: `'${createdNote.title}' was saved to My Notes.`,
       variant: 'success',
     });
@@ -455,6 +486,27 @@ export default function TranscriptionPanel({
               <Button
                 variant="secondary"
                 size="sm"
+                leftIcon={Sparkles}
+                disabled={!hasTranscriptText}
+                onClick={() => setAiNotesModalOpen(true)}
+                className="border-accent/40 text-accent-hover hover:bg-accent-soft/60"
+              >
+                Generate AI Notes
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={ClipboardList}
+                disabled={!hasTranscriptText}
+                onClick={() => setAiSummaryModalOpen(true)}
+              >
+                Summarize
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="sm"
                 leftIcon={ListChecks}
                 disabled={selectedIds.length === 0}
                 onClick={() => setNoteModalMode('selected')}
@@ -486,6 +538,44 @@ export default function TranscriptionPanel({
               Download Transcript
             </Button>
           </div>
+
+          {lastSavedAiNote ? (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-success/30 bg-success/10 px-3.5 py-2.5 text-xs"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2
+                  size={15}
+                  strokeWidth={1.75}
+                  className="text-success shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="text-ink truncate">
+                  Saved{' '}
+                  <strong className="font-medium">{lastSavedAiNote.title}</strong>{' '}
+                  to My Notes.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Link
+                  to={`/notes/${lastSavedAiNote.id}`}
+                  className="inline-flex items-center gap-1 font-medium text-accent hover:text-accent-hover transition-[color] duration-150"
+                >
+                  <span>Open note</span>
+                  <ArrowRight size={13} strokeWidth={1.75} aria-hidden="true" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setLastSavedAiNote(null)}
+                  aria-label="Dismiss saved note banner"
+                  className="p-0.5 rounded text-ink-muted hover:text-ink transition-[color] duration-150 cursor-pointer"
+                >
+                  <X size={14} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          ) : null}
 
           <div className="space-y-2">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
@@ -523,6 +613,24 @@ export default function TranscriptionPanel({
             segmentIds={selectedIds}
             onClose={() => setNoteModalMode(null)}
             onSuccess={handleNoteSaved}
+          />
+
+          <AiNotesModal
+            isOpen={aiNotesModalOpen}
+            recordingId={recordingId}
+            recordingTitle={recordingTitle}
+            transcriptionLanguage={transcription?.language || ''}
+            onClose={() => setAiNotesModalOpen(false)}
+            onSaved={handleAiNoteSaved}
+          />
+
+          <AiSummaryModal
+            isOpen={aiSummaryModalOpen}
+            recordingId={recordingId}
+            recordingTitle={recordingTitle}
+            transcriptionLanguage={transcription?.language || ''}
+            onClose={() => setAiSummaryModalOpen(false)}
+            onSaved={handleAiSummarySaved}
           />
         </div>
       ) : status === 'failed' ? (

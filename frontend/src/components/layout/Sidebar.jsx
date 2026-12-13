@@ -6,6 +6,7 @@ import {
   LogOut,
   Mic,
   Settings,
+  Sparkles,
   Star,
   Volume2,
 } from 'lucide-react';
@@ -133,6 +134,32 @@ export default function Sidebar({ user = null, onNavigate, onLogout }) {
                   />
                   <span className="flex-1 truncate">Favourites</span>
                 </>
+              </NavLink>
+            </li>
+
+            <li>
+              <NavLink
+                to="/ai-workspace"
+                onClick={onNavigate}
+                className={({ isActive }) => linkClass(isActive)}
+              >
+                {({ isActive }) => (
+                  <>
+                    {isActive ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-1.5 bottom-1.5 w-0.5 bg-accent rounded-full"
+                      />
+                    ) : null}
+                    <Sparkles
+                      size={18}
+                      strokeWidth={1.75}
+                      className={`shrink-0 ${isActive ? 'text-accent' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span className="flex-1 truncate">AI Workspace</span>
+                  </>
+                )}
               </NavLink>
             </li>
           </ul>

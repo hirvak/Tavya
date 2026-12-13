@@ -6,7 +6,12 @@ from app.db import get_db
 from app.models.user import User
 from app.models.note import Note
 from app.models.recording import Recording
-from app.schemas.note import NoteCreate, NoteUpdate, NoteResponse
+from app.schemas.note import (
+    NoteCreate,
+    NoteResponse,
+    NoteUpdate,
+    validate_structured_note_payload,
+)
 from app.dependencies import get_current_user
 from app.models.tag import Tag
 from app.schemas.tag import NoteTagsUpdate
@@ -47,6 +52,8 @@ def create_note(
         content=note_data.content,
         user_id=current_user.id,
         recording_id=recording_id,
+        content_type=note_data.content_type,
+        structured_content=note_data.structured_content,
     )
 
     db.add(new_note)
@@ -121,11 +128,31 @@ def update_note(
             detail="Note not found",
         )
 
+    raw_update = note_data.model_dump(exclude_unset=True)
+
+    # Validate partial updates targeting structured_content or content_type
+    next_content_type = raw_update.get("content_type", note.content_type)
+    if "content_type" in raw_update or "structured_content" in raw_update:
+        next_structured = raw_update.get(
+            "structured_content",
+            None if next_content_type == "normal" else note.structured_content,
+        )
+        try:
+            validate_structured_note_payload(next_content_type, next_structured)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+
     update_data = {
         key: value
-        for key, value in note_data.model_dump(exclude_unset=True).items()
-        if value is not None
+        for key, value in raw_update.items()
+        if value is not None or key == "structured_content"
     }
+
+    if raw_update.get("content_type") == "normal":
+        update_data["structured_content"] = None
 
     for key, value in update_data.items():
         setattr(note, key, value)

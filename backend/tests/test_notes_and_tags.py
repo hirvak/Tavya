@@ -426,3 +426,169 @@ def test_t8_cross_user_tag_crud_and_note_tag_assignment(
     owner_note = client.get(f"/notes/{note_a['id']}", headers=headers_a)
     assert owner_note.status_code == 200
     assert [t["name"] for t in owner_note.json()["tags"]] == ["OwnerTag"]
+
+
+def test_n9_structured_ai_notes_creation_retrieval_search_and_metadata_patch(
+    client,
+    authenticated_user,
+):
+    _, headers = authenticated_user
+
+    payloads = [
+        {
+            "title": "Structured AI Notes",
+            "content": "Overview\nPoint one",
+            "content_type": "ai_notes",
+            "structured_content": {
+                "title": "Structured AI Notes",
+                "content": "## Overview\n- Point one",
+                "note_type": "detailed",
+                "language": "en",
+            },
+        },
+        {
+            "title": "Structured AI Summary",
+            "content": "Summary text",
+            "content_type": "ai_summary",
+            "structured_content": {
+                "summary": "Summary text",
+                "key_points": ["Key A"],
+                "action_items": ["Action 1"],
+                "language": "en",
+            },
+        },
+        {
+            "title": "Structured AI Rewrite",
+            "content": "Clean rewritten paragraph.",
+            "content_type": "ai_rewrite",
+            "structured_content": {
+                "original_text": "raw paragraph",
+                "rewritten_text": "Clean rewritten paragraph.",
+                "tone": "professional",
+                "language": "en",
+            },
+        },
+        {
+            "title": "Structured AI Translation",
+            "content": "नमस्ते दुनिया",
+            "content_type": "ai_translation",
+            "structured_content": {
+                "original_text": "Hello world",
+                "translated_text": "नमस्ते दुनिया",
+                "source_language": "en",
+                "target_language": "hi",
+            },
+        },
+        {
+            "title": "Structured Practice Quiz",
+            "content": "What is 2+2? Answer: 4",
+            "content_type": "ai_questions",
+            "structured_content": {
+                "questions": [
+                    {
+                        "question": "What is 2+2?",
+                        "question_type": "mcq",
+                        "options": ["3", "4", "5", "6"],
+                        "correct_answer": "4",
+                        "explanation": "Basic arithmetic.",
+                    }
+                ],
+                "question_type": "mcq",
+                "difficulty": "easy",
+                "question_count": 1,
+                "language": "en",
+            },
+        },
+        {
+            "title": "Structured Study Flashcards",
+            "content": "HTTP 201 -> Created",
+            "content_type": "ai_flashcards",
+            "structured_content": {
+                "flashcards": [
+                    {
+                        "front": "HTTP 201",
+                        "back": "Created",
+                        "explanation": "Indicates a new resource was created.",
+                    }
+                ],
+                "flashcard_count": 1,
+                "language": "en",
+            },
+        },
+    ]
+
+    created_ids = []
+    for item in payloads:
+        resp = client.post("/notes/", json=item, headers=headers)
+        assert resp.status_code == 201
+        created = resp.json()
+        assert created["content_type"] == item["content_type"]
+        assert created["structured_content"] == item["structured_content"]
+        created_ids.append((created["id"], item))
+
+    # Reload via GET /notes/{id} and verify structure persists
+    flashcard_id, flashcard_item = created_ids[-1]
+    fetched = client.get(f"/notes/{flashcard_id}", headers=headers)
+    assert fetched.status_code == 200
+    assert fetched.json()["content_type"] == "ai_flashcards"
+    assert fetched.json()["structured_content"] == flashcard_item["structured_content"]
+
+    # Patch title and favourite without destroying structured_content
+    patched = client.patch(
+        f"/notes/{flashcard_id}",
+        json={"title": "Renamed Flashcards Deck", "is_favourite": True},
+        headers=headers,
+    )
+    assert patched.status_code == 200
+    assert patched.json()["title"] == "Renamed Flashcards Deck"
+    assert patched.json()["is_favourite"] is True
+    assert patched.json()["content_type"] == "ai_flashcards"
+    assert patched.json()["structured_content"] == flashcard_item["structured_content"]
+
+    # Search finds structured AI notes via readable fallback content / title
+    search_resp = client.get("/notes/?q=Flashcards", headers=headers)
+    assert search_resp.status_code == 200
+    assert any(n["id"] == flashcard_id for n in search_resp.json())
+
+
+def test_n10_structured_ai_notes_validation_and_normal_defaults(
+    client,
+    authenticated_user,
+):
+    _, headers = authenticated_user
+
+    # Normal notes retain default content_type='normal' and structured_content=None
+    normal_resp = client.post(
+        "/notes/",
+        json={"title": "Manual Note", "content": "Plain note body"},
+        headers=headers,
+    )
+    assert normal_resp.status_code == 201
+    assert normal_resp.json()["content_type"] == "normal"
+    assert normal_resp.json()["structured_content"] is None
+
+    # Reject structured_content on normal note
+    bad_normal = client.post(
+        "/notes/",
+        json={
+            "title": "Invalid Normal",
+            "content": "Body",
+            "content_type": "normal",
+            "structured_content": {"extra": True},
+        },
+        headers=headers,
+    )
+    assert bad_normal.status_code == 422
+
+    # Reject ai_flashcards with empty flashcards list
+    bad_cards = client.post(
+        "/notes/",
+        json={
+            "title": "Bad Deck",
+            "content": "Empty",
+            "content_type": "ai_flashcards",
+            "structured_content": {"flashcards": []},
+        },
+        headers=headers,
+    )
+    assert bad_cards.status_code == 422

@@ -76,7 +76,11 @@ export function formatDetailedDate(isoDate) {
  */
 export function getContentPreview(content, maxLength = 120) {
   if (typeof content !== 'string') return 'No content yet';
-  const normalized = content.replace(/\s+/g, ' ').trim();
+  const cleaned = content
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/^- \[[ xX]\]\s+/gm, '');
+  const normalized = cleaned.replace(/\s+/g, ' ').trim();
   if (!normalized) return 'No content yet';
   if (normalized.length <= maxLength) return normalized;
   return `${normalized.slice(0, maxLength - 1).trimEnd()}…`;

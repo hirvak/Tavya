@@ -102,3 +102,52 @@ export async function exportTranscriptionText(recordingId) {
     filename,
   };
 }
+
+/**
+ * Generates structured AI notes from a completed transcription (`POST /recordings/{id}/transcription/ai-notes`).
+ * Does not persist the draft automatically; returns `{ title, content, note_type, language }`.
+ */
+export async function generateAiNotes(
+  recordingId,
+  { noteType = 'detailed', language = 'en', title = '', signal } = {}
+) {
+  const payload = {
+    note_type: noteType,
+    language,
+  };
+
+  const trimmedTitle = typeof title === 'string' ? title.trim() : '';
+  if (trimmedTitle) {
+    payload.title = trimmedTitle;
+  }
+
+  const response = await apiClient.post(
+    `/recordings/${recordingId}/transcription/ai-notes`,
+    payload,
+    {
+      signal,
+      timeout: 90000,
+    }
+  );
+  return response.data;
+}
+
+/**
+ * Generates a structured AI summary from a completed transcription
+ * (`POST /recordings/{id}/transcription/summary`).
+ * Returns `{ summary, key_points, action_items, language }`.
+ */
+export async function generateAiSummary(
+  recordingId,
+  { language = 'en', signal } = {}
+) {
+  const response = await apiClient.post(
+    `/recordings/${recordingId}/transcription/summary`,
+    { language },
+    {
+      signal,
+      timeout: 90000,
+    }
+  );
+  return response.data;
+}

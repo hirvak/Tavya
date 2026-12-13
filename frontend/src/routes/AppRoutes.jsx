@@ -1,7 +1,8 @@
-import { Suspense, lazy } from 'react';
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import AppShell from '../components/layout/AppShell';
 import Skeleton from '../components/ui/Skeleton';
+import AiWorkspace from '../pages/AiWorkspace';
 import AudioLibrary from '../pages/AudioLibrary';
 import AudioRecorder from '../pages/AudioRecorder';
 import Dashboard from '../pages/Dashboard';
@@ -43,6 +44,7 @@ export default function AppRoutes() {
             <Route path="/record" element={<AudioRecorder />} />
             <Route path="/library" element={<AudioLibrary />} />
             <Route path="/text-to-speech" element={<TextToSpeech />} />
+            <Route path="/ai-workspace" element={<AiWorkspace />} />
             <Route path="/recordings/:id" element={<RecordingDetail />} />
             <Route path="/settings" element={<SettingsPlaceholder />} />
           </Route>
