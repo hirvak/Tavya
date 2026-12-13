@@ -321,6 +321,171 @@ def test_w3_process_transcription_success_persists_segments_and_cleans_temp_wav(
     assert len(body["segments"]) == 2
 
 
+def test_w23_process_transcription_triggers_knowledge_indexing(
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, _ = authenticated_user
+
+    recording, job, audio_path = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Knowledge Indexing Test",
+        status="pending",
+    )
+
+    recorded_calls = {}
+
+    def mock_convert_to_wav(*, source_path, output_path):
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_bytes(b"RIFFmock-audio")
+        return Path(output_path)
+
+    def mock_transcribe_audio(*, audio_file_path, language):
+        return {
+            "language": "en-IN",
+            "detected_languages": ["en-IN"],
+            "full_text": "This is a knowledge indexing test.",
+            "segments": [
+                {
+                    "start": 0.0,
+                    "end": 2.0,
+                    "text": "This is a knowledge indexing test.",
+                }
+            ],
+        }
+
+    def mock_index_transcript(db, recording_id, user_id):
+        recorded_calls["recording_id"] = recording_id
+        recorded_calls["user_id"] = user_id
+
+    monkeypatch.setattr(
+        transcription_worker,
+        "convert_to_wav",
+        mock_convert_to_wav,
+    )
+    monkeypatch.setattr(
+        transcription_worker,
+        "transcribe_audio",
+        mock_transcribe_audio,
+    )
+
+    from app.services import knowledge_service
+
+    monkeypatch.setattr(
+        knowledge_service,
+        "index_transcript",
+        mock_index_transcript,
+    )
+
+    claimed_id = claim_next_job()
+    assert claimed_id == job.id
+
+    process_transcription(claimed_id)
+
+    db_session.expire_all()
+
+    completed_job = (
+        db_session.query(Transcription)
+        .filter(Transcription.id == job.id)
+        .one()
+    )
+
+    assert completed_job.status == "completed"
+
+    assert recorded_calls == {
+        "recording_id": recording.id,
+        "user_id": user["id"],
+    }
+
+
+def test_w24_process_transcription_survives_knowledge_indexing_failure(
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, _ = authenticated_user
+
+    recording, job, audio_path = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Knowledge Indexing Failure Test",
+        status="pending",
+    )
+
+    def mock_convert_to_wav(*, source_path, output_path):
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_bytes(b"RIFFmock-audio")
+        return Path(output_path)
+
+    def mock_transcribe_audio(*, audio_file_path, language):
+        return {
+            "language": "en-IN",
+            "detected_languages": ["en-IN"],
+            "full_text": "Transcription should remain completed.",
+            "segments": [
+                {
+                    "start": 0.0,
+                    "end": 2.0,
+                    "text": "Transcription should remain completed.",
+                }
+            ],
+        }
+
+    def mock_index_transcript(db, recording_id, user_id):
+        raise RuntimeError("Simulated knowledge indexing failure")
+
+    monkeypatch.setattr(
+        transcription_worker,
+        "convert_to_wav",
+        mock_convert_to_wav,
+    )
+    monkeypatch.setattr(
+        transcription_worker,
+        "transcribe_audio",
+        mock_transcribe_audio,
+    )
+
+    from app.services import knowledge_service
+
+    monkeypatch.setattr(
+        knowledge_service,
+        "index_transcript",
+        mock_index_transcript,
+    )
+
+    claimed_id = claim_next_job()
+    assert claimed_id == job.id
+
+    process_transcription(claimed_id)
+
+    db_session.expire_all()
+
+    completed_job = (
+        db_session.query(Transcription)
+        .filter(Transcription.id == job.id)
+        .one()
+    )
+
+    assert completed_job.status == "completed"
+    assert completed_job.full_text == (
+        "Transcription should remain completed."
+    )
+    assert completed_job.error_message is None
+
+    segments = (
+        db_session.query(TranscriptSegment)
+        .filter(TranscriptSegment.transcription_id == job.id)
+        .all()
+    )
+
+    assert len(segments) == 1
+
 def test_w4_process_transcription_missing_source_audio_marks_failed(
     db_session,
     authenticated_user,

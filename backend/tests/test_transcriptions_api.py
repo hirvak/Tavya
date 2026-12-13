@@ -1516,3 +1516,192 @@ def test_generate_ai_notes_handles_rate_limit(
     assert response.json() == {
         "detail": "AI service is temporarily unavailable."
     }
+
+
+def test_create_note_from_transcript_triggers_knowledge_indexing(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="Discussed semantic search and RAG.",
+    )
+
+    indexed = []
+
+    def fake_index_note(db, note_id, user_id):
+        indexed.append((note_id, user_id))
+
+    monkeypatch.setattr(
+        "app.services.knowledge_service.index_note",
+        fake_index_note,
+    )
+
+    response = client.post(
+        f"/recordings/{recording.id}/notes",
+        json={"mode": "full"},
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+
+    body = response.json()
+
+    assert indexed == [(body["id"], user["id"])]
+
+
+def test_create_note_from_transcript_survives_indexing_failure(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="Discussed automatic indexing.",
+    )
+
+    def fail_index_note(db, note_id, user_id):
+        raise RuntimeError("Embedding service unavailable")
+
+    monkeypatch.setattr(
+        "app.services.knowledge_service.index_note",
+        fail_index_note,
+    )
+
+    response = client.post(
+        f"/recordings/{recording.id}/notes",
+        json={"mode": "full"},
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+
+    saved_note = (
+        db_session.query(Note)
+        .filter(Note.id == response.json()["id"])
+        .one()
+    )
+
+    assert saved_note.content == "Discussed automatic indexing."
+
+
+def test_update_transcript_segment_triggers_reindexing(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _, segments = _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="Original sentence.",
+        segments=[(0.0, 2.0, "Original sentence.")],
+    )
+
+    segment = segments[0]
+    indexed = []
+
+    def fake_index_transcript(db, recording_id, user_id):
+        indexed.append((recording_id, user_id))
+
+    monkeypatch.setattr(
+        "app.services.knowledge_service.index_transcript",
+        fake_index_transcript,
+    )
+
+    response = client.patch(
+        f"/recordings/{recording.id}/transcription/segments/{segment.id}",
+        json={"text": "Updated sentence."},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["text"] == "Updated sentence."
+    assert indexed == [(recording.id, user["id"])]
+
+
+def test_update_transcript_segment_survives_indexing_failure(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    _, segments = _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="Original sentence.",
+        segments=[(0.0, 2.0, "Original sentence.")],
+    )
+
+    segment = segments[0]
+
+    def fail_index_transcript(db, recording_id, user_id):
+        raise RuntimeError("Embedding service unavailable")
+
+    monkeypatch.setattr(
+        "app.services.knowledge_service.index_transcript",
+        fail_index_transcript,
+    )
+
+    response = client.patch(
+        f"/recordings/{recording.id}/transcription/segments/{segment.id}",
+        json={"text": "Updated sentence."},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    db_session.expire_all()
+
+    updated_segment = (
+        db_session.query(TranscriptSegment)
+        .filter(TranscriptSegment.id == segment.id)
+        .one()
+    )
+
+    assert updated_segment.text == "Updated sentence."

@@ -1,4 +1,4 @@
-
+import logging
 import re
 
 from pathlib import Path
@@ -46,7 +46,7 @@ from app.schemas.ai_notes import (
 
 from app.services.ai_notes_service import generate_ai_notes
 
-
+logger = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/recordings",
     tags=["Transcriptions"],
@@ -331,12 +331,26 @@ def create_note_from_transcript(
     db.commit()
     db.refresh(new_note)
 
+    try:
+        from app.services.knowledge_service import index_note
+
+        index_note(db, new_note.id, current_user.id)
+        logger.info("Successfully indexed note %s", new_note.id)
+
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Knowledge indexing failed for note %s",
+            new_note.id,
+        )
+
     return new_note
 
 
 # --------------------------------------------------
 # 5. EDIT TRANSCRIPT SEGMENT
 # --------------------------------------------------
+
 
 @router.patch(
     "/{recording_id}/transcription/segments/{segment_id}",
@@ -405,6 +419,7 @@ def update_transcript_segment(
         if item.text.strip()
     )
 
+    # Save the transcript changes first.
     try:
         db.commit()
         db.refresh(segment)
@@ -412,6 +427,25 @@ def update_transcript_segment(
     except Exception:
         db.rollback()
         raise
+
+    # Reindex after the successful database commit.
+    # Indexing failure must not undo the transcript edit.
+    try:
+        from app.services.knowledge_service import index_transcript
+
+        index_transcript(db, recording_id, current_user.id)
+
+        logger.info(
+            "Successfully reindexed transcript for recording %s",
+            recording_id,
+        )
+
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Transcript indexing failed for recording %s",
+            recording_id,
+        )
 
     return segment
 

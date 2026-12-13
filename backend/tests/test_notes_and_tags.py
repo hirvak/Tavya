@@ -592,3 +592,184 @@ def test_n10_structured_ai_notes_validation_and_normal_defaults(
         headers=headers,
     )
     assert bad_cards.status_code == 422
+
+
+def test_n11_create_note_triggers_knowledge_indexing(
+    client,
+    authenticated_user,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+    calls = []
+
+    from app.services import knowledge_service
+
+    def mock_index_note(db, note_id, user_id):
+        calls.append((note_id, user_id))
+
+    monkeypatch.setattr(
+        knowledge_service,
+        "index_note",
+        mock_index_note,
+    )
+
+    response = client.post(
+        "/notes/",
+        json={
+            "title": "Indexing Test",
+            "content": "Test automatic indexing.",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+
+    note_id = response.json()["id"]
+
+    assert calls == [(note_id, user["id"])]
+
+
+def test_n12_update_note_triggers_knowledge_reindexing(
+    client,
+    authenticated_user,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+    calls = []
+
+    from app.services import knowledge_service
+
+    def mock_index_note(db, note_id, user_id):
+        calls.append((note_id, user_id))
+
+    monkeypatch.setattr(
+        knowledge_service,
+        "index_note",
+        mock_index_note,
+    )
+
+    create_response = client.post(
+        "/notes/",
+        json={
+            "title": "Original Title",
+            "content": "Original content.",
+        },
+        headers=headers,
+    )
+
+    assert create_response.status_code == 201
+    note_id = create_response.json()["id"]
+
+    # Clear the creation call so we can verify the update separately.
+    calls.clear()
+
+    update_response = client.patch(
+        f"/notes/{note_id}",
+        json={
+            "title": "Updated Title",
+            "content": "Updated content.",
+        },
+        headers=headers,
+    )
+
+    assert update_response.status_code == 200
+    assert update_response.json()["title"] == "Updated Title"
+
+    assert calls == [(note_id, user["id"])]
+
+
+def test_n13_create_note_survives_knowledge_indexing_failure(
+    client,
+    db_session,
+    authenticated_user,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+
+    from app.services import knowledge_service
+
+    def mock_index_note(db, note_id, user_id):
+        raise RuntimeError("Simulated indexing failure")
+
+    monkeypatch.setattr(
+        knowledge_service,
+        "index_note",
+        mock_index_note,
+    )
+
+    response = client.post(
+        "/notes/",
+        json={
+            "title": "Saved Despite Indexing Failure",
+            "content": "This note must remain saved.",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+
+    note_id = response.json()["id"]
+
+    db_session.expire_all()
+
+    saved_note = db_session.query(Note).filter(
+        Note.id == note_id,
+        Note.user_id == user["id"],
+    ).one_or_none()
+
+    assert saved_note is not None
+    assert saved_note.title == "Saved Despite Indexing Failure"
+
+
+def test_n14_update_note_survives_knowledge_indexing_failure(
+    client,
+    db_session,
+    authenticated_user,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+
+    from app.services import knowledge_service
+
+    def mock_index_note(db, note_id, user_id):
+        raise RuntimeError("Simulated indexing failure")
+
+    monkeypatch.setattr(
+        knowledge_service,
+        "index_note",
+        mock_index_note,
+    )
+
+    create_response = client.post(
+        "/notes/",
+        json={
+            "title": "Original Title",
+            "content": "Original content.",
+        },
+        headers=headers,
+    )
+
+    assert create_response.status_code == 201
+    note_id = create_response.json()["id"]
+
+    update_response = client.patch(
+        f"/notes/{note_id}",
+        json={
+            "title": "Updated Despite Indexing Failure",
+            "content": "Updated content.",
+        },
+        headers=headers,
+    )
+
+    assert update_response.status_code == 200
+
+    db_session.expire_all()
+
+    saved_note = db_session.query(Note).filter(
+        Note.id == note_id,
+        Note.user_id == user["id"],
+    ).one_or_none()
+
+    assert saved_note is not None
+    assert saved_note.title == "Updated Despite Indexing Failure"
+    assert saved_note.content == "Updated content."

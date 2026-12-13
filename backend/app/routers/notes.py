@@ -1,4 +1,6 @@
+import logging
 
+logger = logging.getLogger(__name__)
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -59,6 +61,21 @@ def create_note(
     db.add(new_note)
     db.commit()
     db.refresh(new_note)
+
+    # Automatically index the newly created note
+    try:
+        from app.services.knowledge_service import index_note
+
+        index_note(db, new_note.id, current_user.id)
+        logger.info("Successfully indexed note %s", new_note.id)
+
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Knowledge indexing failed for note %s",
+            new_note.id,
+        )
+        db.refresh(new_note)
 
     return new_note
 
@@ -159,6 +176,21 @@ def update_note(
 
     db.commit()
     db.refresh(note)
+
+    # Automatically reindex the updated note
+    try:
+        from app.services.knowledge_service import index_note
+
+        index_note(db, note.id, current_user.id)
+        logger.info("Successfully reindexed note %s", note.id)
+
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Knowledge reindexing failed for note %s",
+            note.id,
+        )
+        db.refresh(note)
 
     return note
 

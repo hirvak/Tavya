@@ -1,6 +1,7 @@
 
 import logging
 import time
+
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -11,6 +12,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from app.core.config import settings
 from app.core.constants import MAX_RETRIES
 from app.db import SessionLocal
+from app.models.recording import Recording
 from app.models.transcription import Transcription
 from app.models.transcript_segment import TranscriptSegment
 from app.services.audio_processing import convert_to_wav
@@ -76,29 +78,38 @@ class _MissingSourceAudioError(FileNotFoundError):
 
 def _as_utc(dt: datetime) -> datetime:
     """Normalize a datetime to UTC for consistent lease comparisons."""
+
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
+
     return dt.astimezone(timezone.utc)
 
 
 def _sanitize_worker_error(exc: Exception) -> str:
     """Map worker exceptions to safe user-facing messages without internal details."""
+
     if isinstance(exc, _MissingSourceAudioError):
         return "Original audio file not found."
+
     if isinstance(exc, TimeoutError):
         return "Transcription timed out. Please try again."
+
     if isinstance(exc, RuntimeError):
         return "Speech recognition service failed. Please retry."
+
     if isinstance(exc, ValueError) and str(exc) in _SAFE_FFMPEG_VALUE_ERRORS:
         return str(exc)
+
     return "Transcription failed due to an internal processing error."
 
 
 def _validate_source_audio_path(raw_file_path: str) -> Path:
     """Resolve source audio path and ensure it remains within AUDIO_STORAGE_DIR."""
+
     try:
         storage_root = settings.AUDIO_STORAGE_DIR.resolve()
         resolved_path = Path(raw_file_path).resolve()
+
     except (OSError, RuntimeError, ValueError) as exc:
         raise ValueError("Invalid audio path.") from exc
 
@@ -115,7 +126,9 @@ def _load_claimed_job(
     transcription_id: int,
 ) -> tuple[str, str | None, datetime] | None:
     """Load claimed job metadata in a short-lived read session before external work."""
+
     db = SessionLocal()
+
     try:
         transcription = (
             db.query(Transcription)
@@ -164,7 +177,9 @@ def _persist_completion(
     result: dict,
 ) -> None:
     """Persist transcript segments and completion status if lease ownership still holds."""
+
     db = SessionLocal()
+
     try:
         transcription = (
             db.query(Transcription)
@@ -207,12 +222,46 @@ def _persist_completion(
         transcription.processing_started_at = None
         transcription.completed_at = datetime.now(timezone.utc)
 
+        # Save the completed transcription first.
         db.commit()
 
         logger.info(
             "Transcription job %s completed successfully",
             transcription_id,
         )
+
+        # Save the recording ID before indexing.
+        recording_id = transcription.recording_id
+
+        # Index the completed transcript separately.
+        # Indexing failures must not affect transcription completion.
+        try:
+            user_id = (
+                db.query(Recording.user_id)
+                .filter(Recording.id == recording_id)
+                .scalar()
+            )
+
+            if user_id is None:
+                raise RuntimeError(
+                    f"Could not find owner for recording {recording_id}"
+                )
+
+            from app.services.knowledge_service import index_transcript
+
+            index_transcript(db, recording_id, user_id)
+
+            logger.info(
+                "Successfully indexed transcript for recording %s",
+                recording_id,
+            )
+
+        except Exception:
+            db.rollback()
+            logger.exception(
+                "Transcript indexing failed for recording %s",
+                recording_id,
+            )
 
     except Exception:
         db.rollback()
@@ -228,7 +277,9 @@ def _persist_failure(
     safe_error_message: str,
 ) -> None:
     """Persist sanitized failure state in a fresh session if lease still matches."""
+
     db = SessionLocal()
+
     try:
         failed_transcription = (
             db.query(Transcription)
@@ -253,6 +304,7 @@ def _persist_failure(
         failed_transcription.status = "failed"
         failed_transcription.error_message = safe_error_message[:2000]
         failed_transcription.processing_started_at = None
+
         db.commit()
 
     except Exception:
@@ -260,6 +312,7 @@ def _persist_failure(
             db.rollback()
         except Exception:
             pass
+
         logger.exception(
             "Unable to persist failure status for transcription %s",
             transcription_id,
@@ -274,7 +327,9 @@ def _persist_failure(
 
 def process_transcription(transcription_id: int):
     """Convert audio, call Azure Speech, and persist transcript using fenced short sessions."""
+
     claimed = _load_claimed_job(transcription_id)
+
     if claimed is None:
         return
 
@@ -307,6 +362,7 @@ def process_transcription(transcription_id: int):
             "Transcription job %s failed",
             transcription_id,
         )
+
         _persist_failure(
             transcription_id,
             claimed_lease,
@@ -317,6 +373,7 @@ def process_transcription(transcription_id: int):
         if processed_audio_path:
             try:
                 processed_audio_path.unlink(missing_ok=True)
+
             except OSError:
                 logger.warning(
                     "Could not delete temporary file: %s",
@@ -329,15 +386,18 @@ def recover_interrupted_jobs(
     now: datetime | None = None,
 ) -> int:
     """Requeue stale processing jobs within retry limits and fail exhausted ones."""
+
     timeout_seconds = (
         settings.WORKER_STALE_JOB_SECONDS
         if stale_after_seconds is None
         else stale_after_seconds
     )
+
     if timeout_seconds <= 0:
         raise ValueError("stale_after_seconds must be positive.")
 
     reference_time = now if now is not None else datetime.now(timezone.utc)
+
     if reference_time.tzinfo is None:
         reference_time = reference_time.replace(tzinfo=timezone.utc)
 
@@ -375,6 +435,7 @@ def recover_interrupted_jobs(
                     "Job has been queued again."
                 )
                 requeued_count += 1
+
             else:
                 job.status = "failed"
                 job.processing_started_at = None
@@ -415,8 +476,10 @@ def run_worker(max_iterations: int | None = None):
 
     while max_iterations is None or iterations < max_iterations:
         iterations += 1
+
         try:
             now_mono = time.monotonic()
+
             if now_mono - last_recovery_at >= settings.WORKER_RECOVERY_INTERVAL_SECONDS:
                 recover_interrupted_jobs()
                 last_recovery_at = now_mono
