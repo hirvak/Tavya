@@ -361,3 +361,196 @@ def test_extract_action_items_from_another_users_recording(
     )
 
     assert response.status_code == 404
+
+
+def _create_saved_note_action_item(client, headers):
+    note_response = client.post(
+        "/notes/",
+        json={
+            "title": "Action Item Test Note",
+            "content": "Complete the project documentation.",
+        },
+        headers=headers,
+    )
+    assert note_response.status_code == 201
+
+    note_id = note_response.json()["id"]
+
+    response = client.post(
+        "/action-items/save",
+        json={
+            "task": "Complete the project documentation",
+            "assignee": "Hirva",
+            "deadline": "Friday",
+            "priority": "high",
+            "source_quote": "Complete the project documentation.",
+            "note_id": note_id,
+        },
+        headers=headers,
+    )
+    assert response.status_code == 201
+
+    return response.json()
+
+
+def test_save_action_item_success(client, authenticated_user):
+    _, headers = authenticated_user
+
+    saved_item = _create_saved_note_action_item(client, headers)
+
+    assert saved_item["id"] is not None
+    assert saved_item["task"] == "Complete the project documentation"
+    assert saved_item["status"] == "pending"
+    assert saved_item["priority"] == "high"
+    assert saved_item["note_id"] is not None
+    assert saved_item["recording_id"] is None
+
+
+def test_save_action_item_requires_exactly_one_source(
+    client, authenticated_user
+):
+    _, headers = authenticated_user
+
+    response = client.post(
+        "/action-items/save",
+        json={
+            "task": "Complete project report",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+
+
+def test_save_action_item_rejects_another_users_note(
+    client,
+    authenticated_user,
+    second_authenticated_user,
+):
+    _, headers_a = authenticated_user
+    _, headers_b = second_authenticated_user
+
+    note_response = client.post(
+        "/notes/",
+        json={
+            "title": "Private Note",
+            "content": "Private project details.",
+        },
+        headers=headers_a,
+    )
+    note_id = note_response.json()["id"]
+
+    response = client.post(
+        "/action-items/save",
+        json={
+            "task": "Access another user's note",
+            "note_id": note_id,
+        },
+        headers=headers_b,
+    )
+
+    assert response.status_code == 404
+
+
+def test_get_action_items_returns_only_current_users_items(
+    client,
+    authenticated_user,
+    second_authenticated_user,
+):
+    _, headers_a = authenticated_user
+    _, headers_b = second_authenticated_user
+
+    item_a = _create_saved_note_action_item(client, headers_a)
+    _create_saved_note_action_item(client, headers_b)
+
+    response = client.get(
+        "/action-items",
+        headers=headers_a,
+    )
+
+    assert response.status_code == 200
+
+    items = response.json()
+
+    assert len(items) == 1
+    assert items[0]["id"] == item_a["id"]
+
+
+def test_update_action_item_status_success(
+    client, authenticated_user
+):
+    _, headers = authenticated_user
+
+    saved_item = _create_saved_note_action_item(client, headers)
+
+    response = client.patch(
+        f"/action-items/{saved_item['id']}",
+        json={"status": "completed"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "completed"
+
+
+def test_update_another_users_action_item_returns_404(
+    client,
+    authenticated_user,
+    second_authenticated_user,
+):
+    _, headers_a = authenticated_user
+    _, headers_b = second_authenticated_user
+
+    saved_item = _create_saved_note_action_item(client, headers_a)
+
+    response = client.patch(
+        f"/action-items/{saved_item['id']}",
+        json={"status": "completed"},
+        headers=headers_b,
+    )
+
+    assert response.status_code == 404
+
+
+def test_delete_action_item_success(
+    client, authenticated_user
+):
+    _, headers = authenticated_user
+
+    saved_item = _create_saved_note_action_item(client, headers)
+
+    response = client.delete(
+        f"/action-items/{saved_item['id']}",
+        headers=headers,
+    )
+
+    assert response.status_code == 204
+
+    get_response = client.get(
+        "/action-items",
+        headers=headers,
+    )
+
+    assert get_response.status_code == 200
+    assert all(
+        item["id"] != saved_item["id"]
+        for item in get_response.json()
+    )
+
+
+def test_delete_another_users_action_item_returns_404(
+    client,
+    authenticated_user,
+    second_authenticated_user,
+):
+    _, headers_a = authenticated_user
+    _, headers_b = second_authenticated_user
+
+    saved_item = _create_saved_note_action_item(client, headers_a)
+
+    response = client.delete(
+        f"/action-items/{saved_item['id']}",
+        headers=headers_b,
+    )
+
+    assert response.status_code == 404

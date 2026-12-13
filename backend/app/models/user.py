@@ -50,3 +50,8 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+
+    action_items: Mapped[list["ActionItem"]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )

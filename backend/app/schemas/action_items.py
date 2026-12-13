@@ -1,7 +1,9 @@
 
-from pydantic import BaseModel, Field
+from datetime import datetime
 from typing import Literal
-from pydantic import BaseModel, Field
+
+from pydantic import BaseModel, Field, ConfigDict
+
 
 class ActionItemRequest(BaseModel):
     text: str = Field(
@@ -41,3 +43,34 @@ class SavedContentActionItemResponse(BaseModel):
         default_factory=list
     )
     total: int
+
+
+# Schema used when saving an extracted action item
+class ActionItemCreate(ExtractedActionItem):
+    note_id: int | None = None
+    recording_id: int | None = None
+    start_sec: float | None = None
+    end_sec: float | None = None
+
+
+# Schema used when changing action-item status
+class ActionItemStatusUpdate(BaseModel):
+    status: Literal["pending", "completed"]
+
+
+# Schema returned when reading a saved action item
+class ActionItemRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    task: str
+    assignee: str | None
+    deadline: str | None
+    priority: Literal["high", "medium", "low"]
+    status: Literal["pending", "completed"]
+    source_quote: str | None
+    note_id: int | None
+    recording_id: int | None
+    start_sec: float | None
+    end_sec: float | None
+    created_at: datetime

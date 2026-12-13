@@ -1,7 +1,14 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-
+from app.models.action_item import ActionItem
+from app.models.note import Note
+from app.models.recording import Recording
+from app.schemas.action_items import ActionItemStatusUpdate
+from app.schemas.action_items import (
+    ActionItemCreate,
+    ActionItemRead,
+)
 from app.db import get_db
 from app.dependencies import get_current_user
 from app.models.user import User
@@ -188,3 +195,180 @@ def extract_from_recording(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Action-item extraction service is unavailable.",
         ) from exc
+
+@router.post(
+    "/save",
+    response_model=ActionItemRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def save_action_item(
+    request: ActionItemCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # Exactly one source must be provided.
+    if (request.note_id is None) == (request.recording_id is None):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Provide either note_id or recording_id, not both.",
+        )
+
+    # Validate note ownership.
+    if request.note_id is not None:
+        note = db.query(Note).filter(
+            Note.id == request.note_id,
+            Note.user_id == current_user.id,
+        ).first()
+
+        if not note:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Note not found.",
+            )
+
+        if request.start_sec is not None or request.end_sec is not None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Timestamps can only be provided for recording action items.",
+            )
+
+    # Validate recording ownership.
+    if request.recording_id is not None:
+        recording = db.query(Recording).filter(
+            Recording.id == request.recording_id,
+            Recording.user_id == current_user.id,
+        ).first()
+
+        if not recording:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Recording not found.",
+            )
+
+        if (
+            request.start_sec is not None
+            and request.end_sec is not None
+            and request.start_sec > request.end_sec
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="start_sec cannot be greater than end_sec.",
+            )
+
+    action_item = ActionItem(
+        user_id=current_user.id,
+        task=request.task,
+        assignee=request.assignee,
+        deadline=request.deadline,
+        priority=request.priority,
+        source_quote=request.source_quote,
+        note_id=request.note_id,
+        recording_id=request.recording_id,
+        start_sec=request.start_sec,
+        end_sec=request.end_sec,
+    )
+
+    try:
+        db.add(action_item)
+        db.commit()
+        db.refresh(action_item)
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not save action item.",
+        )
+
+    return action_item
+
+@router.get(
+    "",
+    response_model=list[ActionItemRead],
+)
+def get_action_items(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    action_items = (
+        db.query(ActionItem)
+        .filter(ActionItem.user_id == current_user.id)
+        .order_by(ActionItem.created_at.desc())
+        .all()
+    )
+
+    return action_items
+
+@router.patch(
+    "/{action_item_id}",
+    response_model=ActionItemRead,
+)
+def update_action_item_status(
+    action_item_id: int,
+    request: ActionItemStatusUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    action_item = (
+        db.query(ActionItem)
+        .filter(
+            ActionItem.id == action_item_id,
+            ActionItem.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if not action_item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Action item not found.",
+        )
+
+    action_item.status = request.status
+
+    try:
+        db.commit()
+        db.refresh(action_item)
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not update action item.",
+        )
+
+    return action_item
+
+@router.delete(
+    "/{action_item_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_action_item(
+    action_item_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    action_item = (
+        db.query(ActionItem)
+        .filter(
+            ActionItem.id == action_item_id,
+            ActionItem.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if not action_item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Action item not found.",
+        )
+
+    try:
+        db.delete(action_item)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not delete action item.",
+        )
+
+    return None
