@@ -12,6 +12,8 @@ from app.routers import (
     search,
     tags,
     ai_workspace,
+    rag,
+    action_items,
 )
 
 
@@ -41,8 +43,8 @@ app.include_router(translation.router)
 app.include_router(search.router)
 app.include_router(tags.router)
 app.include_router(ai_workspace.router)
-
-
+app.include_router(rag.router)
+app.include_router(action_items.router)
 @app.get("/health")
 def health_check():
     return {"status": "healthy"}

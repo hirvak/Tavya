@@ -8,7 +8,15 @@ from alembic import context
 
 from app.core.config import settings
 from app.db import Base
-from app.models import User, Note, Recording, Tag
+from app.models import (
+    User,
+    Note,
+    Recording,
+    Tag,
+    Transcription,
+    TranscriptSegment,
+    KnowledgeChunk,
+)
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config

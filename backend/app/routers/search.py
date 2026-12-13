@@ -4,7 +4,12 @@ import unicodedata
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from app.schemas.knowledge import (
+    SemanticSearchItem,
+    SemanticSearchResponse,
+)
 
+from app.services.knowledge_service import semantic_search
 from app.db import get_db
 from app.dependencies import get_current_user
 
@@ -134,4 +139,50 @@ def search_transcript_segments(
         total=total,
         page=page,
         page_size=page_size,
+    )
+
+@router.get(
+    "/semantic",
+    response_model=SemanticSearchResponse,
+)
+def search_semantic(
+    q: str = Query(
+        ...,
+        min_length=1,
+        max_length=500,
+        description="Search notes and transcripts by meaning.",
+    ),
+    limit: int = Query(default=10, ge=1, le=50),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    search_text = q.strip()
+
+    if not search_text:
+        raise HTTPException(
+            status_code=422,
+            detail="Search query cannot be empty.",
+        )
+
+    try:
+        results = semantic_search(
+            db=db,
+            query=search_text,
+            user_id=current_user.id,
+            limit=limit,
+        )
+
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Semantic search service is temporarily unavailable.",
+        ) from exc
+
+    return SemanticSearchResponse(
+        query=search_text,
+        items=[
+            SemanticSearchItem(**result)
+            for result in results
+        ],
+        total=len(results),
     )

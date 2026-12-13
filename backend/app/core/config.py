@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     AZURE_OPENAI_CHAT_DEPLOYMENT: str = "gpt-4.1-mini"
     AZURE_OPENAI_TIMEOUT_SECONDS: int = Field(default=60, ge=1)
 
+    AZURE_OPENAI_EMBEDDING_DEPLOYMENT: str = "text-embedding-3-large"
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",
