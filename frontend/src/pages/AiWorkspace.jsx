@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
+  AudioLines,
   BookOpen,
+  CheckSquare,
   ClipboardList,
   Eraser,
   FileText,
@@ -13,6 +15,13 @@ import {
   PenLine,
   Sparkles,
 } from 'lucide-react';
+import {
+  extractActionItemsFromNote,
+  extractActionItemsFromRecording,
+  extractActionItemsFromText,
+  fetchActionItems,
+  MAX_ACTION_ITEM_TEXT_LENGTH,
+} from '../api/actionItems';
 import {
   extractAiApiError,
   generateWorkspaceContent,
@@ -31,11 +40,24 @@ import {
   WORKSPACE_NOTE_TYPES,
   WORKSPACE_TOOL_OPTIONS,
 } from '../api/aiWorkspace';
+import { fetchNotes } from '../api/notes';
+import { fetchRecordings } from '../api/recordings';
 import AiWorkspaceResult from '../components/ai/AiWorkspaceResult';
+import ExtractedActionItemsList from '../components/ai/ExtractedActionItemsList';
+import SavedActionItemsSection from '../components/ai/SavedActionItemsSection';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import Input, { Textarea } from '../components/ui/Input';
 import { useToast } from '../components/ui/Toast';
+
+const ALL_WORKSPACE_TOOLS = [
+  ...WORKSPACE_TOOL_OPTIONS,
+  {
+    value: 'action_items',
+    label: 'Action Items',
+    description: 'Extract tasks with assignee & deadline and track progress.',
+  },
+];
 
 const TOOL_ICONS = {
   notes: FileText,
@@ -44,6 +66,7 @@ const TOOL_ICONS = {
   translation: Languages,
   questions: HelpCircle,
   flashcards: Layers,
+  action_items: CheckSquare,
 };
 
 const TOOL_ACTION_LABELS = {
@@ -53,14 +76,29 @@ const TOOL_ACTION_LABELS = {
   translation: 'Translate Text',
   questions: 'Generate Questions',
   flashcards: 'Generate Flashcards',
+  action_items: 'Extract Action Items',
 };
+
+const ACTION_SOURCE_OPTIONS = [
+  { value: 'note', label: 'From Note', icon: FileText },
+  { value: 'recording', label: 'From Recording', icon: AudioLines },
+  { value: 'text', label: 'Pasted Text', icon: PenLine },
+];
 
 export default function AiWorkspace() {
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { showToast } = useToast();
 
+  const initialToolParam = searchParams.get('tool');
+  const initialTool = ALL_WORKSPACE_TOOLS.some(
+    (t) => t.value === initialToolParam
+  )
+    ? initialToolParam
+    : 'notes';
+
   // Tool selection & shared text input
-  const [selectedTool, setSelectedTool] = useState('notes');
+  const [selectedTool, setSelectedTool] = useState(initialTool);
   const [text, setText] = useState('');
 
   // Shared language option (for notes, summary, rewrite, questions, flashcards)
@@ -77,7 +115,21 @@ export default function AiWorkspace() {
   const [questionCount, setQuestionCount] = useState(5);
   const [flashcardCount, setFlashcardCount] = useState(10);
 
-  // Generation state — keep generatedOutput intact if a later regeneration fails
+  // Action Items extraction & persistence state
+  const [actionSourceType, setActionSourceType] = useState('note');
+  const [selectedNoteId, setSelectedNoteId] = useState('');
+  const [selectedRecordingId, setSelectedRecordingId] = useState('');
+  const [extractedActionResult, setExtractedActionResult] = useState(null);
+
+  const [notesCatalog, setNotesCatalog] = useState([]);
+  const [recordingsCatalog, setRecordingsCatalog] = useState([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+
+  const [savedActionItems, setSavedActionItems] = useState([]);
+  const [savedItemsLoading, setSavedItemsLoading] = useState(true);
+  const [savedItemsError, setSavedItemsError] = useState('');
+
+  // Generation state — keep generatedOutput / extractedActionResult intact if a later retry fails
   const [isGenerating, setIsGenerating] = useState(false);
   const [validationError, setValidationError] = useState('');
   const [apiError, setApiError] = useState('');
@@ -94,26 +146,94 @@ export default function AiWorkspace() {
     }
   }, []);
 
-  // Optional prefill via route state (e.g., future links from Notes or Recordings)
-  useEffect(() => {
-    const prefillText = location.state?.prefillText;
-    if (typeof prefillText !== 'string' || !prefillText.trim()) return;
+  const loadSavedActionItems = useCallback(async (signal) => {
+    setSavedItemsLoading(true);
+    setSavedItemsError('');
+    try {
+      const items = await fetchActionItems({ signal });
+      if (!signal?.aborted) {
+        setSavedActionItems(items);
+      }
+    } catch (err) {
+      if (signal?.aborted || isAiRequestCanceled(err)) return;
+      if (err?.response?.status === 401) return;
+      setSavedItemsError(
+        extractAiApiError(err, 'Unable to load saved action items right now.')
+      );
+    } finally {
+      if (!signal?.aborted) {
+        setSavedItemsLoading(false);
+      }
+    }
+  }, []);
 
-    const key = `${location.key}:${prefillText.length}`;
+  // Load saved action items + notes/recordings catalogs on mount
+  useEffect(() => {
+    const controller = new AbortController();
+    loadSavedActionItems(controller.signal);
+
+    setCatalogLoading(true);
+    Promise.allSettled([
+      fetchNotes({ signal: controller.signal }),
+      fetchRecordings({ signal: controller.signal }),
+    ]).then(([notesRes, recordingsRes]) => {
+      if (controller.signal.aborted) return;
+
+      if (notesRes.status === 'fulfilled') {
+        const list = notesRes.value;
+        setNotesCatalog(list);
+        setSelectedNoteId((prev) =>
+          prev || (list[0]?.id ? String(list[0].id) : '')
+        );
+      }
+      if (recordingsRes.status === 'fulfilled') {
+        const list = recordingsRes.value;
+        setRecordingsCatalog(list);
+        setSelectedRecordingId((prev) =>
+          prev || (list[0]?.id ? String(list[0].id) : '')
+        );
+      }
+      setCatalogLoading(false);
+    });
+
+    return () => controller.abort();
+  }, [loadSavedActionItems]);
+
+  // Apply optional route prefill (e.g., shortcuts from NoteDetail or TranscriptionPanel)
+  useEffect(() => {
+    const prefillTool = location.state?.prefillTool;
+    const prefillText = location.state?.prefillText;
+    const prefillSourceType = location.state?.prefillSourceType;
+    const prefillSourceId = location.state?.prefillSourceId;
+    const prefillTitle = location.state?.prefillTitle;
+
+    if (!prefillTool && !prefillText && !prefillSourceType) return;
+
+    const key = `${location.key}:${prefillTool || ''}:${prefillSourceType || ''}:${prefillSourceId || ''}`;
     if (prefillAppliedRef.current === key) return;
     prefillAppliedRef.current = key;
 
-    setText(prefillText);
     if (
-      typeof location.state?.prefillTool === 'string' &&
-      WORKSPACE_TOOL_OPTIONS.some((t) => t.value === location.state.prefillTool)
+      typeof prefillTool === 'string' &&
+      ALL_WORKSPACE_TOOLS.some((t) => t.value === prefillTool)
     ) {
-      setSelectedTool(location.state.prefillTool);
+      setSelectedTool(prefillTool);
+      setSearchParams({ tool: prefillTool }, { replace: true });
     }
-    if (typeof location.state?.prefillTitle === 'string') {
-      setCustomTitle(location.state.prefillTitle.trim().slice(0, 255));
+    if (typeof prefillText === 'string' && prefillText.trim()) {
+      setText(prefillText);
     }
-  }, [location.key, location.state]);
+    if (typeof prefillTitle === 'string') {
+      setCustomTitle(prefillTitle.trim().slice(0, 255));
+    }
+    if (prefillSourceType === 'note' && prefillSourceId) {
+      setActionSourceType('note');
+      setSelectedNoteId(String(prefillSourceId));
+    } else if (prefillSourceType === 'recording' && prefillSourceId) {
+      setActionSourceType('recording');
+      setSelectedRecordingId(String(prefillSourceId));
+    }
+  }, [location.key, location.state, setSearchParams]);
 
   useEffect(() => {
     return () => {
@@ -121,13 +241,33 @@ export default function AiWorkspace() {
     };
   }, [abortInFlight]);
 
+  const notesById = useMemo(
+    () => new Map(notesCatalog.map((n) => [n.id, n.title || `Note #${n.id}`])),
+    [notesCatalog]
+  );
+
+  const recordingsById = useMemo(
+    () =>
+      new Map(
+        recordingsCatalog.map((r) => [r.id, r.title || `Recording #${r.id}`])
+      ),
+    [recordingsCatalog]
+  );
+
+  const isActionTextSource =
+    selectedTool === 'action_items' && actionSourceType === 'text';
+  const showSourceTextarea =
+    selectedTool !== 'action_items' || isActionTextSource;
+
   const maxCharsForTool =
     selectedTool === 'translation'
       ? MAX_TRANSLATION_TEXT_LENGTH
+      : selectedTool === 'action_items'
+      ? MAX_ACTION_ITEM_TEXT_LENGTH
       : MAX_WORKSPACE_TEXT_LENGTH;
 
   const trimmedLength = text.trim().length;
-  const isOverLimit = text.length > maxCharsForTool;
+  const isOverLimit = showSourceTextarea && text.length > maxCharsForTool;
 
   const sameLanguageError =
     selectedTool === 'translation' &&
@@ -137,11 +277,29 @@ export default function AiWorkspace() {
       : '';
 
   const activeToolMeta = useMemo(
-    () => WORKSPACE_TOOL_OPTIONS.find((item) => item.value === selectedTool),
+    () => ALL_WORKSPACE_TOOLS.find((item) => item.value === selectedTool),
     [selectedTool]
   );
 
   const validateBeforeSubmit = () => {
+    if (selectedTool === 'action_items') {
+      if (actionSourceType === 'note') {
+        return selectedNoteId ? '' : 'Please select a note to extract action items from.';
+      }
+      if (actionSourceType === 'recording') {
+        return selectedRecordingId
+          ? ''
+          : 'Please select a recording with a completed transcription.';
+      }
+      if (!text.trim()) {
+        return 'Please paste or enter text to extract action items.';
+      }
+      if (text.length > MAX_ACTION_ITEM_TEXT_LENGTH) {
+        return `Action item extraction input cannot exceed ${MAX_ACTION_ITEM_TEXT_LENGTH.toLocaleString()} characters.`;
+      }
+      return '';
+    }
+
     if (!text.trim()) {
       return 'Please paste or enter text to process.';
     }
@@ -195,6 +353,33 @@ export default function AiWorkspace() {
     setApiError('');
 
     try {
+      if (selectedTool === 'action_items') {
+        let data;
+        let sourceLabel = 'Pasted Text';
+
+        if (actionSourceType === 'note') {
+          const noteId = Number(selectedNoteId);
+          data = await extractActionItemsFromNote(noteId, {
+            signal: controller.signal,
+          });
+          sourceLabel = notesById.get(noteId) || `Note #${noteId}`;
+        } else if (actionSourceType === 'recording') {
+          const recordingId = Number(selectedRecordingId);
+          data = await extractActionItemsFromRecording(recordingId, {
+            signal: controller.signal,
+          });
+          sourceLabel =
+            recordingsById.get(recordingId) || `Recording #${recordingId}`;
+        } else {
+          data = await extractActionItemsFromText(text, {
+            signal: controller.signal,
+          });
+        }
+
+        setExtractedActionResult({ data, sourceLabel });
+        return;
+      }
+
       const data = await generateWorkspaceContent(
         {
           tool: selectedTool,
@@ -228,11 +413,16 @@ export default function AiWorkspace() {
 
       const message = extractAiApiError(
         err,
-        'Unable to generate AI content right now.'
+        selectedTool === 'action_items'
+          ? 'Unable to extract action items right now.'
+          : 'Unable to generate AI content right now.'
       );
       setApiError(message);
       showToast({
-        title: 'Generation failed',
+        title:
+          selectedTool === 'action_items'
+            ? 'Extraction failed'
+            : 'Generation failed',
         message,
         variant: 'error',
       });
@@ -259,9 +449,15 @@ export default function AiWorkspace() {
   const handleSelectTool = (nextTool) => {
     if (isGenerating) return;
     setSelectedTool(nextTool);
+    setSearchParams({ tool: nextTool }, { replace: true });
     setValidationError('');
     setApiError('');
   };
+
+  const hasPreservedResult =
+    selectedTool === 'action_items'
+      ? Boolean(extractedActionResult)
+      : Boolean(generatedOutput);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -271,14 +467,14 @@ export default function AiWorkspace() {
             AI Workspace
           </h1>
           <p className="text-sm text-ink-secondary">
-            Paste notes, transcripts, or study material to generate structured
-            notes, summaries, rewrites, translations, quizzes, and flashcards.
+            Generate structured notes, summaries, rewrites, translations,
+            quizzes, flashcards, and persistent action items from your content.
           </p>
         </div>
 
         <Badge variant="accent" className="self-start sm:self-auto">
           <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
-          <span>6 AI Tools</span>
+          <span>{ALL_WORKSPACE_TOOLS.length} AI Tools</span>
         </Badge>
       </header>
 
@@ -293,7 +489,7 @@ export default function AiWorkspace() {
             Select AI tool
           </legend>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {WORKSPACE_TOOL_OPTIONS.map((toolOption) => {
+            {ALL_WORKSPACE_TOOLS.map((toolOption) => {
               const Icon = TOOL_ICONS[toolOption.value] || BookOpen;
               const isSelected = selectedTool === toolOption.value;
               return (
@@ -330,325 +526,466 @@ export default function AiWorkspace() {
           </div>
         </fieldset>
 
+        {/* Action Items Source Selector */}
+        {selectedTool === 'action_items' ? (
+          <div className="pt-2 border-t border-border space-y-4">
+            <fieldset disabled={isGenerating} className="space-y-2">
+              <legend className="text-sm font-medium text-ink">
+                Extraction source
+              </legend>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {ACTION_SOURCE_OPTIONS.map((option) => {
+                  const Icon = option.icon;
+                  const selected = actionSourceType === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        setActionSourceType(option.value);
+                        setValidationError('');
+                        setApiError('');
+                      }}
+                      className={[
+                        'rounded-lg border px-3 py-2.5 text-left flex items-center gap-2 transition-[color,background-color,border-color] duration-150 cursor-pointer',
+                        selected
+                          ? 'bg-accent-soft border-accent text-ink font-medium'
+                          : 'bg-surface border-border text-ink hover:bg-sunken/70',
+                      ].join(' ')}
+                    >
+                      <Icon
+                        size={15}
+                        strokeWidth={1.75}
+                        className={selected ? 'text-accent' : 'text-ink-secondary'}
+                        aria-hidden="true"
+                      />
+                      <span className="text-sm">{option.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            {actionSourceType === 'note' ? (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="action-items-note-select"
+                  className="text-sm font-medium text-ink"
+                >
+                  Choose a saved note
+                </label>
+                <select
+                  id="action-items-note-select"
+                  value={selectedNoteId}
+                  disabled={isGenerating || catalogLoading}
+                  onChange={(e) => {
+                    setSelectedNoteId(e.target.value);
+                    if (validationError) setValidationError('');
+                    if (apiError) setApiError('');
+                  }}
+                  className="w-full h-10 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent disabled:bg-sunken disabled:text-ink-muted"
+                >
+                  {notesCatalog.length === 0 ? (
+                    <option value="">
+                      {catalogLoading ? 'Loading notes…' : 'No notes found'}
+                    </option>
+                  ) : (
+                    notesCatalog.map((note) => (
+                      <option key={note.id} value={String(note.id)}>
+                        {note.title || `Note #${note.id}`}
+                      </option>
+                    ))
+                  )}
+                </select>
+                {validationError ? (
+                  <p role="alert" className="text-xs text-danger">
+                    {validationError}
+                  </p>
+                ) : (
+                  <p className="text-xs text-ink-muted">
+                    Extracted tasks keep their link to the selected note.
+                  </p>
+                )}
+              </div>
+            ) : null}
+
+            {actionSourceType === 'recording' ? (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="action-items-recording-select"
+                  className="text-sm font-medium text-ink"
+                >
+                  Choose a recording
+                </label>
+                <select
+                  id="action-items-recording-select"
+                  value={selectedRecordingId}
+                  disabled={isGenerating || catalogLoading}
+                  onChange={(e) => {
+                    setSelectedRecordingId(e.target.value);
+                    if (validationError) setValidationError('');
+                    if (apiError) setApiError('');
+                  }}
+                  className="w-full h-10 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent disabled:bg-sunken disabled:text-ink-muted"
+                >
+                  {recordingsCatalog.length === 0 ? (
+                    <option value="">
+                      {catalogLoading
+                        ? 'Loading recordings…'
+                        : 'No recordings found'}
+                    </option>
+                  ) : (
+                    recordingsCatalog.map((rec) => (
+                      <option key={rec.id} value={String(rec.id)}>
+                        {rec.title || `Recording #${rec.id}`}
+                      </option>
+                    ))
+                  )}
+                </select>
+                {validationError ? (
+                  <p role="alert" className="text-xs text-danger">
+                    {validationError}
+                  </p>
+                ) : (
+                  <p className="text-xs text-ink-muted">
+                    Requires a completed transcription; preserves source recording
+                    and transcript timestamps.
+                  </p>
+                )}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         {/* 2. Source Text Input */}
-        <div className="space-y-2 pt-2 border-t border-border">
-          <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="ai-workspace-text-input"
-              className="text-sm font-medium text-ink select-none"
-            >
-              Source content
-            </label>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              leftIcon={Eraser}
-              disabled={!text || isGenerating}
-              onClick={() => {
-                setText('');
-                setValidationError('');
-                setApiError('');
+        {showSourceTextarea ? (
+          <div className="space-y-2 pt-2 border-t border-border">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="ai-workspace-text-input"
+                className="text-sm font-medium text-ink select-none"
+              >
+                Source content
+              </label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                leftIcon={Eraser}
+                disabled={!text || isGenerating}
+                onClick={() => {
+                  setText('');
+                  setValidationError('');
+                  setApiError('');
+                }}
+              >
+                Clear text
+              </Button>
+            </div>
+
+            <Textarea
+              id="ai-workspace-text-input"
+              rows={7}
+              value={text}
+              placeholder="Paste lecture notes, meeting transcripts, articles, or paragraphs here..."
+              onChange={(e) => {
+                setText(e.target.value);
+                if (validationError) setValidationError('');
+                if (apiError) setApiError('');
               }}
-            >
-              Clear text
-            </Button>
+              error={
+                validationError && !sameLanguageError ? validationError : ''
+              }
+              disabled={isGenerating}
+              textareaClassName="leading-relaxed min-h-[160px] resize-y"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-ink-muted">
+                {selectedTool === 'translation'
+                  ? `Translation accepts up to ${MAX_TRANSLATION_TEXT_LENGTH.toLocaleString()} characters.`
+                  : selectedTool === 'action_items'
+                  ? `Action item extraction accepts up to ${MAX_ACTION_ITEM_TEXT_LENGTH.toLocaleString()} characters.`
+                  : `Active tool: ${activeToolMeta?.label || selectedTool} · Up to ${MAX_WORKSPACE_TEXT_LENGTH.toLocaleString()} characters.`}
+              </span>
+              <span
+                className={[
+                  'font-mono tabular-nums',
+                  isOverLimit ? 'text-danger font-medium' : 'text-ink-muted',
+                ].join(' ')}
+              >
+                {text.length.toLocaleString()} / {maxCharsForTool.toLocaleString()}
+                {trimmedLength === 0 && text.length > 0
+                  ? ' (whitespace only)'
+                  : ''}
+              </span>
+            </div>
           </div>
+        ) : null}
 
-          <Textarea
-            id="ai-workspace-text-input"
-            rows={7}
-            value={text}
-            placeholder="Paste lecture notes, meeting transcripts, articles, or paragraphs here..."
-            onChange={(e) => {
-              setText(e.target.value);
-              if (validationError) setValidationError('');
-              if (apiError) setApiError('');
-            }}
-            error={
-              validationError && !sameLanguageError ? validationError : ''
-            }
-            disabled={isGenerating}
-            textareaClassName="leading-relaxed min-h-[160px] resize-y"
-          />
+        {/* 3. Tool-Specific Options (for the 6 /ai-workspace/generate tools) */}
+        {selectedTool !== 'action_items' ? (
+          <div className="pt-2 border-t border-border space-y-4">
+            {selectedTool === 'notes' ? (
+              <div className="space-y-4">
+                <fieldset disabled={isGenerating} className="space-y-2">
+                  <legend className="text-sm font-medium text-ink">
+                    Note format
+                  </legend>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {WORKSPACE_NOTE_TYPES.map((option) => {
+                      const selected = noteType === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => setNoteType(option.value)}
+                          className={[
+                            'rounded-lg border px-3 py-2.5 text-left transition-[color,background-color,border-color] duration-150 cursor-pointer',
+                            selected
+                              ? 'bg-accent-soft border-accent text-ink'
+                              : 'bg-surface border-border text-ink hover:bg-sunken/70',
+                          ].join(' ')}
+                        >
+                          <div className="text-sm font-medium">
+                            {option.label}
+                          </div>
+                          <div className="text-xs text-ink-secondary mt-0.5">
+                            {option.description}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-ink-muted">
-              {selectedTool === 'translation'
-                ? `Translation accepts up to ${MAX_TRANSLATION_TEXT_LENGTH.toLocaleString()} characters.`
-                : `Active tool: ${activeToolMeta?.label || selectedTool} · Up to ${MAX_WORKSPACE_TEXT_LENGTH.toLocaleString()} characters.`}
-            </span>
-            <span
-              className={[
-                'font-mono tabular-nums',
-                isOverLimit ? 'text-danger font-medium' : 'text-ink-muted',
-              ].join(' ')}
-            >
-              {text.length.toLocaleString()} / {maxCharsForTool.toLocaleString()}
-              {trimmedLength === 0 && text.length > 0 ? ' (whitespace only)' : ''}
-            </span>
-          </div>
-        </div>
+                <Input
+                  label="Custom title (optional)"
+                  placeholder="Leave blank for an AI-generated title"
+                  value={customTitle}
+                  maxLength={255}
+                  onChange={(e) => {
+                    setCustomTitle(e.target.value);
+                    if (validationError) setValidationError('');
+                  }}
+                  disabled={isGenerating}
+                  hint="Optional · Up to 255 characters"
+                />
+              </div>
+            ) : null}
 
-        {/* 3. Tool-Specific Options */}
-        <div className="pt-2 border-t border-border space-y-4">
-          {selectedTool === 'notes' ? (
-            <div className="space-y-4">
+            {selectedTool === 'rewrite' ? (
               <fieldset disabled={isGenerating} className="space-y-2">
                 <legend className="text-sm font-medium text-ink">
-                  Note format
+                  Rewriting tone
                 </legend>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {WORKSPACE_NOTE_TYPES.map((option) => {
-                    const selected = noteType === option.value;
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {REWRITE_TONE_OPTIONS.map((option) => {
+                    const selected = tone === option.value;
                     return (
                       <button
                         key={option.value}
                         type="button"
                         aria-pressed={selected}
-                        onClick={() => setNoteType(option.value)}
+                        onClick={() => setTone(option.value)}
                         className={[
-                          'rounded-lg border px-3 py-2.5 text-left transition-[color,background-color,border-color] duration-150 cursor-pointer',
+                          'rounded-lg border px-3 py-2 text-sm font-medium text-center transition-[color,background-color,border-color] duration-150 cursor-pointer',
                           selected
                             ? 'bg-accent-soft border-accent text-ink'
                             : 'bg-surface border-border text-ink hover:bg-sunken/70',
                         ].join(' ')}
                       >
-                        <div className="text-sm font-medium">{option.label}</div>
-                        <div className="text-xs text-ink-secondary mt-0.5">
-                          {option.description}
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            ) : null}
+
+            {selectedTool === 'translation' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="ai-workspace-source-lang"
+                    className="text-sm font-medium text-ink"
+                  >
+                    Source language
+                  </label>
+                  <select
+                    id="ai-workspace-source-lang"
+                    value={sourceLanguage}
+                    disabled={isGenerating}
+                    onChange={(e) => {
+                      setSourceLanguage(e.target.value);
+                      if (validationError) setValidationError('');
+                      if (apiError) setApiError('');
+                    }}
+                    className="w-full h-10 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent disabled:bg-sunken disabled:text-ink-muted"
+                  >
+                    <option value="">Auto-detect language</option>
+                    {WORKSPACE_LANGUAGES.map((lang) => (
+                      <option key={lang.value} value={lang.value}>
+                        {lang.label} ({lang.nativeLabel})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="ai-workspace-target-lang"
+                    className="text-sm font-medium text-ink"
+                  >
+                    Target language
+                  </label>
+                  <select
+                    id="ai-workspace-target-lang"
+                    value={targetLanguage}
+                    disabled={isGenerating}
+                    onChange={(e) => {
+                      setTargetLanguage(e.target.value);
+                      if (validationError) setValidationError('');
+                      if (apiError) setApiError('');
+                    }}
+                    className="w-full h-10 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent disabled:bg-sunken disabled:text-ink-muted"
+                  >
+                    {WORKSPACE_LANGUAGES.map((lang) => (
+                      <option key={lang.value} value={lang.value}>
+                        {lang.label} ({lang.nativeLabel})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {sameLanguageError ? (
+                  <p
+                    role="alert"
+                    className="sm:col-span-2 inline-flex items-center gap-1.5 text-xs text-danger"
+                  >
+                    <AlertCircle size={14} strokeWidth={1.75} aria-hidden="true" />
+                    <span>{sameLanguageError}</span>
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            {selectedTool === 'questions' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="ai-workspace-qtype"
+                    className="text-sm font-medium text-ink"
+                  >
+                    Question type
+                  </label>
+                  <select
+                    id="ai-workspace-qtype"
+                    value={questionType}
+                    disabled={isGenerating}
+                    onChange={(e) => setQuestionType(e.target.value)}
+                    className="w-full h-10 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent disabled:bg-sunken disabled:text-ink-muted"
+                  >
+                    {QUESTION_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="ai-workspace-difficulty"
+                    className="text-sm font-medium text-ink"
+                  >
+                    Difficulty
+                  </label>
+                  <select
+                    id="ai-workspace-difficulty"
+                    value={difficulty}
+                    disabled={isGenerating}
+                    onChange={(e) => setDifficulty(e.target.value)}
+                    className="w-full h-10 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent disabled:bg-sunken disabled:text-ink-muted"
+                  >
+                    {QUESTION_DIFFICULTY_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <Input
+                  label="Question count (1–20)"
+                  type="number"
+                  min={MIN_QUESTION_COUNT}
+                  max={MAX_QUESTION_COUNT}
+                  value={questionCount}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setQuestionCount(val === '' ? '' : Number(val));
+                    if (validationError) setValidationError('');
+                  }}
+                  disabled={isGenerating}
+                />
+              </div>
+            ) : null}
+
+            {selectedTool === 'flashcards' ? (
+              <div className="max-w-xs">
+                <Input
+                  label="Number of flashcards (1–20)"
+                  type="number"
+                  min={MIN_FLASHCARD_COUNT}
+                  max={MAX_FLASHCARD_COUNT}
+                  value={flashcardCount}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFlashcardCount(val === '' ? '' : Number(val));
+                    if (validationError) setValidationError('');
+                  }}
+                  disabled={isGenerating}
+                  hint="Generates 1 to 20 front/back study cards"
+                />
+              </div>
+            ) : null}
+
+            {selectedTool !== 'translation' ? (
+              <fieldset disabled={isGenerating} className="space-y-2">
+                <legend className="text-sm font-medium text-ink">
+                  Output language
+                </legend>
+                <div className="grid grid-cols-3 gap-2.5 max-w-md">
+                  {WORKSPACE_LANGUAGES.map((lang) => {
+                    const selected = language === lang.value;
+                    return (
+                      <button
+                        key={lang.value}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setLanguage(lang.value)}
+                        className={[
+                          'rounded-lg border px-3 py-2 text-left transition-[color,background-color,border-color] duration-150 cursor-pointer',
+                          selected
+                            ? 'bg-accent-soft border-accent text-ink'
+                            : 'bg-surface border-border text-ink hover:bg-sunken/70',
+                        ].join(' ')}
+                      >
+                        <div className="text-sm font-medium">{lang.label}</div>
+                        <div className="text-xs text-ink-muted">
+                          {lang.nativeLabel}
                         </div>
                       </button>
                     );
                   })}
                 </div>
               </fieldset>
-
-              <Input
-                label="Custom title (optional)"
-                placeholder="Leave blank for an AI-generated title"
-                value={customTitle}
-                maxLength={255}
-                onChange={(e) => {
-                  setCustomTitle(e.target.value);
-                  if (validationError) setValidationError('');
-                }}
-                disabled={isGenerating}
-                hint="Optional · Up to 255 characters"
-              />
-            </div>
-          ) : null}
-
-          {selectedTool === 'rewrite' ? (
-            <fieldset disabled={isGenerating} className="space-y-2">
-              <legend className="text-sm font-medium text-ink">
-                Rewriting tone
-              </legend>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {REWRITE_TONE_OPTIONS.map((option) => {
-                  const selected = tone === option.value;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => setTone(option.value)}
-                      className={[
-                        'rounded-lg border px-3 py-2 text-sm font-medium text-center transition-[color,background-color,border-color] duration-150 cursor-pointer',
-                        selected
-                          ? 'bg-accent-soft border-accent text-ink'
-                          : 'bg-surface border-border text-ink hover:bg-sunken/70',
-                      ].join(' ')}
-                    >
-                      {option.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-          ) : null}
-
-          {selectedTool === 'translation' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="ai-workspace-source-lang"
-                  className="text-sm font-medium text-ink"
-                >
-                  Source language
-                </label>
-                <select
-                  id="ai-workspace-source-lang"
-                  value={sourceLanguage}
-                  disabled={isGenerating}
-                  onChange={(e) => {
-                    setSourceLanguage(e.target.value);
-                    if (validationError) setValidationError('');
-                    if (apiError) setApiError('');
-                  }}
-                  className="w-full h-10 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent disabled:bg-sunken disabled:text-ink-muted"
-                >
-                  <option value="">Auto-detect language</option>
-                  {WORKSPACE_LANGUAGES.map((lang) => (
-                    <option key={lang.value} value={lang.value}>
-                      {lang.label} ({lang.nativeLabel})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="ai-workspace-target-lang"
-                  className="text-sm font-medium text-ink"
-                >
-                  Target language
-                </label>
-                <select
-                  id="ai-workspace-target-lang"
-                  value={targetLanguage}
-                  disabled={isGenerating}
-                  onChange={(e) => {
-                    setTargetLanguage(e.target.value);
-                    if (validationError) setValidationError('');
-                    if (apiError) setApiError('');
-                  }}
-                  className="w-full h-10 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent disabled:bg-sunken disabled:text-ink-muted"
-                >
-                  {WORKSPACE_LANGUAGES.map((lang) => (
-                    <option key={lang.value} value={lang.value}>
-                      {lang.label} ({lang.nativeLabel})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {sameLanguageError ? (
-                <p
-                  role="alert"
-                  className="sm:col-span-2 inline-flex items-center gap-1.5 text-xs text-danger"
-                >
-                  <AlertCircle size={14} strokeWidth={1.75} aria-hidden="true" />
-                  <span>{sameLanguageError}</span>
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          {selectedTool === 'questions' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="ai-workspace-qtype"
-                  className="text-sm font-medium text-ink"
-                >
-                  Question type
-                </label>
-                <select
-                  id="ai-workspace-qtype"
-                  value={questionType}
-                  disabled={isGenerating}
-                  onChange={(e) => setQuestionType(e.target.value)}
-                  className="w-full h-10 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent disabled:bg-sunken disabled:text-ink-muted"
-                >
-                  {QUESTION_TYPE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="ai-workspace-difficulty"
-                  className="text-sm font-medium text-ink"
-                >
-                  Difficulty
-                </label>
-                <select
-                  id="ai-workspace-difficulty"
-                  value={difficulty}
-                  disabled={isGenerating}
-                  onChange={(e) => setDifficulty(e.target.value)}
-                  className="w-full h-10 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent disabled:bg-sunken disabled:text-ink-muted"
-                >
-                  {QUESTION_DIFFICULTY_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <Input
-                label="Question count (1–20)"
-                type="number"
-                min={MIN_QUESTION_COUNT}
-                max={MAX_QUESTION_COUNT}
-                value={questionCount}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setQuestionCount(val === '' ? '' : Number(val));
-                  if (validationError) setValidationError('');
-                }}
-                disabled={isGenerating}
-              />
-            </div>
-          ) : null}
-
-          {selectedTool === 'flashcards' ? (
-            <div className="max-w-xs">
-              <Input
-                label="Number of flashcards (1–20)"
-                type="number"
-                min={MIN_FLASHCARD_COUNT}
-                max={MAX_FLASHCARD_COUNT}
-                value={flashcardCount}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setFlashcardCount(val === '' ? '' : Number(val));
-                  if (validationError) setValidationError('');
-                }}
-                disabled={isGenerating}
-                hint="Generates 1 to 20 front/back study cards"
-              />
-            </div>
-          ) : null}
-
-          {/* Shared Output Language Selector for non-translation tools */}
-          {selectedTool !== 'translation' ? (
-            <fieldset disabled={isGenerating} className="space-y-2">
-              <legend className="text-sm font-medium text-ink">
-                Output language
-              </legend>
-              <div className="grid grid-cols-3 gap-2.5 max-w-md">
-                {WORKSPACE_LANGUAGES.map((lang) => {
-                  const selected = language === lang.value;
-                  return (
-                    <button
-                      key={lang.value}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => setLanguage(lang.value)}
-                      className={[
-                        'rounded-lg border px-3 py-2 text-left transition-[color,background-color,border-color] duration-150 cursor-pointer',
-                        selected
-                          ? 'bg-accent-soft border-accent text-ink'
-                          : 'bg-surface border-border text-ink hover:bg-sunken/70',
-                      ].join(' ')}
-                    >
-                      <div className="text-sm font-medium">{lang.label}</div>
-                      <div className="text-xs text-ink-muted">
-                        {lang.nativeLabel}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-          ) : null}
-        </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {/* Loading / API Error Status */}
         {isGenerating ? (
@@ -683,7 +1020,7 @@ export default function AiWorkspace() {
             />
             <span>
               {apiError}
-              {generatedOutput
+              {hasPreservedResult
                 ? ' Your previous generated output below has been preserved.'
                 : ''}
             </span>
@@ -705,19 +1042,60 @@ export default function AiWorkspace() {
           <Button
             type="submit"
             variant="primary"
-            leftIcon={Sparkles}
+            leftIcon={selectedTool === 'action_items' ? CheckSquare : Sparkles}
             loading={isGenerating}
             disabled={isOverLimit || Boolean(sameLanguageError)}
           >
             {isGenerating
-              ? 'Generating…'
+              ? selectedTool === 'action_items'
+                ? 'Extracting…'
+                : 'Generating…'
               : TOOL_ACTION_LABELS[selectedTool] || 'Generate'}
           </Button>
         </div>
       </form>
 
-      {/* Generated Output Panel */}
-      <AiWorkspaceResult output={generatedOutput} onRetry={runGeneration} />
+      {/* Extracted Action Items (when Action Items tool is active) */}
+      {selectedTool === 'action_items' && extractedActionResult ? (
+        <ExtractedActionItemsList
+          extractionResult={extractedActionResult.data}
+          sourceLabel={extractedActionResult.sourceLabel}
+          notesCatalog={notesCatalog}
+          recordingsCatalog={recordingsCatalog}
+          onItemSaved={(saved) =>
+            setSavedActionItems((prev) => [
+              saved,
+              ...prev.filter((item) => item.id !== saved.id),
+            ])
+          }
+          onRetry={runGeneration}
+        />
+      ) : null}
+
+      {/* Generated AI Workspace Output (for the 6 /ai-workspace/generate tools) */}
+      {selectedTool !== 'action_items' ? (
+        <AiWorkspaceResult output={generatedOutput} onRetry={runGeneration} />
+      ) : null}
+
+      {/* Persistent Saved Action Items Section */}
+      <SavedActionItemsSection
+        items={savedActionItems}
+        loading={savedItemsLoading}
+        error={savedItemsError}
+        notesById={notesById}
+        recordingsById={recordingsById}
+        onRefresh={() => loadSavedActionItems()}
+        onStatusUpdated={(updated) =>
+          setSavedActionItems((prev) =>
+            prev.map((item) => (item.id === updated.id ? updated : item))
+          )
+        }
+        onDeleted={(removedId) =>
+          setSavedActionItems((prev) =>
+            prev.filter((item) => item.id !== removedId)
+          )
+        }
+      />
     </div>
   );
 }

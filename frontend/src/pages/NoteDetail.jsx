@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   AudioLines,
   Check,
+  CheckSquare,
   FileQuestion,
   Pencil,
   RefreshCw,
@@ -291,20 +292,37 @@ export default function NoteDetail() {
             className="border border-border bg-surface"
           />
           {hasContent ? (
-            <Button
-              variant="secondary"
-              leftIcon={Volume2}
-              onClick={() =>
-                navigate('/text-to-speech', {
-                  state: {
-                    prefillText: stripMarkdownForSpeech(note.content),
-                    prefillTitle: note.title,
-                  },
-                })
-              }
-            >
-              Convert to Speech
-            </Button>
+            <>
+              <Button
+                variant="secondary"
+                leftIcon={CheckSquare}
+                onClick={() =>
+                  navigate('/ai-workspace?tool=action_items', {
+                    state: {
+                      prefillTool: 'action_items',
+                      prefillSourceType: 'note',
+                      prefillSourceId: note.id,
+                    },
+                  })
+                }
+              >
+                Action Items
+              </Button>
+              <Button
+                variant="secondary"
+                leftIcon={Volume2}
+                onClick={() =>
+                  navigate('/text-to-speech', {
+                    state: {
+                      prefillText: stripMarkdownForSpeech(note.content),
+                      prefillTitle: note.title,
+                    },
+                  })
+                }
+              >
+                Convert to Speech
+              </Button>
+            </>
           ) : null}
           <Link to={`/notes/${note.id}/edit`}>
             <Button variant="secondary" leftIcon={Pencil}>

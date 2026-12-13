@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
   CheckCircle2,
+  CheckSquare,
   ClipboardList,
   Download,
   FilePlus2,
@@ -56,6 +57,7 @@ export default function TranscriptionPanel({
   audioReady = false,
   onSeekToTime,
 }) {
+  const navigate = useNavigate();
   const { showToast } = useToast();
   const [selectedLanguage, setSelectedLanguage] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
@@ -502,6 +504,24 @@ export default function TranscriptionPanel({
                 onClick={() => setAiSummaryModalOpen(true)}
               >
                 Summarize
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={CheckSquare}
+                disabled={!hasTranscriptText}
+                onClick={() =>
+                  navigate('/ai-workspace?tool=action_items', {
+                    state: {
+                      prefillTool: 'action_items',
+                      prefillSourceType: 'recording',
+                      prefillSourceId: recordingId,
+                    },
+                  })
+                }
+              >
+                Action Items
               </Button>
 
               <Button
