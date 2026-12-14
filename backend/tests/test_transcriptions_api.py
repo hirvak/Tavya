@@ -1705,3 +1705,166 @@ def test_update_transcript_segment_survives_indexing_failure(
     )
 
     assert updated_segment.text == "Updated sentence."
+
+
+def test_export_transcription_txt_backward_compatibility(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Export Test",
+    )
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        full_text="Hello from VoiceNote.",
+        segments=[(1.0, 3.0, "Hello from VoiceNote.")],
+    )
+
+    response = client.get(
+        f"/recordings/{recording.id}/transcription/export",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.text == "Hello from VoiceNote."
+    assert "Export_Test_transcript.txt" in response.headers["content-disposition"]
+
+
+def test_export_transcription_srt(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="SRT Test",
+    )
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        full_text="First line Second line",
+        segments=[
+            (5.5, 8.0, "Second line"),
+            (1.0, 2.5, "First line"),
+        ],
+    )
+
+    response = client.get(
+        f"/recordings/{recording.id}/transcription/export?format=srt",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.text == (
+        "1\n"
+        "00:00:01,000 --> 00:00:02,500\n"
+        "First line\n\n"
+        "2\n"
+        "00:00:05,500 --> 00:00:08,000\n"
+        "Second line"
+    )
+    assert "SRT_Test_transcript.srt" in response.headers["content-disposition"]
+
+
+def test_export_transcription_vtt(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="VTT Test",
+    )
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        full_text="Hello from VoiceNote.",
+        segments=[(1.0, 3.5, "Hello from VoiceNote.")],
+    )
+
+    response = client.get(
+        f"/recordings/{recording.id}/transcription/export?format=vtt",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.text == (
+        "WEBVTT\n\n"
+        "00:00:01.000 --> 00:00:03.500\n"
+        "Hello from VoiceNote."
+    )
+    assert "VTT_Test_transcript.vtt" in response.headers["content-disposition"]
+
+
+def test_export_transcription_rejects_invalid_format(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+
+    response = client.get(
+        f"/recordings/{recording.id}/transcription/export?format=pdf",
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "Invalid export format. Choose txt, srt, or vtt."
+    }
+
+
+def test_export_subtitles_rejects_missing_segments(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, headers = authenticated_user
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+    )
+    _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        full_text="Transcript exists but has no segments.",
+        segments=[],
+    )
+
+    response = client.get(
+        f"/recordings/{recording.id}/transcription/export?format=srt",
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "No transcript segments are available for subtitle export."
+    }

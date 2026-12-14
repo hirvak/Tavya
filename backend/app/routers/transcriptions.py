@@ -1,10 +1,11 @@
+
 import logging
 import re
 
 from pathlib import Path
 from fastapi.responses import PlainTextResponse
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.constants import MAX_RETRIES
@@ -45,6 +46,11 @@ from app.schemas.ai_notes import (
 )
 
 from app.services.ai_notes_service import generate_ai_notes
+
+from app.services.subtitle_service import (
+    generate_srt,
+    generate_vtt,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(
@@ -351,7 +357,6 @@ def create_note_from_transcript(
 # 5. EDIT TRANSCRIPT SEGMENT
 # --------------------------------------------------
 
-
 @router.patch(
     "/{recording_id}/transcription/segments/{segment_id}",
     response_model=TranscriptSegmentResponse,
@@ -451,7 +456,7 @@ def update_transcript_segment(
 
 
 # --------------------------------------------------
-# 6. EXPORT TRANSCRIPTION AS TXT
+# 6. EXPORT TRANSCRIPTION AS TXT / SRT / VTT
 # --------------------------------------------------
 
 @router.get(
@@ -460,9 +465,16 @@ def update_transcript_segment(
 )
 def export_transcription(
     recording_id: int,
+    format: str = Query(default="txt"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if format not in {"txt", "srt", "vtt"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid export format. Choose txt, srt, or vtt.",
+        )
+
     recording = db.query(Recording).filter(
         Recording.id == recording_id,
         Recording.user_id == current_user.id,
@@ -505,11 +517,47 @@ def export_transcription(
     if not safe_title:
         safe_title = f"recording_{recording_id}"
 
-    filename = f"{safe_title}_transcript.txt"
+    # TXT export: preserve the existing behavior.
+    if format == "txt":
+        filename = f"{safe_title}_transcript.txt"
+
+        return PlainTextResponse(
+            content=transcription.full_text,
+            media_type="text/plain",
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="{filename}"'
+                )
+            },
+        )
+
+    # SRT and VTT require timestamped transcript segments.
+    segments = db.query(TranscriptSegment).filter(
+        TranscriptSegment.transcription_id == transcription.id
+    ).order_by(
+        TranscriptSegment.start_sec,
+        TranscriptSegment.id,
+    ).all()
+
+    if not segments:
+        raise HTTPException(
+            status_code=409,
+            detail="No transcript segments are available for subtitle export.",
+        )
+
+    if format == "srt":
+        content = generate_srt(segments)
+        filename = f"{safe_title}_transcript.srt"
+        media_type = "application/x-subrip"
+
+    else:
+        content = generate_vtt(segments)
+        filename = f"{safe_title}_transcript.vtt"
+        media_type = "text/vtt"
 
     return PlainTextResponse(
-        content=transcription.full_text,
-        media_type="text/plain",
+        content=content,
+        media_type=media_type,
         headers={
             "Content-Disposition": (
                 f'attachment; filename="{filename}"'
