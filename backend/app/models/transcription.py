@@ -57,6 +57,31 @@ class Transcription(Base):
         default=0,
     )
 
+
+    total_chunks: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+
+    completed_chunks: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+
+    last_completed_chunk: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    heartbeat_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
     full_text: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,

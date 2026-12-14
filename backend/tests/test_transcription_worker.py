@@ -90,6 +90,35 @@ def _processing_temp_files(temp_audio_storage: Path) -> list[Path]:
     return list(processing_dir.iterdir())
 
 
+@pytest.fixture(autouse=True)
+def _mock_single_audio_chunk(monkeypatch):
+    """Keep worker integration tests independent of FFprobe/FFmpeg chunk generation."""
+
+    def _split_audio_into_one_chunk(
+        audio_file_path,
+        output_dir,
+        chunk_duration=None,
+    ):
+        chunk_dir = Path(output_dir)
+        chunk_dir.mkdir(parents=True, exist_ok=True)
+        chunk_path = chunk_dir / "chunk_0000.wav"
+        chunk_path.write_bytes(b"RIFFmock-worker-chunk")
+        return [
+            {
+                "chunk_index": 0,
+                "start_sec": 0.0,
+                "end_sec": 8.5,
+                "file_path": str(chunk_path),
+            }
+        ]
+
+    monkeypatch.setattr(
+        transcription_worker,
+        "split_audio_into_chunks",
+        _split_audio_into_one_chunk,
+    )
+
+
 def test_w1_claim_next_job_empty_queue_fifo_and_skips_non_pending(
     db_session,
     authenticated_user,
@@ -261,15 +290,42 @@ def test_w3_process_transcription_success_persists_segments_and_cleans_temp_wav(
         assert Path(source_path) == Path(recording.file_path)
         assert Path(output_path).parent == (temp_audio_storage / "_processing")
         assert Path(output_path).suffix == ".wav"
+
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         Path(output_path).write_bytes(b"RIFFmock-converted-pcm16")
+
         recorded_calls["temp_wav"] = Path(output_path)
         return Path(output_path)
 
-    def _mock_transcribe_audio(*, audio_file_path, language):
+    def _mock_split_audio_into_chunks(
+        audio_file_path,
+        output_dir,
+        chunk_duration=None,
+    ):
         assert Path(audio_file_path) == recorded_calls["temp_wav"]
+
+        chunk_dir = Path(output_dir)
+        chunk_dir.mkdir(parents=True, exist_ok=True)
+
+        chunk_path = chunk_dir / "chunk_0000.wav"
+        chunk_path.write_bytes(b"RIFFmock-chunk-audio")
+
+        recorded_calls["chunk"] = chunk_path
+
+        return [
+            {
+                "chunk_index": 0,
+                "start_sec": 0.0,
+                "end_sec": 15.0,
+                "file_path": str(chunk_path),
+            }
+        ]
+
+    def _mock_transcribe_audio(*, audio_file_path, language):
+        assert Path(audio_file_path) == recorded_calls["chunk"]
         assert Path(audio_file_path).is_file()
         assert language == "hi-IN"
+
         return {
             "language": "hi-IN",
             "detected_languages": ["hi-IN"],
@@ -280,8 +336,18 @@ def test_w3_process_transcription_success_persists_segments_and_cleans_temp_wav(
             ],
         }
 
-    monkeypatch.setattr("app.worker.transcription_worker.convert_to_wav", _mock_convert_to_wav)
-    monkeypatch.setattr("app.worker.transcription_worker.transcribe_audio", _mock_transcribe_audio)
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.convert_to_wav",
+        _mock_convert_to_wav,
+    )
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.split_audio_into_chunks",
+        _mock_split_audio_into_chunks,
+    )
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.transcribe_audio",
+        _mock_transcribe_audio,
+    )
 
     claimed_id = claim_next_job()
     assert claimed_id == transcription_id
@@ -840,7 +906,7 @@ def test_w10_recover_lease_boundaries_fresh_null_and_exact_cutoff(
         assert row.retry_count == 1
 
 
-def test_w11_recover_clears_segments_and_fails_at_max_retries(
+def test_w11_recover_preserves_completed_segments_and_fails_at_max_retries(
     db_session,
     authenticated_user,
     temp_audio_storage,
@@ -869,6 +935,12 @@ def test_w11_recover_clears_segments_and_fails_at_max_retries(
         retry_count=MAX_RETRIES,
     )
 
+    # This segment represents a chunk that was checkpointed before the worker stopped.
+    requeue_with_segments.total_chunks = 2
+    requeue_with_segments.completed_chunks = 1
+    requeue_with_segments.last_completed_chunk = 0
+    db_session.commit()
+
     recovered_count = recover_interrupted_jobs(stale_after_seconds=900, now=now)
     assert recovered_count == 2
 
@@ -881,12 +953,14 @@ def test_w11_recover_clears_segments_and_fails_at_max_retries(
     assert requeued.status == "pending"
     assert requeued.retry_count == MAX_RETRIES
     assert requeued.processing_started_at is None
-    assert (
+    preserved_segments = (
         db_session.query(TranscriptSegment)
         .filter(TranscriptSegment.transcription_id == requeue_with_segments.id)
-        .count()
-        == 0
+        .all()
     )
+    assert [(segment.start_sec, segment.end_sec, segment.text) for segment in preserved_segments] == [
+        (0.0, 2.0, "Leftover segment")
+    ]
 
     exhausted = db_session.query(Transcription).filter(Transcription.id == exhausted_job.id).one()
     assert exhausted.status == "failed"
@@ -1028,36 +1102,48 @@ def test_w15_process_transcription_closes_db_session_before_ffmpeg_and_azure(
     )
 
     events = []
+    active_sessions = 0
     real_factory = worker_session_factory
 
     class _TrackedSession:
         def __init__(self, inner) -> None:
+            nonlocal active_sessions
             self._inner = inner
+            active_sessions += 1
             events.append("open")
 
         def close(self) -> None:
+            nonlocal active_sessions
+            if active_sessions > 0:
+                active_sessions -= 1
             events.append("close")
             self._inner.close()
 
         def __getattr__(self, name):
             return getattr(self._inner, name)
 
-    monkeypatch.setattr(transcription_worker, "SessionLocal", lambda: _TrackedSession(real_factory()))
+    monkeypatch.setattr(
+        transcription_worker,
+        "SessionLocal",
+        lambda: _TrackedSession(real_factory()),
+    )
 
     claimed_id = claim_next_job()
     assert claimed_id == job.id
     events.clear()
 
     def _mock_convert(*, source_path, output_path):
+        # FFmpeg must run without a database session held open.
+        assert active_sessions == 0
         events.append("ffmpeg")
-        assert events == ["open", "close", "ffmpeg"]
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         Path(output_path).write_bytes(b"RIFFshort-session-wav")
         return Path(output_path)
 
     def _mock_transcribe(*, audio_file_path, language):
+        # Azure calls can take a long time, so no DB session may be held.
+        assert active_sessions == 0
         events.append("azure")
-        assert events == ["open", "close", "ffmpeg", "azure"]
         return {
             "language": "en-IN",
             "detected_languages": ["en-IN"],
@@ -1070,7 +1156,10 @@ def test_w15_process_transcription_closes_db_session_before_ffmpeg_and_azure(
 
     process_transcription(claimed_id)
 
-    assert events == ["open", "close", "ffmpeg", "azure", "open", "close"]
+    assert "ffmpeg" in events
+    assert "azure" in events
+    assert active_sessions == 0
+    assert events.count("open") == events.count("close")
 
 
 def test_w16_process_transcription_aborts_completion_if_deleted_mid_processing(

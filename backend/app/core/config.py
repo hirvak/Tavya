@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     FFPROBE_BINARY: str = "ffprobe"
 
     # Worker configuration
+    TRANSCRIPTION_CHUNK_DURATION_SECONDS: int = Field(
+        default=300,
+        ge=60,
+        le=600,
+    )
     WORKER_POLL_INTERVAL_SECONDS: int = Field(default=3, ge=1)
     WORKER_STALE_JOB_SECONDS: int = Field(default=900, ge=1)
     WORKER_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=1)

@@ -1,5 +1,7 @@
 
 import logging
+import shutil
+import threading
 import time
 
 from datetime import datetime, timedelta, timezone
@@ -15,6 +17,7 @@ from app.db import SessionLocal
 from app.models.recording import Recording
 from app.models.transcription import Transcription
 from app.models.transcript_segment import TranscriptSegment
+from app.services.audio_chunking_service import split_audio_into_chunks
 from app.services.audio_processing import convert_to_wav
 from app.services.azure_speech_service import transcribe_audio
 
@@ -27,6 +30,20 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+_SAFE_FFMPEG_VALUE_ERRORS = frozenset({
+    "Unable to convert this audio file.",
+    "Audio conversion timed out.",
+})
+
+
+class _MissingSourceAudioError(FileNotFoundError):
+    """Internal marker error for missing source audio files."""
+
+
+# ---------------------------------------------------------------------
+# Job claiming
+# ---------------------------------------------------------------------
+
 def claim_next_job():
     """Find and claim one pending transcription job."""
 
@@ -36,7 +53,10 @@ def claim_next_job():
         transcription = (
             db.query(Transcription)
             .filter(Transcription.status == "pending")
-            .order_by(Transcription.created_at.asc(), Transcription.id.asc())
+            .order_by(
+                Transcription.created_at.asc(),
+                Transcription.id.asc(),
+            )
             .with_for_update(skip_locked=True)
             .first()
         )
@@ -45,8 +65,11 @@ def claim_next_job():
             db.rollback()
             return None
 
+        now = datetime.now(timezone.utc)
+
         transcription.status = "processing"
-        transcription.processing_started_at = datetime.now(timezone.utc)
+        transcription.processing_started_at = now
+        transcription.heartbeat_at = now
         transcription.error_message = None
 
         transcription_id = transcription.id
@@ -66,15 +89,9 @@ def claim_next_job():
         db.close()
 
 
-_SAFE_FFMPEG_VALUE_ERRORS = frozenset({
-    "Unable to convert this audio file.",
-    "Audio conversion timed out.",
-})
-
-
-class _MissingSourceAudioError(FileNotFoundError):
-    """Internal marker error for missing source audio files."""
-
+# ---------------------------------------------------------------------
+# Common helpers
+# ---------------------------------------------------------------------
 
 def _as_utc(dt: datetime) -> datetime:
     """Normalize a datetime to UTC for consistent lease comparisons."""
@@ -86,7 +103,7 @@ def _as_utc(dt: datetime) -> datetime:
 
 
 def _sanitize_worker_error(exc: Exception) -> str:
-    """Map worker exceptions to safe user-facing messages without internal details."""
+    """Map worker exceptions to safe user-facing messages."""
 
     if isinstance(exc, _MissingSourceAudioError):
         return "Original audio file not found."
@@ -104,7 +121,7 @@ def _sanitize_worker_error(exc: Exception) -> str:
 
 
 def _validate_source_audio_path(raw_file_path: str) -> Path:
-    """Resolve source audio path and ensure it remains within AUDIO_STORAGE_DIR."""
+    """Ensure the source audio remains inside AUDIO_STORAGE_DIR."""
 
     try:
         storage_root = settings.AUDIO_STORAGE_DIR.resolve()
@@ -122,10 +139,128 @@ def _validate_source_audio_path(raw_file_path: str) -> Path:
     return resolved_path
 
 
+# ---------------------------------------------------------------------
+# Heartbeat and lease management
+# ---------------------------------------------------------------------
+
+def _update_job_heartbeat(
+    transcription_id: int,
+    claimed_lease: datetime,
+) -> bool:
+    """Update heartbeat only if this worker still owns the job."""
+
+    db = SessionLocal()
+
+    try:
+        job = (
+            db.query(Transcription)
+            .filter(
+                Transcription.id == transcription_id,
+                Transcription.status == "processing",
+                Transcription.processing_started_at == claimed_lease,
+            )
+            .with_for_update()
+            .first()
+        )
+
+        if job is None:
+            db.rollback()
+            return False
+
+        job.heartbeat_at = datetime.now(timezone.utc)
+
+        db.commit()
+        return True
+
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Unable to update heartbeat for job %s",
+            transcription_id,
+        )
+        raise
+
+    finally:
+        db.close()
+
+
+class _Heartbeat:
+    """Maintain a job heartbeat while external processing is running."""
+
+    def __init__(
+        self,
+        transcription_id: int,
+        claimed_lease: datetime,
+    ):
+        self.transcription_id = transcription_id
+        self.claimed_lease = claimed_lease
+
+        self.stop_event = threading.Event()
+        self.lease_lost = threading.Event()
+
+        interval = max(
+            1,
+            min(
+                30,
+                settings.WORKER_STALE_JOB_SECONDS // 3,
+            ),
+        )
+
+        self.interval = interval
+
+        self.thread = threading.Thread(
+            target=self._run,
+            name=f"transcription-heartbeat-{transcription_id}",
+            daemon=True,
+        )
+
+    def _run(self):
+        while not self.stop_event.wait(self.interval):
+            try:
+                updated = _update_job_heartbeat(
+                    self.transcription_id,
+                    self.claimed_lease,
+                )
+
+                if not updated:
+                    logger.warning(
+                        "Worker lost lease for transcription %s",
+                        self.transcription_id,
+                    )
+                    self.lease_lost.set()
+                    return
+
+            except Exception:
+                logger.exception(
+                    "Heartbeat failed for transcription %s",
+                    self.transcription_id,
+                )
+
+                # Fail safely: an uncertain lease must not continue writing.
+                self.lease_lost.set()
+                return
+
+    def start(self):
+        self.thread.start()
+
+    def stop(self):
+        self.stop_event.set()
+
+        if self.thread.is_alive():
+            self.thread.join(timeout=self.interval + 5)
+
+    def is_lease_lost(self) -> bool:
+        return self.lease_lost.is_set()
+
+
+# ---------------------------------------------------------------------
+# Load claimed job
+# ---------------------------------------------------------------------
+
 def _load_claimed_job(
     transcription_id: int,
-) -> tuple[str, str | None, datetime] | None:
-    """Load claimed job metadata in a short-lived read session before external work."""
+) -> tuple[str, str | None, datetime, int, int] | None:
+    """Load job metadata using a short-lived database session."""
 
     db = SessionLocal()
 
@@ -153,30 +288,84 @@ def _load_claimed_job(
             return None
 
         if not transcription.recording:
-            logger.error("Recording missing for transcription %s", transcription_id)
+            logger.error(
+                "Recording missing for transcription %s",
+                transcription_id,
+            )
             return None
 
         return (
             str(transcription.recording.file_path),
             transcription.requested_language,
             _as_utc(transcription.processing_started_at),
+            transcription.completed_chunks or 0,
+            transcription.total_chunks or 0,
         )
 
     except Exception:
         db.rollback()
-        logger.exception("Unable to load transcription job %s", transcription_id)
+        logger.exception(
+            "Unable to load transcription job %s",
+            transcription_id,
+        )
         raise
 
     finally:
         db.close()
 
 
+# ---------------------------------------------------------------------
+# Transcript indexing
+# ---------------------------------------------------------------------
+
+def _index_completed_transcript(recording_id: int):
+    """Index a completed transcript independently of completion persistence."""
+
+    db = SessionLocal()
+
+    try:
+        user_id = (
+            db.query(Recording.user_id)
+            .filter(Recording.id == recording_id)
+            .scalar()
+        )
+
+        if user_id is None:
+            raise RuntimeError(
+                f"Could not find owner for recording {recording_id}"
+            )
+
+        from app.services.knowledge_service import index_transcript
+
+        index_transcript(db, recording_id, user_id)
+
+        logger.info(
+            "Successfully indexed transcript for recording %s",
+            recording_id,
+        )
+
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Transcript indexing failed for recording %s",
+            recording_id,
+        )
+
+    finally:
+        db.close()
+
+
+# ---------------------------------------------------------------------
+# Existing single-pass completion helper
+# Kept for backward compatibility with existing tests and callers.
+# ---------------------------------------------------------------------
+
 def _persist_completion(
     transcription_id: int,
     claimed_lease: datetime,
     result: dict,
 ) -> None:
-    """Persist transcript segments and completion status if lease ownership still holds."""
+    """Persist a complete single-pass transcript if the lease still holds."""
 
     db = SessionLocal()
 
@@ -196,7 +385,8 @@ def _persist_completion(
             or _as_utc(transcription.processing_started_at) != claimed_lease
         ):
             logger.warning(
-                "Aborting completion update for transcription %s; lease no longer active",
+                "Aborting completion update for transcription %s; "
+                "lease no longer active",
                 transcription_id,
             )
             db.rollback()
@@ -220,48 +410,17 @@ def _persist_completion(
         transcription.status = "completed"
         transcription.error_message = None
         transcription.processing_started_at = None
+        transcription.heartbeat_at = None
         transcription.completed_at = datetime.now(timezone.utc)
 
-        # Save the completed transcription first.
+        recording_id = transcription.recording_id
+
         db.commit()
 
         logger.info(
             "Transcription job %s completed successfully",
             transcription_id,
         )
-
-        # Save the recording ID before indexing.
-        recording_id = transcription.recording_id
-
-        # Index the completed transcript separately.
-        # Indexing failures must not affect transcription completion.
-        try:
-            user_id = (
-                db.query(Recording.user_id)
-                .filter(Recording.id == recording_id)
-                .scalar()
-            )
-
-            if user_id is None:
-                raise RuntimeError(
-                    f"Could not find owner for recording {recording_id}"
-                )
-
-            from app.services.knowledge_service import index_transcript
-
-            index_transcript(db, recording_id, user_id)
-
-            logger.info(
-                "Successfully indexed transcript for recording %s",
-                recording_id,
-            )
-
-        except Exception:
-            db.rollback()
-            logger.exception(
-                "Transcript indexing failed for recording %s",
-                recording_id,
-            )
 
     except Exception:
         db.rollback()
@@ -270,13 +429,257 @@ def _persist_completion(
     finally:
         db.close()
 
+    _index_completed_transcript(recording_id)
+
+
+# ---------------------------------------------------------------------
+# Chunk checkpoint persistence
+# ---------------------------------------------------------------------
+
+def _reset_transcript_for_fresh_attempt(
+    transcription_id: int,
+    claimed_lease: datetime,
+) -> bool:
+    """Clear stale transcript data only when starting from the first chunk."""
+
+    db = SessionLocal()
+
+    try:
+        transcription = (
+            db.query(Transcription)
+            .filter(Transcription.id == transcription_id)
+            .with_for_update()
+            .first()
+        )
+
+        if (
+            not transcription
+            or transcription.status != "processing"
+            or transcription.processing_started_at is None
+            or _as_utc(transcription.processing_started_at) != claimed_lease
+        ):
+            db.rollback()
+            return False
+
+        # Never delete data from an interrupted, partially completed job.
+        if transcription.completed_chunks > 0:
+            db.rollback()
+            return True
+
+        db.query(TranscriptSegment).filter(
+            TranscriptSegment.transcription_id == transcription_id
+        ).delete(synchronize_session=False)
+
+        transcription.full_text = None
+        transcription.language = None
+        transcription.total_chunks = 0
+        transcription.last_completed_chunk = None
+
+        db.commit()
+        return True
+
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Unable to reset transcript for transcription %s",
+            transcription_id,
+        )
+        raise
+
+    finally:
+        db.close()
+def _persist_chunk_checkpoint(
+    transcription_id: int,
+    claimed_lease: datetime,
+    chunk_index: int,
+    total_chunks: int,
+    segments: list[dict],
+    chunk_text: str,
+    language: str | None,
+) -> bool:
+    """Save one completed chunk and progress atomically."""
+
+    db = SessionLocal()
+
+    try:
+        transcription = (
+            db.query(Transcription)
+            .filter(Transcription.id == transcription_id)
+            .with_for_update()
+            .first()
+        )
+
+        if (
+            not transcription
+            or transcription.status != "processing"
+            or transcription.processing_started_at is None
+            or _as_utc(transcription.processing_started_at) != claimed_lease
+        ):
+            logger.warning(
+                "Aborting checkpoint for transcription %s; "
+                "lease no longer active",
+                transcription_id,
+            )
+            db.rollback()
+            return False
+
+        if total_chunks <= 0 or chunk_index < 0 or chunk_index >= total_chunks:
+            raise ValueError("Invalid transcription chunk checkpoint.")
+
+        # Prevent duplicate writes if a chunk was already saved.
+        if (
+            transcription.last_completed_chunk is not None
+            and transcription.last_completed_chunk >= chunk_index
+        ):
+            db.rollback()
+            return True
+
+        expected_index = transcription.completed_chunks or 0
+
+        if chunk_index != expected_index:
+            raise ValueError(
+                "Transcription chunk checkpoint is out of order."
+            )
+
+        if (
+            transcription.total_chunks
+            and transcription.total_chunks != total_chunks
+        ):
+            raise ValueError(
+                "Transcription chunk count changed during processing."
+            )
+
+        for segment in segments:
+            db.add(
+                TranscriptSegment(
+                    transcription_id=transcription_id,
+                    start_sec=segment["start"],
+                    end_sec=segment["end"],
+                    text=segment["text"],
+                )
+            )
+
+        if chunk_text:
+            transcription.full_text = (
+                f"{transcription.full_text}\n{chunk_text}"
+                if transcription.full_text
+                else chunk_text
+            )
+
+        if language:
+            transcription.language = language
+
+        transcription.total_chunks = total_chunks
+        transcription.completed_chunks = expected_index + 1
+        transcription.last_completed_chunk = chunk_index
+        transcription.heartbeat_at = datetime.now(timezone.utc)
+
+        db.commit()
+
+        logger.info(
+            "Saved chunk %s/%s for transcription %s",
+            chunk_index + 1,
+            total_chunks,
+            transcription_id,
+        )
+
+        return True
+
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Unable to save chunk checkpoint for transcription %s",
+            transcription_id,
+        )
+        raise
+
+    finally:
+        db.close()
+
+
+# ---------------------------------------------------------------------
+# Chunked completion
+# ---------------------------------------------------------------------
+
+def _persist_chunked_completion(
+    transcription_id: int,
+    claimed_lease: datetime,
+    total_chunks: int,
+) -> bool:
+    """Mark a fully checkpointed transcription as completed."""
+
+    db = SessionLocal()
+
+    try:
+        transcription = (
+            db.query(Transcription)
+            .filter(Transcription.id == transcription_id)
+            .with_for_update()
+            .first()
+        )
+
+        if (
+            not transcription
+            or transcription.status != "processing"
+            or transcription.processing_started_at is None
+            or _as_utc(transcription.processing_started_at) != claimed_lease
+        ):
+            logger.warning(
+                "Aborting finalization for transcription %s; "
+                "lease no longer active",
+                transcription_id,
+            )
+            db.rollback()
+            return False
+
+        if (
+            transcription.completed_chunks != total_chunks
+            or transcription.total_chunks != total_chunks
+        ):
+            raise ValueError(
+                "Cannot complete transcription before all chunks are saved."
+            )
+
+        recording_id = transcription.recording_id
+
+        transcription.status = "completed"
+        transcription.error_message = None
+        transcription.processing_started_at = None
+        transcription.heartbeat_at = None
+        transcription.completed_at = datetime.now(timezone.utc)
+
+        db.commit()
+
+        logger.info(
+            "Chunked transcription %s completed successfully",
+            transcription_id,
+        )
+
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Unable to finalize transcription %s",
+            transcription_id,
+        )
+        raise
+
+    finally:
+        db.close()
+
+    _index_completed_transcript(recording_id)
+    return True
+
+
+# ---------------------------------------------------------------------
+# Failure persistence
+# ---------------------------------------------------------------------
 
 def _persist_failure(
     transcription_id: int,
     claimed_lease: datetime,
     safe_error_message: str,
 ) -> None:
-    """Persist sanitized failure state in a fresh session if lease still matches."""
+    """Persist sanitized failure state only if the lease still matches."""
 
     db = SessionLocal()
 
@@ -295,7 +698,8 @@ def _persist_failure(
             or _as_utc(failed_transcription.processing_started_at) != claimed_lease
         ):
             logger.warning(
-                "Skipping failure update for transcription %s; lease no longer active",
+                "Skipping failure update for transcription %s; "
+                "lease no longer active",
                 transcription_id,
             )
             db.rollback()
@@ -304,58 +708,191 @@ def _persist_failure(
         failed_transcription.status = "failed"
         failed_transcription.error_message = safe_error_message[:2000]
         failed_transcription.processing_started_at = None
+        failed_transcription.heartbeat_at = None
 
         db.commit()
 
     except Exception:
-        try:
-            db.rollback()
-        except Exception:
-            pass
-
+        db.rollback()
         logger.exception(
             "Unable to persist failure status for transcription %s",
             transcription_id,
         )
 
     finally:
-        try:
-            db.close()
-        except Exception:
-            pass
+        db.close()
 
+
+# ---------------------------------------------------------------------
+# Main chunked transcription processing
+# ---------------------------------------------------------------------
 
 def process_transcription(transcription_id: int):
-    """Convert audio, call Azure Speech, and persist transcript using fenced short sessions."""
+    """Convert, split, transcribe and checkpoint audio chunks."""
 
     claimed = _load_claimed_job(transcription_id)
 
     if claimed is None:
         return
 
-    raw_file_path, requested_language, claimed_lease = claimed
+    (
+        raw_file_path,
+        requested_language,
+        claimed_lease,
+        completed_chunks,
+        previous_total_chunks,
+    ) = claimed
+
+    # Clear stale transcript data only for a fresh attempt.
+    # A resumed attempt keeps its already checkpointed chunks.
+    if completed_chunks == 0:
+        reset = _reset_transcript_for_fresh_attempt(
+            transcription_id=transcription_id,
+            claimed_lease=claimed_lease,
+        )
+
+        if not reset:
+            logger.warning(
+                "Stopping transcription %s because its lease is no longer active",
+                transcription_id,
+            )
+            return
+
     processed_audio_path = None
+    chunk_directory = None
+    heartbeat = _Heartbeat(transcription_id, claimed_lease)
+
+    heartbeat.start()
 
     try:
         source_audio_path = _validate_source_audio_path(raw_file_path)
 
-        processed_audio_path = (
-            settings.AUDIO_STORAGE_DIR
-            / "_processing"
-            / f"{uuid4().hex}.wav"
-        )
+        processing_directory = settings.AUDIO_STORAGE_DIR / "_processing"
+        processing_directory.mkdir(parents=True, exist_ok=True)
 
+        unique_id = uuid4().hex
+
+        processed_audio_path = processing_directory / f"{unique_id}.wav"
+        chunk_directory = processing_directory / f"{unique_id}_chunks"
+
+        # Normalize source audio into a WAV file.
         convert_to_wav(
             source_path=source_audio_path,
             output_path=processed_audio_path,
         )
 
-        result = transcribe_audio(
-            audio_file_path=str(processed_audio_path),
-            language=requested_language,
+        if heartbeat.is_lease_lost():
+            return
+
+        # Split normalized WAV into smaller chunks.
+        chunks = split_audio_into_chunks(
+            audio_file_path=processed_audio_path,
+            output_dir=chunk_directory,
         )
 
-        _persist_completion(transcription_id, claimed_lease, result)
+        total_chunks = len(chunks)
+
+        if total_chunks == 0:
+            raise ValueError("Audio contains no transcribable chunks.")
+
+        if previous_total_chunks and previous_total_chunks != total_chunks:
+            raise ValueError(
+                "Audio chunk count changed since the previous processing attempt."
+            )
+
+        if completed_chunks > total_chunks:
+            raise ValueError("Saved transcription checkpoint is invalid.")
+
+        logger.info(
+            "Processing transcription %s: %s total chunks, "
+            "resuming from chunk %s",
+            transcription_id,
+            total_chunks,
+            completed_chunks,
+        )
+
+        # Resume from the first unfinished chunk.
+        for chunk in chunks:
+            chunk_index = chunk["chunk_index"]
+
+            if chunk_index < completed_chunks:
+                logger.info(
+                    "Skipping completed chunk %s for transcription %s",
+                    chunk_index,
+                    transcription_id,
+                )
+                continue
+
+            if heartbeat.is_lease_lost():
+                logger.warning(
+                    "Stopping transcription %s because its lease was lost",
+                    transcription_id,
+                )
+                return
+
+            chunk_result = transcribe_audio(
+                audio_file_path=str(chunk["file_path"]),
+                language=requested_language,
+            )
+
+            if heartbeat.is_lease_lost():
+                logger.warning(
+                    "Discarding chunk %s output because lease was lost",
+                    chunk_index,
+                )
+                return
+
+            chunk_start = float(chunk["start_sec"])
+
+            # Azure timestamps are relative to the current chunk.
+            # Convert them to recording-relative timestamps.
+            adjusted_segments = []
+
+            for segment in chunk_result.get("segments", []):
+                adjusted_segments.append({
+                    "start": round(
+                        chunk_start + float(segment["start"]),
+                        3,
+                    ),
+                    "end": round(
+                        chunk_start + float(segment["end"]),
+                        3,
+                    ),
+                    "text": segment["text"],
+                })
+
+            chunk_text = chunk_result.get("full_text") or " ".join(
+                segment["text"]
+                for segment in adjusted_segments
+            )
+
+            saved = _persist_chunk_checkpoint(
+                transcription_id=transcription_id,
+                claimed_lease=claimed_lease,
+                chunk_index=chunk_index,
+                total_chunks=total_chunks,
+                segments=adjusted_segments,
+                chunk_text=chunk_text,
+                language=chunk_result.get("language"),
+            )
+
+            if not saved:
+                logger.warning(
+                    "Stopping transcription %s because checkpoint "
+                    "could not be saved",
+                    transcription_id,
+                )
+                return
+
+        if heartbeat.is_lease_lost():
+            return
+
+        # Finalize only after every chunk has been checkpointed.
+        _persist_chunked_completion(
+            transcription_id=transcription_id,
+            claimed_lease=claimed_lease,
+            total_chunks=total_chunks,
+        )
 
     except Exception as exc:
         logger.exception(
@@ -363,13 +900,16 @@ def process_transcription(transcription_id: int):
             transcription_id,
         )
 
-        _persist_failure(
-            transcription_id,
-            claimed_lease,
-            _sanitize_worker_error(exc),
-        )
+        if not heartbeat.is_lease_lost():
+            _persist_failure(
+                transcription_id,
+                claimed_lease,
+                _sanitize_worker_error(exc),
+            )
 
     finally:
+        heartbeat.stop()
+
         if processed_audio_path:
             try:
                 processed_audio_path.unlink(missing_ok=True)
@@ -380,12 +920,26 @@ def process_transcription(transcription_id: int):
                     processed_audio_path,
                 )
 
+        if chunk_directory:
+            try:
+                shutil.rmtree(chunk_directory, ignore_errors=True)
+
+            except OSError:
+                logger.warning(
+                    "Could not delete temporary chunk directory: %s",
+                    chunk_directory,
+                )
+
+
+# ---------------------------------------------------------------------
+# Recovery of interrupted jobs
+# ---------------------------------------------------------------------
 
 def recover_interrupted_jobs(
     stale_after_seconds: int | None = None,
     now: datetime | None = None,
 ) -> int:
-    """Requeue stale processing jobs within retry limits and fail exhausted ones."""
+    """Requeue stale processing jobs without deleting saved checkpoints."""
 
     timeout_seconds = (
         settings.WORKER_STALE_JOB_SECONDS
@@ -408,15 +962,23 @@ def recover_interrupted_jobs(
     try:
         interrupted_jobs = (
             db.query(Transcription)
-            .options(selectinload(Transcription.segments))
             .filter(
                 Transcription.status == "processing",
                 or_(
-                    Transcription.processing_started_at.is_(None),
-                    Transcription.processing_started_at <= cutoff,
+                    Transcription.heartbeat_at <= cutoff,
+                    (
+                        Transcription.heartbeat_at.is_(None)
+                        & (
+                            Transcription.processing_started_at.is_(None)
+                            | (Transcription.processing_started_at <= cutoff)
+                        )
+                    ),
                 ),
             )
-            .order_by(Transcription.created_at.asc(), Transcription.id.asc())
+            .order_by(
+                Transcription.created_at.asc(),
+                Transcription.id.asc(),
+            )
             .with_for_update(skip_locked=True)
             .all()
         )
@@ -427,28 +989,36 @@ def recover_interrupted_jobs(
         for job in interrupted_jobs:
             if job.retry_count < MAX_RETRIES:
                 job.retry_count += 1
-                job.segments.clear()
                 job.status = "pending"
                 job.processing_started_at = None
+                job.heartbeat_at = None
+
+                # Preserve completed_chunks, last_completed_chunk,
+                # full_text and existing segments for resume.
                 job.error_message = (
                     "Previous worker stopped before completing this job. "
                     "Job has been queued again."
                 )
+
                 requeued_count += 1
 
             else:
                 job.status = "failed"
                 job.processing_started_at = None
+                job.heartbeat_at = None
+
                 job.error_message = (
                     "Transcription stopped responding and exceeded "
                     "the maximum retry limit."
                 )
+
                 exhausted_count += 1
 
         db.commit()
 
         logger.info(
-            "Recovered %s stale transcription jobs (%s requeued, %s failed).",
+            "Recovered %s stale transcription jobs "
+            "(%s requeued, %s failed).",
             len(interrupted_jobs),
             requeued_count,
             exhausted_count,
@@ -465,12 +1035,17 @@ def recover_interrupted_jobs(
         db.close()
 
 
+# ---------------------------------------------------------------------
+# Worker loop
+# ---------------------------------------------------------------------
+
 def run_worker(max_iterations: int | None = None):
-    """Continuously look for pending transcription jobs and recover stale leases."""
+    """Continuously claim, process and recover transcription jobs."""
 
     logger.info("VoiceNote transcription worker started.")
 
     recover_interrupted_jobs()
+
     last_recovery_at = time.monotonic()
     iterations = 0
 
@@ -480,7 +1055,10 @@ def run_worker(max_iterations: int | None = None):
         try:
             now_mono = time.monotonic()
 
-            if now_mono - last_recovery_at >= settings.WORKER_RECOVERY_INTERVAL_SECONDS:
+            if (
+                now_mono - last_recovery_at
+                >= settings.WORKER_RECOVERY_INTERVAL_SECONDS
+            ):
                 recover_interrupted_jobs()
                 last_recovery_at = now_mono
 
