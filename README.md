@@ -1,715 +1,457 @@
 # VoiceNote
 
-**A writing-first speech productivity workspace combining audio recording, Azure AI Speech transcription, and structured note-taking.**
+**An AI-powered speech productivity and knowledge workspace combining audio recording, multilingual transcription, neural text-to-speech, translation, structured note-taking, semantic vector retrieval, RAG Q&A, and action-item tracking.**
+
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.165.1-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![Vite](https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-336791?logo=postgresql&logoColor=white)
+![Azure AI](https://img.shields.io/badge/Azure%20AI-Speech%20%7C%20Translator%20%7C%20OpenAI-0078D4?logo=microsoftazure&logoColor=white)
 
 ---
 
 ## Table of Contents
 
-- [About the Project](#about-the-project)
-- [Features](#features)
-- [Technology Stack](#technology-stack)
-- [System Architecture](#system-architecture)
-- [Project Folder Structure](#project-folder-structure)
-- [Prerequisites](#prerequisites)
-- [Installation and Setup](#installation-and-setup)
-- [Environment Variables](#environment-variables)
-- [Running the Application](#running-the-application)
-- [API Documentation](#api-documentation)
-- [Database Design](#database-design)
-- [Background Processing](#background-processing)
-- [Audio Processing and Speech Recognition](#audio-processing-and-speech-recognition)
-- [Screenshots](#screenshots)
-- [Testing](#testing)
-- [Security Considerations](#security-considerations)
-- [Current Development Status](#current-development-status)
-- [Future Improvements](#future-improvements)
-- [License](#license)
+- [1. Project Overview](#1-project-overview)
+- [2. Complete Technology Stack](#2-complete-technology-stack)
+- [3. Features Implemented (Phase 1–9)](#3-features-implemented-phase-19)
+- [4. System Architecture](#4-system-architecture)
+- [5. Database Structure](#5-database-structure)
+- [6. API Documentation](#6-api-documentation)
+- [7. Project Setup](#7-project-setup)
+- [8. Environment Variables](#8-environment-variables)
+- [9. Testing](#9-testing)
+- [10. Repository Structure](#10-repository-structure)
+- [11. Security and Limitations](#11-security-and-limitations)
+- [12. Roadmap](#12-roadmap)
 
 ---
 
-## About the Project
+## 1. Project Overview
 
-VoiceNote brings audio recordings, timestamped speech-to-text transcripts, and personal notes into a single full-stack workspace. Instead of switching between voice recorders, external transcription tools, and separate note apps, users can upload audio, review synchronized transcripts, refine wording inline, and turn full transcripts or key excerpts directly into editable notes.
+**VoiceNote** is a full-stack audio, transcription, and AI knowledge workspace built with React, FastAPI, PostgreSQL (`pgvector`), and Azure AI services. It brings spoken audio, timestamped multilingual transcripts, structured notes, AI study/productivity tools, semantic search, and persistent action items into one unified workflow.
 
-**Problem it solves:** Spoken thoughts, lectures, and meetings are hard to scan and revise as raw audio files. VoiceNote bridges raw audio and structured writing by indexing speech into clickable, editable timestamped segments tied directly to user notes.
+### Problem It Solves
+Spoken meetings, lectures, and voice memos are difficult to skim, search, revise, and turn into trackable work. Switching between separate voice recorders, external transcription websites, translation apps, and note editors fragments context and strips timestamps away from the original audio.
 
-**Primary users and use cases:**
-- **Students and researchers** recording or uploading lectures and converting key sections into study notes.
-- **Writers and developers** capturing spoken drafts in English, Hindi, or Gujarati and refining them into plain-text notes.
-- **Professionals** reviewing meeting audio, jumping straight to specific moments by clicking transcript timestamps, and exporting clean `.txt` transcripts.
-
----
-
-## Features
-
-### Authentication
-- User registration (`POST /auth/register`) with email normalization and duplicate-email detection (`409 Conflict`).
-- OAuth2 form-based login (`POST /auth/login`) issuing Bearer JWTs.
-- Automatic session validation on startup (`GET /auth/me`), protected routes, public-only auth routes, and automatic logout on `401 Unauthorized`.
-
-### Audio Management
-- **Audio Library (`/library`):** Upload `.mp3`, `.wav`, `.m4a`, and `.webm` files (up to 50 MB and 7,200 seconds by default), list recordings, rename titles, and permanently delete recordings and files on disk.
-- **Authenticated Audio Playback (`/recordings/:id`):** Fetches audio streams via Bearer-authenticated requests (`GET /recordings/{id}/audio` as a `Blob`) with play, pause, and seek controls.
-- **Browser Audio Recorder (`/record`):** In-browser microphone recording (`MediaRecorder` + Web Audio waveform visualization) with pause, resume, stop, playback preview, and local file download.
-
-### Speech-to-Text
-- Asynchronous transcription pipeline powered by **Azure AI Speech** and a dedicated Python background worker.
-- Automatic open-range language detection (`language: null`) or manual language selection (`en-IN`, `hi-IN`, `gu-IN`).
-- Timestamped transcript segments (`start_sec`, `end_sec`, `text`) persisted in PostgreSQL.
-- Resilience against worker failures with manual retry (`POST /recordings/{id}/transcription/retry`, up to 3 retries after the initial attempt).
-- Frontend polling every 3 seconds when a job is `pending` or `processing`, pausing when the browser tab is hidden and resuming on page refresh.
-
-### Notes Management
-- Create, read, update (`PATCH` partial updates), and permanently delete plain-text notes (`/notes`, `/notes/new`, `/notes/:id`, `/notes/:id/edit`).
-- Star/unstar favourite notes and filter by **All Notes** or **Favourites**.
-- Server-backed case-insensitive search (`q`) across note titles and content.
-- Dashboard (`/`) displaying live totals (**Total Notes**, **Favourite Notes**, **Notes Created Today**), quick actions, 5 most recent notes, and a favourites preview.
-- Create editable notes directly from a **complete transcript** or **selected transcript segments**, automatically linked to the source recording via `recording_id`.
-
-### Transcript Integration & Theme
-- **Click-to-seek:** Clicking any transcript segment seeks the audio player to `start_sec` and starts playback without reloading the audio stream.
-- **Active segment highlighting:** Tracks `timeupdate` to highlight the currently playing segment and smoothly scroll it into view when off-screen.
-- **Multi-segment selection:** Independent checkboxes to select/deselect segments and save only those highlights as a note.
-- **Inline transcript editing:** Edit individual segment text (`PATCH /recordings/{id}/transcription/segments/{segment_id}`), preserving original timestamps while rebuilding `full_text` on the backend.
-- **TXT export:** Download the latest transcript as a UTF-8 `.txt` file (`GET /recordings/{id}/transcription/export`).
-- **Studio Paper design system:** Light (default) and Dark theme toggle in Settings stored in `localStorage`.
+### Purpose & Target Users
+- **Students & Researchers:** Record or upload lectures in English, Hindi, or Gujarati; generate structured Study Notes, Quizzes, and interactive Flashcards; and retain them natively inside **My Notes**.
+- **Professionals & Teams:** Capture meetings, jump directly to spoken moments via clickable transcript timestamps, generate Meeting Notes or Summaries, and extract/track persistent **Action Items** with assignees, deadlines, priorities, and source timestamps.
+- **Writers & Multilingual Creators:** Translate text across English, Hindi, and Gujarati, refine tone with AI Rewriting, or convert written notes into natural spoken MP3 recordings via Azure Neural Text-to-Speech.
 
 ---
 
-## Technology Stack
+## 2. Complete Technology Stack
 
-### Backend
-
-| Technology | Version / Package | Role |
+| Layer | Technologies & Libraries | Role in VoiceNote |
 | --- | --- | --- |
-| Python | `3.13.5` | Backend & worker runtime |
-| FastAPI | `fastapi==0.165.1` | REST API framework |
-| PostgreSQL | `postgres:16` | Relational database |
-| SQLAlchemy | `SQLAlchemy==2.1.9` | ORM & database session management |
-| Alembic | `alembic==1.20.1` | Schema migrations |
-| Pydantic | `pydantic==2.14.4`, `pydantic-settings==2.16.4` | Request/response validation & settings |
-| PyJWT | `PyJWT==2.15.1` | HS256 JWT creation & verification |
-| Argon2 | `argon2-cffi==25.1.0` | Password hashing & verification |
-| Azure AI Speech SDK | `azure-cognitiveservices-speech` | Continuous speech recognition & language detection |
-
-### Audio Processing
-
-| Tool | Role |
-| --- | --- |
-| `ffprobe` | Inspects audio streams, codecs, and durations (with packet-timestamp fallback for WebM) |
-| `ffmpeg` | Converts uploaded audio to 16 kHz, mono, 16-bit PCM WAV for Azure Speech |
-
-### Frontend
-
-| Technology | Version / Package | Role |
-| --- | --- | --- |
-| React | `react@^19.0.0` | UI library |
-| Vite | `vite@^6.2.0` (`6.4.6`) | Dev server & production bundler |
-| JavaScript | ES Modules | Frontend application language |
-| Tailwind CSS | `tailwindcss@^4.0.9`, `@tailwindcss/vite@^4.0.9` | Utility styling & Studio Paper CSS theme tokens |
-| React Router | `react-router-dom@^7.1.5` | Client-side routing & protected/public-only guards |
-| Axios | `axios@^1.7.9` | HTTP client with Bearer JWT & 401 interceptors |
-| Lucide React | `lucide-react@^0.475.0` | Iconography |
-
-### Infrastructure
-
-| Tool | Role |
-| --- | --- |
-| Docker / Docker Compose | Runs the `postgres:16` database container (`voicenote_db`) |
+| **Frontend** | React `^19.0.0`, Vite `^6.2.0` (`6.4.6`), Tailwind CSS `^4.0.9`, React Router `^7.1.5`, Axios `^1.7.9`, Lucide React `^0.475.0` | Studio Paper UI (light & dark themes), protected/public-only routing, Axios JWT & 401 interceptors, MediaRecorder capture, interactive AI study tools & Action Items UI |
+| **Backend** | Python `3.13`, FastAPI `0.165.1`, Uvicorn `0.55.0`, SQLAlchemy `2.1.9`, Alembic `1.20.1`, Pydantic `2.14.4`, `pydantic-settings==2.16.4` | REST APIs, ORM models, request/response validation, schema migrations, and settings management |
+| **Database & Vector Search** | PostgreSQL `16` (`pgvector/pgvector:pg16`), `psycopg==3.3.9` / `psycopg-binary==3.3.9`, `pgvector` SQLAlchemy `Vector(3072)` | Relational persistence, `JSONB` structured AI notes, and cosine-distance vector similarity search |
+| **AI & NLP** | Azure OpenAI (`openai==2.54.0`, `gpt-4.1-mini` chat & `text-embedding-3-large` embeddings) | AI Notes, AI Summaries, Rewriting, Question Generator, Flashcards, Action-Item Extraction, RAG Q&A, and 3072-dim multilingual embeddings |
+| **Speech-to-Text** | Azure AI Speech SDK (`azure-cognitiveservices-speech==1.53.1`) | Continuous speech recognition with `en-IN`, `hi-IN`, `gu-IN` and open-range multilingual auto-detection (`PostRefinement`) |
+| **Text-to-Speech** | Azure AI Speech SDK Neural TTS (`Audio24Khz96KBitRateMonoMp3`) | Generates MP3 speech across 6 English, Hindi, and Gujarati Neural voices (`en-IN`, `hi-IN`, `gu-IN`) |
+| **Translation** | Azure AI Translator REST API v3.0 (`https://api.cognitive.microsofttranslator.com`) | Translates between `en`, `hi`, and `gu` with optional automatic source-language detection |
+| **Audio Processing** | `ffmpeg`, `ffprobe` | Inspects container/packet metadata (with WebM packet fallback) and transcodes audio to 16 kHz mono 16-bit PCM WAV |
+| **Auth & Security** | `PyJWT==2.15.1` (HS256), `argon2-cffi==25.1.0`, `OAuth2PasswordBearer`, `email-validator==2.4.0` | Argon2 password hashing, stateless Bearer JWTs, strict per-user ownership checks, and path-traversal guards |
+| **Infrastructure & Worker** | Docker / Docker Compose (`pgvector/pgvector:pg16`), PostgreSQL `FOR UPDATE SKIP LOCKED` Python worker | Runs isolated PostgreSQL container (`voicenote_db`) and asynchronous lease-aware transcription worker |
 
 ---
 
-## System Architecture
+## 3. Features Implemented (Phase 1–9)
 
-VoiceNote separates HTTP request handling from long-running FFmpeg conversion and Azure AI Speech calls using a PostgreSQL-backed job queue:
+| Phase | Feature Set | Status | Details |
+| --- | --- | --- | --- |
+| **Phase 1** | Authentication & Notes | **Backend + Frontend** | Email-normalized registration (`409` on duplicate), OAuth2 login issuing HS256 JWTs, `/auth/me` session rehydration, Argon2 hashing, Notes CRUD, Dashboard live stats (`Total`, `Favourites`, `Created Today`), and strict `user_id` ownership isolation. |
+| **Phase 2** | Audio Upload & Library | **Backend + Frontend** | Upload `.mp3`, `.wav`, `.m4a`, `.webm` (default max 50 MB / 7,200 s), `ffprobe` stream & duration checks, UUID filenames under `storage/audio/<user_id>/`, authenticated Blob streaming playback, rename, and delete with disk cleanup. |
+| **Phase 3** | Transcription Pipeline | **Backend + Frontend** | Asynchronous `pending` → `processing` → `completed` / `failed` job lifecycle, `SKIP LOCKED` worker claiming, 900 s lease-aware stale recovery, lease fencing, sanitized worker errors, up to `MAX_RETRIES = 3` manual retries, and 3-second visibility-aware frontend polling. |
+| **Phase 4** | Transcript-to-Notes & Editing | **Backend + Frontend** | Timestamped segments (`start_sec`, `end_sec`), click-to-seek audio playback, active segment auto-highlight & scroll, multi-segment selection, saving full or selected segments to recording-linked notes, inline segment editing (rebuilding `full_text`), and UTF-8 `.txt` export. |
+| **Phase 5** | Browser Audio Recorder | **Backend + Frontend** | In-browser `MediaRecorder` capture (`audio/webm` / `audio/mp4` MIME validation), live Web Audio waveform visualizer, pause/resume/stop, playback preview, local file download, and direct upload to Audio Library. |
+| **Phase 6** | Text-to-Speech | **Backend + Frontend** | 6 Azure Neural voices across `en-IN` (`Aarav`, `Ananya`), `hi-IN` (`Aarav`, `Ananya`), and `gu-IN` (`Dhwani`, `Niranjan`); translates input when needed; saves MP3s into Audio Library (`source="tts"`); immediate playback; and **Convert to Speech** shortcut from Notes (Markdown stripped cleanly). |
+| **Phase 7** | Search, Tags & Favourites | **Backend + Frontend** | Notes keyword search (`q`), completed transcript segment search (`GET /search/segments` with escaped `LIKE` wildcards, Unicode NFC, pagination, and timestamp deep-links `/recordings/:id?t=...`), normalized user tags (`NFC + casefold`), note-tag assignment/management modals, and note favourites filter. |
+| **Phase 7.5** | Multilingual Translation | **Backend + Frontend** | Azure Translator (`en`, `hi`, `gu` + auto-detect) powering standalone `POST /translation/translate`, Translation-aware TTS (`POST /tts/synthesize`), and the AI Workspace **Translation** tool (enforcing the 5,000-character translation limit). *(Standalone `/translation/translate` has no separate UI page outside AI Workspace and TTS.)* |
+| **Phase 8** | Config, Backend Testing & Worker Hardening | **Core Complete / Hardening Remaining** | **Implemented:** Environment templates (`.env.example`), `requirements.txt` / `requirements-dev.txt` split, `docker-compose.yml` external `voicenote_pgdata` volume protection, isolated `voicenote_test` pytest suite (`288 passed`), lease-aware stale-job recovery, 3-phase short-lived DB sessions, lease fencing, audio path containment, and sanitized worker errors.<br>**Remaining:** Worker lease heartbeat/recovery improvements, automated frontend testing, configurable production CORS, and backup automation & restore verification. |
+| **Phase 9 (Part A)** | AI Workspace & Structured Notes | **Backend + Frontend** | Dedicated `/ai-workspace` page & Recording modals supporting **AI Notes** (`detailed`, `meeting`, `study`), **AI Summary** (`summary`, `key_points`, `action_items`), **AI Rewriting** (`professional`, `friendly`, `formal`, `concise` + compare original), **Translation**, **Question Generator** (`mcq`, `short_answer`, `true_false`, `mixed`; 1–20; interactive answer checking & explanations), and **Flashcards** (1–20; flip cards, progress bar, prev/next). Saved notes persist `content_type` + `JSONB structured_content` so saved outputs retain interactive/formatted rendering in **My Notes** and protect structured data during edits. |
+| **Phase 9 (Part B)** | Action Items (Extract & Persist) | **Backend + Frontend** | Extract tasks (`task`, `assignee`, `deadline`, `priority`, `source_quote`, `start_sec`/`end_sec`) from Notes (`POST /action-items/extract/note/{id}`), Recordings (`POST /action-items/extract/recording/{id}`), or Pasted Text (`POST /action-items/extract`); save individually via `POST /action-items/save`; list persisted tasks (`GET /action-items`) across reloads; filter `All`/`Pending`/`Completed`; toggle status (`PATCH /action-items/{id}`); jump to source Note or Recording timestamp; and delete with confirmation modal (`DELETE /action-items/{id}`). *(Action Items browser UI live verification paused at user takeover; backend API endpoints verified live.)* |
+| **Phase 9 (Part C)** | Knowledge Indexing, Semantic Search & Ask My Recordings (RAG) | **Backend Complete / Frontend Pending** | **Implemented in Backend:** `pgvector` `Vector(3072)` `knowledge_chunks` table (`text-embedding-3-large`); automatic chunking (`CHUNK_SIZE=1000`, `CHUNK_OVERLAP=150`) and indexing on note create/update and transcript completion/segment edit; `GET /search/semantic` cosine similarity search; and `POST /ask` RAG Q&A returning grounded answers with `[Source N]` and `[Source N \| MM:SS - MM:SS]` citations.<br>**Remaining in Phase 9:** Dedicated React frontend interfaces for **Semantic Search** and **Ask My Recordings** chat are still pending. |
 
-1. **User uploads audio** from the React frontend (`POST /recordings/upload`).
-2. **FastAPI validates and stores the audio** on local disk (`storage/audio/<user_id>/`), inspects duration with `ffprobe`, and creates a `Recording` row in PostgreSQL.
-3. **User triggers transcription** (`POST /recordings/{id}/transcribe`), inserting a `pending` `Transcription` row in PostgreSQL and returning `202 Accepted` immediately.
-4. **The Python background worker** polls PostgreSQL every 3 seconds, atomically claims one pending job using `FOR UPDATE SKIP LOCKED`, and sets `status = "processing"`.
-5. **FFmpeg preprocesses the audio** into a temporary 16 kHz mono 16-bit PCM `.wav` file inside `storage/audio/_processing/`.
-6. **Azure AI Speech** transcribes the WAV stream (with open-range auto-detect or the requested locale) and returns recognized segments and detected language.
-7. **PostgreSQL stores the results** (`full_text`, `language`, `TranscriptSegment` rows, `completed_at`, and `status = "completed"`), and the worker removes the temporary WAV file.
-8. **The React frontend** polls `GET /recordings/{id}/transcription` every 3 seconds until completion, then enables segment click-to-seek, inline segment editing, note creation, and TXT export.
+---
+
+## 4. System Architecture
+
+VoiceNote separates low-latency API requests, asynchronous audio transcoding/speech recognition, and AI embedding/retrieval workflows:
+
+1. **Client (`React + Vite`):** Communicates over Axios with `Authorization: Bearer <token>` headers and `401` session-expiration handling. Polls active transcriptions every 3 seconds and renders structured AI notes (`JSONB`), interactive flashcards/quizzes, and action items using the Studio Paper design system.
+2. **API Server (`FastAPI`):** Validates payloads with Pydantic v2, enforces per-user `user_id` queries, streams stored audio blobs safely, exposes AI Workspace/Action Items/RAG/Semantic Search endpoints, and triggers synchronous `index_note()` on note create/update and `index_transcript()` on segment edits.
+3. **Background Transcription Worker (`transcription_worker.py`):** Polls PostgreSQL for `pending` jobs using `FOR UPDATE SKIP LOCKED`, checks stale 900 s leases periodically, converts audio via `ffmpeg` to 16 kHz mono PCM WAV in `storage/audio/_processing/`, transcribes via Azure AI Speech, persists `TranscriptSegment` rows under lease fencing, and runs `index_transcript()` to populate `knowledge_chunks` embeddings.
+4. **Database (`PostgreSQL 16 + pgvector`):** Stores relational records (`users`, `recordings`, `transcriptions`, `transcript_segments`, `notes`, `tags`, `note_tags`, `action_items`) plus 3072-dimensional vector embeddings in `knowledge_chunks`.
 
 ```mermaid
 flowchart LR
-    U["User Browser (React + Vite)"] -->|"JWT Auth, Uploads, Notes, Polling"| API["FastAPI Backend (:8000)"]
-    API -->|"Read / Write Records & Jobs"| DB[("PostgreSQL 16 (:5433)")]
-    API -->|"Save & Stream Audio"| FS["Local Audio Storage (storage/audio)"]
-    W["Transcription Worker (Python)"] -->|"Claim Pending Job (SKIP LOCKED)"| DB
-    W -->|"Read Source Audio"| FS
-    W -->|"Convert to 16kHz Mono WAV"| FF["FFmpeg / FFprobe"]
-    FF -->|"WAV File"| AZ["Azure AI Speech SDK"]
-    AZ -->|"Transcript & Segments"| W
-    W -->|"Persist Transcript & Status"| DB
+    U["User Browser (React 19 + Vite)"] -->|"JWT Auth, Notes, Audio, AI Tools, Action Items"| API["FastAPI Backend (:8000)"]
+    API -->|"SQLAlchemy CRUD + JSONB + pgvector Search"| DB[("PostgreSQL 16 + pgvector (:5433)")]
+    API -->|"Save / Stream Audio"| FS["Local Audio Storage (backend/storage/audio)"]
+    API -->|"LLM Generation / RAG / Embeddings"| AOAI["Azure OpenAI (gpt-4.1-mini & text-embedding-3-large)"]
+    API -->|"Text Translation"| TR["Azure AI Translator v3.0"]
+    API -->|"Neural Speech Synthesis"| TTS["Azure AI Speech TTS"]
+    W["Transcription Worker (Python)"] -->|"Claim Jobs (SKIP LOCKED) & Lease Recovery"| DB
+    W -->|"Read Source / Clean Temp WAV"| FS
+    W -->|"Transcode 16kHz Mono WAV"| FF["FFmpeg / FFprobe"]
+    FF -->|"WAV Audio"| STT["Azure AI Speech STT"]
+    STT -->|"Segments & Full Text"| W
+    W -->|"Auto-Index Transcript Chunks"| AOAI
+    W -->|"Persist Transcript & Embeddings"| DB
 ```
 
 ---
 
-## Project Folder Structure
+## 5. Database Structure
 
-```text
-VoiceNote/
-├── .gitignore
-├── docker-compose.yml               # PostgreSQL 16 service (host port 5433 -> 5432)
-├── README.md
-└── voicenote/
-    ├── .gitignore
-    ├── backend/
-    │   ├── .env                     # Local secrets (gitignored, not committed)
-    │   ├── alembic.ini
-    │   ├── requirements.txt
-    │   ├── alembic/
-    │   │   ├── env.py
-    │   │   └── versions/            # 5 Alembic schema migrations
-    │   ├── app/
-    │   │   ├── db.py                # SQLAlchemy engine & SessionLocal
-    │   │   ├── dependencies.py      # OAuth2 Bearer & get_current_user
-    │   │   ├── main.py              # FastAPI app, CORS, router registration
-    │   │   ├── core/
-    │   │   │   ├── config.py        # Pydantic Settings
-    │   │   │   └── security.py      # Argon2 hashing & PyJWT helpers
-    │   │   ├── models/              # User, Note, Recording, Transcription, TranscriptSegment
-    │   │   ├── routers/             # auth.py, notes.py, recordings.py, transcriptions.py
-    │   │   ├── schemas/             # Pydantic request/response schemas
-    │   │   ├── services/            # audio_processing.py, azure_speech_service.py, storage_service.py
-    │   │   └── worker/
-    │   │       └── transcription_worker.py
-    │   ├── storage/                 # Local audio storage (gitignored)
-    │   └── tests/
-    └── frontend/
-        ├── .env.example             # VITE_API_BASE_URL template
-        ├── index.html               # Fraunces, Inter & JetBrains Mono fonts + theme bootstrap
-        ├── package.json
-        ├── vite.config.js
-        └── src/
-            ├── App.jsx
-            ├── main.jsx
-            ├── api/                 # client.js, auth.js, notes.js, recordings.js, transcriptions.js
-            ├── components/
-            │   ├── dashboard/       # DashboardHeader, StatsCard, QuickActions, RecentNotes, FavouriteNotes, DashboardEmptyState
-            │   ├── layout/          # AppShell, AuthSplitLayout, Sidebar, Topbar, MobileDrawer, BrandMark
-            │   ├── notes/           # NoteCard, NoteToolbar, NoteForm, FavouriteButton, DeleteNoteModal
-            │   ├── recorder/        # WaveformVisualizer, RecorderControls, AudioPreviewCard
-            │   ├── transcription/   # TranscriptionPanel, TranscriptSegments, SaveTranscriptNoteModal
-            │   └── ui/              # Button, Input, Modal, Badge, Toast, Skeleton, EmptyState
-            ├── context/
-            │   └── AuthContext.jsx
-            ├── hooks/               # useAudioRecorder.js, useDebounce.js, useTranscription.js
-            ├── lib/                 # audio.js, formatDate.js
-            ├── pages/               # Login, Register, Dashboard, Notes, NoteCreate, NoteDetail, NoteEdit, AudioRecorder, AudioLibrary, RecordingDetail, Stage2WorkspacePages, NotFound, DesignSystemPreview
-            ├── routes/              # AppRoutes.jsx, ProtectedRoute.jsx, PublicOnlyRoute.jsx
-            └── styles/
-                └── index.css        # Studio Paper light & dark CSS tokens + Tailwind v4
+VoiceNote currently manages **9 PostgreSQL tables** across **9 Alembic revisions** (`13d0192e2e1e` through `6e04918be66b`):
+
+- **`users`**: Account credentials (`name`, unique `email`, Argon2 `password_hash`, `created_at`). Cascades deletes to owned notes, recordings, tags, and action items.
+- **`recordings`**: Audio metadata (`user_id`, `title`, `file_path`, `duration >= 0`, `source IN ('uploaded', 'recorded', 'tts')`, `created_at`).
+- **`transcriptions`**: One-to-one with `recordings` (`ON DELETE CASCADE`); stores `status`, `requested_language`, `language`, `error_message`, `retry_count`, `full_text`, `processing_started_at`, and `completed_at`.
+- **`transcript_segments`**: Belongs to `transcriptions` (`ON DELETE CASCADE`); ordered segments enforcing `start_sec >= 0` and `end_sec >= start_sec`.
+- **`notes`**: Belongs to `users` (`ON DELETE CASCADE`) with optional `recording_id` (`ON DELETE SET NULL`), `title`, `content`, `content_type` (`normal`, `ai_notes`, `ai_summary`, `ai_rewrite`, `ai_translation`, `ai_questions`, `ai_flashcards`), `JSONB structured_content`, and `is_favourite`.
+- **`tags` & `note_tags`**: User-owned tags enforcing unique `(user_id, normalized_name)` paired with the `note_tags` join table (`ON DELETE CASCADE`).
+- **`knowledge_chunks`**: Vector index rows (`user_id`, optional `note_id` OR `transcript_segment_id` enforced by `ck_knowledge_chunks_single_source`, `chunk_index`, `content`, `Vector(3072)` `embedding`).
+- **`action_items`**: Persistent tasks (`user_id`, `task`, `assignee`, `deadline`, `priority IN ('high', 'medium', 'low')`, `status IN ('pending', 'completed')`, `source_quote`, `note_id` OR `recording_id` enforced by `ck_action_items_single_source`, optional `start_sec` / `end_sec`, `created_at`).
+
+```mermaid
+erDiagram
+    USERS ||--o{ NOTES : "owns"
+    USERS ||--o{ RECORDINGS : "owns"
+    USERS ||--o{ TAGS : "owns"
+    USERS ||--o{ ACTION_ITEMS : "owns"
+    USERS ||--o{ KNOWLEDGE_CHUNKS : "owns"
+    RECORDINGS ||--o| TRANSCRIPTIONS : "has one"
+    RECORDINGS ||--o{ NOTES : "source (SET NULL)"
+    RECORDINGS ||--o{ ACTION_ITEMS : "source (CASCADE)"
+    NOTES ||--o{ ACTION_ITEMS : "source (CASCADE)"
+    NOTES }o--o{ TAGS : "note_tags"
+    NOTES ||--o{ KNOWLEDGE_CHUNKS : "indexed chunks"
+    TRANSCRIPTIONS ||--o{ TRANSCRIPT_SEGMENTS : "contains"
+    TRANSCRIPT_SEGMENTS ||--o{ KNOWLEDGE_CHUNKS : "indexed chunks"
 ```
 
 ---
 
-## Prerequisites
+## 6. API Documentation
 
-- **Python:** 3.13+ (tested with `3.13.5`)
+All endpoints except `/health`, `/auth/register`, and `/auth/login` require `Authorization: Bearer <access_token>`.
+
+### Health & Authentication
+| Method | Path | Description | Auth |
+| --- | --- | --- | --- |
+| `GET` | `/health` | Service health check | No |
+| `POST` | `/auth/register` | Register account (normalizes email, `409` on duplicate) | No |
+| `POST` | `/auth/login` | `OAuth2PasswordRequestForm` login returning Bearer JWT | No |
+| `GET` | `/auth/me` | Return authenticated user profile | Yes |
+
+### Notes & Tags
+| Method | Path | Description | Auth |
+| --- | --- | --- | --- |
+| `POST` | `/notes/` | Create normal or structured AI note (`recording_id`, `content_type`, `structured_content`), auto-indexes | Yes |
+| `GET` | `/notes/` | List user notes (optional query params: `q`, `favourite`) | Yes |
+| `GET` | `/notes/{note_id}` | Fetch one user-owned note | Yes |
+| `PATCH` | `/notes/{note_id}` | Update `title`, `content`, `is_favourite`, or structured fields; re-indexes note | Yes |
+| `DELETE` | `/notes/{note_id}` | Delete a user note (cascades `knowledge_chunks` & `action_items`) | Yes |
+| `PUT` | `/notes/{note_id}/tags` | Replace all tags assigned to a note | Yes |
+| `POST` | `/tags/` | Create a tag (unique per normalized `NFC + casefold` name) | Yes |
+| `GET` | `/tags/` | List user tags ordered alphabetically | Yes |
+| `PATCH` | `/tags/{tag_id}` | Rename a tag | Yes |
+| `DELETE` | `/tags/{tag_id}` | Delete a tag | Yes |
+
+### Recordings & Transcriptions
+| Method | Path | Description | Auth |
+| --- | --- | --- | --- |
+| `POST` | `/recordings/upload` | Upload `.mp3`, `.wav`, `.m4a`, or `.webm` (`multipart/form-data`) | Yes |
+| `GET` | `/recordings/` | List user recordings (newest first) | Yes |
+| `GET` | `/recordings/{recording_id}/audio` | Stream stored audio file (with path containment checks) | Yes |
+| `PATCH` | `/recordings/{recording_id}` | Rename a recording | Yes |
+| `DELETE` | `/recordings/{recording_id}` | Delete recording metadata, transcript, and audio file | Yes |
+| `POST` | `/recordings/{recording_id}/transcribe` | Queue `pending` transcription job (`202 Accepted`) | Yes |
+| `GET` | `/recordings/{recording_id}/transcription` | Get status, `full_text`, detected language, and `segments` | Yes |
+| `POST` | `/recordings/{recording_id}/transcription/retry` | Retry a `failed` transcription (up to 3 retries) | Yes |
+| `POST` | `/recordings/{recording_id}/notes` | Create a recording-linked note from `"full"` or `"selected"` segments | Yes |
+| `PATCH` | `/recordings/{recording_id}/transcription/segments/{segment_id}` | Update segment text, rebuild `full_text`, and re-index transcript | Yes |
+| `GET` | `/recordings/{recording_id}/transcription/export` | Export `full_text` as UTF-8 `.txt` (`PlainTextResponse`) | Yes |
+| `POST` | `/recordings/{recording_id}/transcription/summary` | Generate AI summary, key points, and action items (`en`/`hi`/`gu`) | Yes |
+| `POST` | `/recordings/{recording_id}/transcription/ai-notes` | Generate AI Notes (`detailed`/`meeting`/`study`, `en`/`hi`/`gu`) | Yes |
+
+### Text-to-Speech & Translation
+| Method | Path | Description | Auth |
+| --- | --- | --- | --- |
+| `GET` | `/tts/voices` | List supported Azure Neural TTS voices (`en-IN`, `hi-IN`, `gu-IN`) | Yes |
+| `POST` | `/tts/synthesize` | Translate (if needed), synthesize MP3, and save as a `Recording` (`source="tts"`) | Yes |
+| `POST` | `/translation/translate` | Translate up to 5,000 characters between `en`, `hi`, and `gu` | Yes |
+
+### Search, AI Workspace, Ask My Recordings (RAG), & Action Items
+| Method | Path | Description | Auth |
+| --- | --- | --- | --- |
+| `GET` | `/search/segments` | Paginated keyword search (`q`, `page`, `page_size`) across completed transcript segments | Yes |
+| `GET` | `/search/semantic` | `pgvector` semantic similarity search (`q`, `limit`) across user notes & transcripts | Yes |
+| `POST` | `/ai-workspace/generate` | Unified endpoint for `notes`, `summary`, `rewrite`, `translation`, `questions`, `flashcards` | Yes |
+| `POST` | `/ask` | RAG Q&A grounded in retrieved chunks with timestamped source citations | Yes |
+| `POST` | `/action-items/extract` | Extract action items from pasted text (up to 15,000 chars) | Yes |
+| `POST` | `/action-items/extract/note/{note_id}` | Extract action items linked to a saved note | Yes |
+| `POST` | `/action-items/extract/recording/{recording_id}` | Extract action items with `start_sec`/`end_sec` from a completed recording | Yes |
+| `POST` | `/action-items/save` | Persist an action item (`note_id` XOR `recording_id` required) | Yes |
+| `GET` | `/action-items` | List saved action items for the authenticated user (newest first) | Yes |
+| `PATCH` | `/action-items/{action_item_id}` | Update saved action item status (`"pending"` or `"completed"`) | Yes |
+| `DELETE` | `/action-items/{action_item_id}` | Delete a saved action item (`204 No Content`) | Yes |
+
+---
+
+## 7. Project Setup
+
+> **Repository layout:** Application code, `docker-compose.yml`, and root `.env.example` live inside the `voicenote/` directory of this repository.
+
+### Prerequisites
+- **Python:** 3.13+
 - **Node.js & npm:** Node.js 24+ (tested with `v24.18.0` and `npm 11.16.0`)
 - **Docker Desktop:** With Docker Compose v2 (`docker compose`)
-- **FFmpeg & FFprobe:** Installed and available on `PATH` (or configured via `FFMPEG_BINARY` / `FFPROBE_BINARY`)
-- **Azure AI Speech resource:** An Azure Speech subscription key and region (`AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION`)
-
----
-
-## Installation and Setup
-
-> **Note on repository layout:** `docker-compose.yml` sits at the repository root (`VoiceNote/`), while the application source code lives inside `VoiceNote/voicenote/` (`backend/` and `frontend/`).
+- **FFmpeg & FFprobe:** Installed on `PATH` (or configured via `FFMPEG_BINARY` / `FFPROBE_BINARY`)
+- **Azure Resources:**
+  - Azure AI Speech (STT & Neural TTS)
+  - Azure AI Translator (text translation & translation-aware TTS)
+  - Azure OpenAI (`gpt-4.1-mini` chat deployment & `text-embedding-3-large` embedding deployment)
 
 ### 1. Clone the repository
-
 ```powershell
 git clone https://github.com/hirvak/VoiceNote.git
-cd VoiceNote
+cd VoiceNote\voicenote
 ```
 
-### 2. Start PostgreSQL with Docker Compose
-
-From the repository root (`VoiceNote/`):
+### 2. Configure root environment & start PostgreSQL (`pgvector`)
+Create the named Docker volume once on a fresh installation, copy `.env.example` to `.env`, set `POSTGRES_PASSWORD`, and start PostgreSQL:
 
 ```powershell
+docker volume create voicenote_pgdata
+Copy-Item .env.example .env
+# Edit .env to set POSTGRES_PASSWORD
 docker compose up -d
 ```
 
-This starts the `voicenote_db` (`postgres:16`) container with PostgreSQL listening on host port `5433`.
+This starts `voicenote_db` (`pgvector/pgvector:pg16`) exposing PostgreSQL on host port `5433`.
 
-### 3. Backend setup
-
+### 3. Backend virtual environment, dependencies & migrations
 ```powershell
-cd voicenote\backend
+cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
-Create `voicenote/backend/.env` using the variables listed in [Environment Variables](#environment-variables), then apply Alembic migrations and start FastAPI:
+> **Reproducibility note (`pgvector`):** The `pgvector` Python package (used by `KnowledgeChunk` and Alembic migrations) is currently installed in the active backend environment, **but is missing from `backend/requirements.txt`**. Until it is pinned in `requirements.txt`, fresh environments must install `pgvector` separately after `pip install -r requirements.txt` before running `alembic upgrade head`.
+
+Copy `backend/.env.example` to `backend/.env`, populate your secrets (`DATABASE_URL`, `SECRET_KEY`, and Azure credentials), then run Alembic migrations:
 
 ```powershell
-alembic upgrade head
+python -m alembic upgrade head
+```
+
+### 4. Start the FastAPI backend
+From `voicenote\backend` (with `.venv` activated):
+```powershell
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-### 4. Background worker setup
-
-In a new terminal (from `voicenote\backend` with `.venv` activated):
-
+### 5. Start the background transcription worker
+In a second terminal from `voicenote\backend` (with `.venv` activated):
 ```powershell
 .\.venv\Scripts\Activate.ps1
 python -m app.worker.transcription_worker
 ```
 
-### 5. Frontend setup
-
-In a new terminal (from `voicenote\frontend`):
-
+### 6. Install and start the React frontend
+In a third terminal from `voicenote\frontend`:
 ```powershell
-cd voicenote\frontend
 Copy-Item .env.example .env
 npm install
 npm run dev
 ```
 
----
-
-## Environment Variables
-
-> Never commit real `.env` files or credentials. Both `.gitignore` files exclude `.env` and `.env.*` (while keeping `!.env.example`).
-
-### Backend (`voicenote/backend/.env`)
-
-Defined in `voicenote/backend/app/core/config.py`:
-
-| Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `DATABASE_URL` | Yes | — | PostgreSQL SQLAlchemy URL (for Docker Compose: `postgresql+psycopg://<user>:<password>@localhost:5433/<db>`) |
-| `SECRET_KEY` | Yes | — | Cryptographic secret key used to sign JWT tokens |
-| `ALGORITHM` | No | `HS256` | JWT signing algorithm |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | No | `30` | JWT expiration duration in minutes |
-| `AUDIO_STORAGE_DIR` | No | `storage/audio` (under `backend/`) | Directory where uploaded user audio and `_processing/` WAVs are stored |
-| `MAX_AUDIO_SIZE_MB` | No | `50` | Maximum allowed audio upload size in MB |
-| `MAX_AUDIO_DURATION_SECONDS` | No | `7200` | Maximum allowed audio duration in seconds (2 hours) |
-| `FFMPEG_BINARY` | No | `ffmpeg` | Path or binary name for FFmpeg |
-| `FFPROBE_BINARY` | No | `ffprobe` | Path or binary name for FFprobe |
-| `AZURE_SPEECH_KEY` | Yes (for transcription) | `None` | Azure AI Speech subscription key |
-| `AZURE_SPEECH_REGION` | Yes (for transcription) | `None` | Azure AI Speech service region (for example, `centralindia` or `eastus`) |
-
-### Frontend (`voicenote/frontend/.env`)
-
-Defined in `voicenote/frontend/.env.example` and `voicenote/frontend/src/api/client.js`:
-
-| Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `VITE_API_BASE_URL` | No | `http://localhost:8000` | Base URL of the FastAPI backend |
-
-### Docker Compose (`docker-compose.yml`)
-
-The root `docker-compose.yml` configures `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` on port `5433:5432` with persistent volume `pgdata`. Inspect `docker-compose.yml` before running in shared or production environments and update credentials as needed.
-
----
-
-## Running the Application
-
-Open four PowerShell terminals:
-
-- **Terminal 1 — Database** (from `VoiceNote/`):
-  ```powershell
-  docker compose up -d
-  ```
-- **Terminal 2 — FastAPI Backend** (from `VoiceNote/voicenote/backend`):
-  ```powershell
-  .\.venv\Scripts\Activate.ps1
-  uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-  ```
-- **Terminal 3 — Transcription Worker** (from `VoiceNote/voicenote/backend`):
-  ```powershell
-  .\.venv\Scripts\Activate.ps1
-  python -m app.worker.transcription_worker
-  ```
-- **Terminal 4 — React Frontend** (from `VoiceNote/voicenote/frontend`):
-  ```powershell
-  npm run dev
-  ```
-
-Local URLs:
-- **Frontend:** `http://localhost:5173`
+### 7. Open the application & API docs
+- **Frontend UI:** `http://localhost:5173`
 - **Backend API:** `http://localhost:8000`
 - **Swagger UI:** `http://localhost:8000/docs`
 - **Health Check:** `http://localhost:8000/health`
 
 ---
 
-## API Documentation
+## 8. Environment Variables
 
-All protected endpoints require an `Authorization: Bearer <access_token>` header.
+> Never commit real `.env` files, passwords, keys, or JWT secrets. `.gitignore` excludes `.env` and `.env.*` while preserving `.env.example` templates.
 
-### Health & Authentication
-
-| Method | Path | Purpose | Auth Required |
+### Root Docker Compose (`voicenote/.env` — from `.env.example`)
+| Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/health` | Service health check | No |
-| `POST` | `/auth/register` | Register a new user account | No |
-| `POST` | `/auth/login` | Authenticate via `OAuth2PasswordRequestForm` and issue JWT | No |
-| `GET` | `/auth/me` | Return the authenticated user's profile | Yes |
+| `POSTGRES_USER` | No | `voicenote` | PostgreSQL database username |
+| `POSTGRES_PASSWORD` | Yes | — | PostgreSQL password (required by `docker-compose.yml`) |
+| `POSTGRES_DB` | No | `voicenote` | PostgreSQL database name |
 
-### Notes
-
-| Method | Path | Purpose | Auth Required |
+### Backend (`voicenote/backend/.env` — from `backend/.env.example` & `app/core/config.py`)
+| Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `POST` | `/notes/` | Create a new plain-text note | Yes |
-| `GET` | `/notes/` | List notes (optional query params: `q`, `favourite`) | Yes |
-| `GET` | `/notes/{note_id}` | Retrieve a single note owned by the user | Yes |
-| `PATCH` | `/notes/{note_id}` | Partially update `title`, `content`, or `is_favourite` | Yes |
-| `DELETE` | `/notes/{note_id}` | Permanently delete a note | Yes |
+| `DATABASE_URL` | Yes | — | SQLAlchemy PostgreSQL connection string (`postgresql+psycopg://...localhost:5433/voicenote`) |
+| `SECRET_KEY` | Yes | — | Cryptographic secret key for signing JWT access tokens |
+| `ALGORITHM` | No | `HS256` | JWT signing algorithm |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | No | `30` | JWT token lifetime in minutes |
+| `AUDIO_STORAGE_DIR` | No | `<backend>/storage/audio` | Local directory for uploaded/TTS audio and `_processing/` WAVs |
+| `MAX_AUDIO_SIZE_MB` | No | `50` | Maximum audio upload size in MB |
+| `MAX_AUDIO_DURATION_SECONDS` | No | `7200` | Maximum allowed audio duration in seconds (2 hours) |
+| `FFMPEG_BINARY` | No | `ffmpeg` | Path or executable name for FFmpeg |
+| `FFPROBE_BINARY` | No | `ffprobe` | Path or executable name for FFprobe |
+| `WORKER_POLL_INTERVAL_SECONDS` | No | `3` | Polling interval in seconds for the transcription worker |
+| `WORKER_STALE_JOB_SECONDS` | No | `900` | Processing lease timeout before stale job recovery reclaims a job |
+| `WORKER_RECOVERY_INTERVAL_SECONDS` | No | `60` | Interval in seconds between periodic stale-job recovery sweeps |
+| `AZURE_SPEECH_KEY` | Yes (STT/TTS) | `None` | Azure AI Speech subscription key |
+| `AZURE_SPEECH_REGION` | Yes (STT/TTS) | `None` | Azure AI Speech service region |
+| `AZURE_TRANSLATOR_KEY` | Yes (Translation/TTS) | `None` | Azure AI Translator subscription key |
+| `AZURE_TRANSLATOR_ENDPOINT` | No | `https://api.cognitive.microsofttranslator.com` | Azure AI Translator API endpoint |
+| `AZURE_TRANSLATOR_REGION` | Optional | `None` | Azure AI Translator region header (for regional resources) |
+| `AZURE_OPENAI_API_KEY` | Yes (AI/RAG/Embeddings) | `None` | Azure OpenAI API key |
+| `AZURE_OPENAI_ENDPOINT` | Yes (AI/RAG/Embeddings) | `None` | Azure OpenAI resource endpoint (`https://<resource>.openai.azure.com`) |
+| `AZURE_OPENAI_CHAT_DEPLOYMENT` | No | `gpt-4.1-mini` | Chat deployment name for AI Workspace, AI Notes/Summaries, RAG, & Action Items |
+| `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` | No | `text-embedding-3-large` | Embedding deployment name (must produce 3072-dimensional vectors) |
+| `AZURE_OPENAI_TIMEOUT_SECONDS` | No | `60` | Request timeout in seconds for Azure OpenAI SDK calls |
 
-### Recordings
-
-| Method | Path | Purpose | Auth Required |
+### Frontend (`voicenote/frontend/.env` — from `frontend/.env.example`)
+| Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `POST` | `/recordings/upload` | Upload `.mp3`, `.wav`, `.m4a`, or `.webm` (`multipart/form-data`) | Yes |
-| `GET` | `/recordings/` | List recordings belonging to the authenticated user | Yes |
-| `GET` | `/recordings/{recording_id}/audio` | Stream/download the raw audio file | Yes |
-| `PATCH` | `/recordings/{recording_id}` | Rename a recording's `title` | Yes |
-| `DELETE` | `/recordings/{recording_id}` | Delete recording metadata, transcript, and disk file | Yes |
+| `VITE_API_BASE_URL` | No | `http://localhost:8000` | Base URL for Axios requests (`apiClient`) |
 
-### Transcriptions
+---
 
-| Method | Path | Purpose | Auth Required |
-| --- | --- | --- | --- |
-| `POST` | `/recordings/{recording_id}/transcribe` | Queue a `pending` transcription job (`202 Accepted`) | Yes |
-| `GET` | `/recordings/{recording_id}/transcription` | Fetch transcription status, `full_text`, and `segments` | Yes |
-| `POST` | `/recordings/{recording_id}/transcription/retry` | Retry a `failed` transcription job (max 3 retries) | Yes |
-| `POST` | `/recordings/{recording_id}/notes` | Create a note from `"full"` transcript or `"selected"` segments | Yes |
-| `PATCH` | `/recordings/{recording_id}/transcription/segments/{segment_id}` | Update one segment's text and rebuild `full_text` | Yes |
-| `GET` | `/recordings/{recording_id}/transcription/export` | Export completed `full_text` as UTF-8 `.txt` (`PlainTextResponse`) | Yes |
+## 9. Testing
 
-### Request and Response Examples
+### Backend Test Setup & Execution
+The backend pytest suite ([`conftest.py`](backend/tests/conftest.py)) enforces strict database isolation:
+- Requires `TEST_DATABASE_URL` pointing **exclusively** to `voicenote_test` (refuses to start if missing or pointed at `voicenote`).
+- Clears Azure credentials in test setup and blocks accidental external Azure Speech/Translator calls by default.
 
-**Register (`POST /auth/register`)**
-```json
-// Request
-{
-  "name": "Alex Morgan",
-  "email": "alex@example.com",
-  "password": "strongpassword123"
-}
-
-// Response (201 Created)
-{
-  "id": 1,
-  "name": "Alex Morgan",
-  "email": "alex@example.com",
-  "created_at": "2026-12-05T10:00:00Z"
-}
+Run against an existing migrated `voicenote_test` database (from `voicenote/backend`):
+```powershell
+$env:TEST_DATABASE_URL = "postgresql+psycopg://voicenote:<your-db-password>@localhost:5433/voicenote_test"
+.\.venv\Scripts\python.exe -m pytest tests/ -v
 ```
 
-**Login (`POST /auth/login` — `application/x-www-form-urlencoded`)**
+### Frontend Build
+From `voicenote/frontend`:
+```powershell
+npm run build
+```
+
+### Verified Test & Build Results
+- **Backend pytest (`.\.venv\Scripts\python.exe -m pytest tests/ -q` against `voicenote_test`):**
+  - **288 passed, 1 skipped, 0 failed** (`55.21s`, 20 test modules).
+  - The single skipped test (`tests/test_transcription_worker.py::test_w22_process_transcription_rejects_symlink_escape`) skips cleanly on Windows without Developer/admin symlink privileges (`WinError 1314`).
+- **Frontend production build (`npm run build` in `voicenote/frontend`):**
+  - **Passed** (`vite v6.4.6`, `1742 modules transformed`, `✓ built in 4.84s`, exit code `0`).
+- **Live integration & verification notes:**
+  - All 6 AI Workspace tools + structured `JSONB` saved note rendering/editing/search/favourites/TTS were verified in Chromium against a live FastAPI + PostgreSQL backend prior to adding Action Items.
+  - Action Items endpoints (`extract`, `extract/note/{id}`, `save`, `GET`, `PATCH`, `DELETE`) and `ai-workspace/generate` were verified directly via live HTTP calls against FastAPI + `voicenote_test`; interactive Action Items UI browser verification was paused at user takeover and remains partially tested in the live browser.
+  - Dedicated frontend unit test runner (`vitest`) is not currently configured in `frontend/package.json`.
+
+---
+
+## 10. Repository Structure
+
 ```text
-username=alex@example.com&password=strongpassword123
-```
-```json
-// Response (200 OK)
-{
-  "access_token": "<jwt_token>",
-  "token_type": "bearer"
-}
-```
-
-**Upload Recording (`POST /recordings/upload` — `multipart/form-data` field `file`)**
-```json
-// Response (201 Created)
-{
-  "id": 10,
-  "title": "meeting_clip",
-  "duration": 18.42,
-  "source": "uploaded",
-  "created_at": "2026-12-05T10:05:00Z"
-}
-```
-
-**Start Transcription (`POST /recordings/{recording_id}/transcribe`)**
-```json
-// Request (null enables automatic language detection)
-{
-  "language": null
-}
-
-// Response (202 Accepted)
-{
-  "id": 7,
-  "recording_id": 10,
-  "requested_language": null,
-  "language": null,
-  "status": "pending",
-  "error_message": null,
-  "retry_count": 0,
-  "full_text": null,
-  "created_at": "2026-12-05T10:05:12Z",
-  "completed_at": null,
-  "segments": []
-}
-```
-
-**Get Transcription (`GET /recordings/{recording_id}/transcription`)**
-```json
-// Response (200 OK)
-{
-  "id": 7,
-  "recording_id": 10,
-  "requested_language": null,
-  "language": "en-US",
-  "status": "completed",
-  "error_message": null,
-  "retry_count": 0,
-  "full_text": "Hello, welcome to VoiceNote. Today we are discussing architecture.",
-  "created_at": "2026-12-05T10:05:12Z",
-  "completed_at": "2026-12-05T10:05:24Z",
-  "segments": [
-    {
-      "id": 19,
-      "start_sec": 0.2,
-      "end_sec": 1.6,
-      "text": "Hello, welcome to VoiceNote."
-    },
-    {
-      "id": 20,
-      "start_sec": 2.2,
-      "end_sec": 5.4,
-      "text": "Today we are discussing architecture."
-    }
-  ]
-}
-```
-
-**Retry Transcription (`POST /recordings/{recording_id}/transcription/retry`)**
-```json
-// Response (202 Accepted)
-{
-  "id": 7,
-  "recording_id": 10,
-  "requested_language": null,
-  "language": null,
-  "status": "pending",
-  "error_message": null,
-  "retry_count": 1,
-  "full_text": null,
-  "created_at": "2026-12-05T10:05:12Z",
-  "completed_at": null,
-  "segments": []
-}
-```
-
-**Create Note from Full Transcript (`POST /recordings/{recording_id}/notes`)**
-```json
-// Request
-{
-  "mode": "full",
-  "title": "Meeting Notes"
-}
-```
-
-**Create Note from Selected Segments (`POST /recordings/{recording_id}/notes`)**
-```json
-// Request
-{
-  "mode": "selected",
-  "title": "Important Discussion",
-  "segment_ids": [19, 20]
-}
-
-// Response (201 Created)
-{
-  "id": 42,
-  "user_id": 1,
-  "recording_id": 10,
-  "title": "Important Discussion",
-  "content": "Hello, welcome to VoiceNote.\n\nToday we are discussing architecture.",
-  "is_favourite": false,
-  "created_at": "2026-12-05T10:06:00Z",
-  "updated_at": "2026-12-05T10:06:00Z"
-}
-```
-
-**Edit Transcript Segment (`PATCH /recordings/{recording_id}/transcription/segments/{segment_id}`)**
-```json
-// Request
-{
-  "text": "Hello, welcome to VoiceNote Phase 4."
-}
-
-// Response (200 OK)
-{
-  "id": 19,
-  "start_sec": 0.2,
-  "end_sec": 1.6,
-  "text": "Hello, welcome to VoiceNote Phase 4."
-}
-```
-
-**Export Transcript (`GET /recordings/{recording_id}/transcription/export`)**
-- Returns `200 OK` with `Content-Type: text/plain; charset=utf-8` and `Content-Disposition: attachment; filename="<title>_transcript.txt"`.
-
----
-
-## Database Design
-
-VoiceNote uses five PostgreSQL tables managed via SQLAlchemy and Alembic:
-
-- **`User` (`users`)**: Owns `Note` rows (`cascade="all, delete-orphan"`) and `Recording` rows (`cascade="all, delete-orphan"`).
-- **`Recording` (`recordings`)**: Belongs to a `User` (`ON DELETE CASCADE`), enforces `duration >= 0` and `source IN ('uploaded', 'recorded', 'tts')`, has a one-to-one relationship with `Transcription` (`cascade="all, delete-orphan"`), and a one-to-many relationship with `Note`.
-- **`Transcription` (`transcriptions`)**: Linked one-to-one to `Recording` via unique `recording_id` (`ON DELETE CASCADE`), tracks `status`, `requested_language`, `language`, `retry_count`, `error_message`, `full_text`, `processing_started_at`, and `completed_at`.
-- **`TranscriptSegment` (`transcript_segments`)**: Belongs to a `Transcription` (`ON DELETE CASCADE`), ordered by `start_sec`, enforcing `start_sec >= 0` and `end_sec >= start_sec`.
-- **`Note` (`notes`)**: Belongs to a `User` (`ON DELETE CASCADE`) and optionally references a `Recording` (`recording_id`, `ON DELETE SET NULL`) so deleting a recording preserves notes created from its transcript.
-
-```mermaid
-erDiagram
-    USERS ||--o{ NOTES : "owns"
-    USERS ||--o{ RECORDINGS : "owns"
-    RECORDINGS ||--o| TRANSCRIPTIONS : "has one"
-    RECORDINGS ||--o{ NOTES : "source for (SET NULL)"
-    TRANSCRIPTIONS ||--o{ TRANSCRIPT_SEGMENTS : "contains"
-
-    USERS {
-        int id PK
-        string name
-        string email UK
-        string password_hash
-        datetime created_at
-    }
-
-    RECORDINGS {
-        int id PK
-        int user_id FK
-        string title
-        string file_path
-        float duration
-        string source
-        datetime created_at
-    }
-
-    TRANSCRIPTIONS {
-        int id PK
-        int recording_id FK
-        string requested_language
-        string language
-        string status
-        text error_message
-        int retry_count
-        text full_text
-        datetime created_at
-        datetime processing_started_at
-        datetime completed_at
-    }
-
-    TRANSCRIPT_SEGMENTS {
-        int id PK
-        int transcription_id FK
-        float start_sec
-        float end_sec
-        text text
-    }
-
-    NOTES {
-        int id PK
-        int user_id FK
-        int recording_id FK
-        string title
-        text content
-        bool is_favourite
-        datetime created_at
-        datetime updated_at
-    }
+VoiceNote/
+└── voicenote/
+    ├── .env.example                     # Docker Compose PostgreSQL environment template
+    ├── .gitattributes
+    ├── .gitignore
+    ├── README.md
+    ├── docker-compose.yml               # pgvector/pgvector:pg16 container (port 5433:5432, external volume voicenote_pgdata)
+    ├── backend/
+    │   ├── .env.example                 # Backend secrets & config template
+    │   ├── alembic.ini
+    │   ├── pytest.ini
+    │   ├── requirements.txt
+    │   ├── requirements-dev.txt
+    │   ├── alembic/
+    │   │   ├── env.py
+    │   │   └── versions/                # 9 migrations (users/notes -> recordings -> transcriptions -> leases -> recording link -> tags -> structured notes -> knowledge_chunks -> action_items)
+    │   ├── app/
+    │   │   ├── db.py                    # SQLAlchemy engine & SessionLocal
+    │   │   ├── dependencies.py          # OAuth2Bearer & get_current_user
+    │   │   ├── main.py                  # FastAPI app, CORS, router registration
+    │   │   ├── core/                    # config.py, constants.py, security.py
+    │   │   ├── models/                  # user, note, recording, transcription, transcript_segment, tag, knowledge_chunk, action_item
+    │   │   ├── routers/                 # auth, notes, tags, recordings, transcriptions, tts, translation, search, ai_workspace, rag, action_items
+    │   │   ├── schemas/                 # Pydantic request/response schemas for all routers
+    │   │   ├── services/                # audio_processing, storage, azure_speech, azure_tts, azure_translation, azure_openai, ai_errors, ai_notes, ai_summary, ai_rewrite, ai_question, ai_flashcard, ai_workspace, embedding, knowledge, rag, action_item
+    │   │   └── worker/
+    │   │       └── transcription_worker.py
+    │   └── tests/                       # 20 pytest integration & service test files + conftest.py
+    └── frontend/
+        ├── .env.example                 # VITE_API_BASE_URL template
+        ├── index.html
+        ├── package.json
+        ├── vite.config.js
+        └── src/
+            ├── App.jsx
+            ├── main.jsx
+            ├── api/                     # client, auth, notes, tags, recordings, transcriptions, tts, search, aiWorkspace, actionItems
+            ├── components/
+            │   ├── ai/                  # ActionItemMeta, ExtractedActionItemsList, SavedActionItemsSection, AiWorkspaceResult, AiStructuredNoteView, AiSummaryDisplay, AiQuestionsInteractive, AiFlashcardsInteractive, FormattedAiText
+            │   ├── dashboard/           # DashboardHeader, StatsCard, QuickActions, RecentNotes, FavouriteNotes, DashboardEmptyState
+            │   ├── layout/              # AppShell, AuthSplitLayout, BrandMark, MobileDrawer, Sidebar, Topbar
+            │   ├── notes/               # NoteCard, NoteToolbar, NoteForm, NoteTagsSelector, TagBadgeList, FavouriteButton, ManageTagsModal, DeleteNoteModal
+            │   ├── recorder/            # AudioPreviewCard, RecorderControls, SaveRecordingCard, WaveformVisualizer
+            │   ├── transcription/       # TranscriptionPanel, TranscriptSegments, TranscriptSearchResults, SaveTranscriptNoteModal, AiNotesModal, AiSummaryModal
+            │   └── ui/                  # Badge, Button, EmptyState, Input, Modal, Skeleton, Toast
+            ├── context/                 # AuthContext.jsx
+            ├── hooks/                   # useAudioRecorder, useDebounce, useTagsCatalog, useTranscription
+            ├── lib/                     # aiFormatting.js, audio.js, formatDate.js
+            ├── pages/                   # Dashboard, Login, Register, Notes, NoteCreate, NoteDetail, NoteEdit, AudioRecorder, AudioLibrary, RecordingDetail, TextToSpeech, AiWorkspace, Stage2WorkspacePages, NotFound, DesignSystemPreview
+            ├── routes/                  # AppRoutes.jsx, ProtectedRoute.jsx, PublicOnlyRoute.jsx
+            └── styles/                  # index.css (Studio Paper light & dark tokens)
 ```
 
 ---
 
-## Background Processing
+## 11. Security and Limitations
 
-Speech recognition and FFmpeg transcoding can take seconds to minutes depending on recording length. Running them in a separate worker process keeps FastAPI endpoints responsive (`POST /recordings/{id}/transcribe` returns `202 Accepted` immediately).
+### Implemented Security Controls
+- **Password & Token Security:** Passwords hashed with Argon2 (`argon2-cffi`); short-lived HS256 JWT tokens (`ACCESS_TOKEN_EXPIRE_MINUTES = 30`) checked on all protected routes.
+- **Strict User Isolation:** Every note, tag, recording, transcript, segment, knowledge chunk, semantic search query, RAG query, and action item filters by `user_id == current_user.id` and returns `404` for unauthorized IDs.
+- **Upload & Filesystem Containment:** Extension whitelist (`.mp3`, `.wav`, `.m4a`, `.webm`), streaming upload caps, FFprobe duration/stream inspection, UUID filenames, and `.resolve().is_relative_to(...)` path checks in both recording playback and the transcription worker.
+- **Prompt Injection & Error Hygiene:** AI prompts delimit untrusted user transcripts/content (`<transcript>`, `<source_material>`, `<source_text>`); Azure provider exceptions map to generic HTTP `502`/`503`/`504` responses without leaking internal keys or raw SDK traces; worker errors are sanitized before DB persistence; recognized transcript plaintext is not logged by `azure_speech_service.py`.
 
-- **Job claiming:** `claim_next_job()` queries the oldest `pending` transcription using `.with_for_update(skip_locked=True)`, transitions `status` to `"processing"`, sets `processing_started_at`, and commits before processing begins.
-- **Crash recovery:** On startup, `recover_interrupted_jobs()` resets any jobs left in `"processing"` back to `"pending"` so they are retried automatically.
-- **Failure and retry lifecycle:** If FFmpeg or Azure Speech raises an error, the worker rolls back the transaction, sets `status = "failed"`, and stores up to 2,000 characters of `error_message`. Users can retry up to `MAX_RETRIES = 3` times (`POST /recordings/{id}/transcription/retry`), which clears prior segments, increments `retry_count`, resets `status = "pending"`, and clears `error_message`, `full_text`, `completed_at`, and `processing_started_at`.
-- **Persistence:** On success, the worker writes `full_text`, `language`, `status = "completed"`, `completed_at`, and all `TranscriptSegment` rows, then deletes the temporary WAV file in `finally`.
-
----
-
-## Audio Processing and Speech Recognition
-
-- **Accepted upload extensions:** `.mp3`, `.wav`, `.m4a`, and `.webm` (`ALLOWED_EXTENSIONS` in `recordings.py`).
-- **Duration & stream inspection (`ffprobe`):** Inspects container and audio-stream duration; for browser-generated WebM files lacking container duration headers, falls back to calculating duration from packet `pts_time` and `duration_time` timestamps. Rejects files with no audio stream, duration `<= 0`, or duration exceeding `MAX_AUDIO_DURATION_SECONDS` (`7200`s).
-- **WAV preprocessing (`ffmpeg`):** Converts source audio into temporary 16 kHz, mono (`-ac 1`), 16-bit PCM WAV (`-c:a pcm_s16le`) with video stripped (`-vn`), under a 300-second subprocess timeout.
-- **Azure AI Speech (`azure_speech_service.py`):**
-  - Uses continuous speech recognition (`start_continuous_recognition_async`) with a 300-second timeout.
-  - Supports manual locales (`SUPPORTED_LANGUAGES = ["en-IN", "hi-IN", "gu-IN"]`) or open-range multilingual automatic detection (`AutoDetectSourceLanguageConfig()` with no candidate list restriction when `language=None`), plus `PostRefinement` post-processing.
-  - Converts Azure offsets and durations from 100-nanosecond ticks (`TICKS_PER_SECOND = 10_000_000`) into `start_sec` and `end_sec` in seconds (rounded to 3 decimal places).
+### Current Known Limitations & Remaining Hardening
+- **Phase 9 Remaining Frontend UI:** Backend `GET /search/semantic` and `POST /ask` (with timestamped citations) are complete, but dedicated frontend interfaces for Semantic Search and Ask My Recordings chat are still pending.
+- **Reproducibility Issue (`pgvector` Missing from `requirements.txt`):** `pgvector` is installed in the existing backend `.venv` and imported by `app/models/knowledge_chunk.py` and Alembic migration `0b2ed959b641`, but is **not listed in `backend/requirements.txt`**. Fresh environments installing solely from `requirements.txt` will fail at import/migration time unless `pgvector` is installed explicitly.
+- **Phase 8 Remaining Hardening Work:**
+  - **Worker lease heartbeat/recovery improvements:** The worker uses a fixed 900-second stale-job lease without mid-job heartbeat renewal; long-running jobs or rapid worker crash detection would benefit from periodic lease heartbeats.
+  - **Automated frontend testing:** `frontend/package.json` runs `vite build`, with no automated Vitest or Playwright test suite committed to the repository.
+  - **Configurable production CORS:** `backend/app/main.py` hardcodes `allow_origins=["http://localhost:5173"]` rather than reading allowed origins from environment settings.
+  - **Backup automation and restore verification:** Automated scheduled backups (`pg_dump`) and tested restore verification procedures are not yet configured.
+- **Notes Search & Pagination Gaps:** `GET /notes/` returns all matching user notes without pagination, and `GET /notes/?q=` does not escape SQL `LIKE` wildcards (`%`, `_`, `\`), unlike `GET /search/segments`.
+- **No `LICENSE` File:** No license file is currently present in the repository.
 
 ---
 
-## Screenshots
+## 12. Roadmap
 
-> Add captured screenshots to a `docs/screenshots/` folder and update the paths below before publishing.
-
-| Screen | Description |
-| --- | --- |
-| **Login & Registration** | Split-screen Studio Paper authentication view with light/dark theme toggle |
-| **Dashboard** | Note statistics, quick actions, recent notes, and favourites preview |
-| **Audio Library** | Upload interface and recording cards with rename/delete actions |
-| **Recording Detail & Audio Player** | Two-column layout pairing authenticated audio playback with synchronized transcript controls |
-| **Transcript Segment Editor** | Inline segment text editing, multi-segment selection, and note export modals |
-| **Notes Workspace** | Searchable grid/list notes view, favourites filter, and plain-text editor |
-
----
-
-## Testing
-
-- **Production build (`npm run build`):** Verified cleanly with Vite (`vite build`), producing the production bundle in `voicenote/frontend/dist/` with zero errors.
-- **Backend unit tests (`voicenote/backend/tests/`):** Currently contains no automated `pytest` test files.
-- **Live end-to-end & API verification:** Verified via automated headless Playwright runs against the running FastAPI backend, PostgreSQL 16 database, FFmpeg/FFprobe, and `transcription_worker` across all stages:
-  - **Authentication (Stage 2):** Registration (`201`, `409` duplicate, `422` validation), form-encoded login (`200`, `401`), `GET /auth/me` startup rehydration, expired/invalid token redirect, protected/public-only route guards, logout, Browser Back protection, light/dark toggle, and `375px` mobile layout.
-  - **Dashboard & Notes (Stages 3A–3B):** Zero-notes and populated dashboard metrics, user-specific data isolation across two accounts, create/view/edit/delete notes, partial `PATCH` payloads, title/content search, favourite toggling, loading skeletons, and `500` error + retry recovery.
-  - **Browser Audio Recorder (Stage 4A):** `getUserMedia` grant/deny states, `MediaRecorder` start/pause/resume/stop, playback, `.webm` download, `URL.revokeObjectURL` cleanup, `MediaStreamTrack.stop` on unmount, and MIME fallback.
-  - **Transcription & Phase 4 Integration:** Audio upload, authenticated `Blob` playback, `pending` → `processing` → `completed` polling (including reload resumption and `failed` + retry), English/Hindi/Gujarati rendering, click-to-seek, active segment highlight, multi-segment selection, saving full and selected transcripts as notes, inline segment editing preserving timestamps, `.txt` export, and `375px` mobile responsiveness.
-
----
-
-## Security Considerations
-
-- **Password hashing:** Passwords are hashed and verified with Argon2 (`argon2-cffi`).
-- **JWT authentication:** Short-lived HS256 bearer tokens (`ACCESS_TOKEN_EXPIRE_MINUTES = 30`) validated via `OAuth2PasswordBearer` and `get_current_user`.
-- **Ownership isolation:** Every note, recording, audio stream, transcription, and segment endpoint queries with `user_id == current_user.id` and returns `404` when a resource does not exist or belongs to another user.
-- **Authenticated media streaming:** The frontend fetches audio streams and `.txt` exports via Axios with the `Authorization: Bearer` header (`responseType: 'blob'`) rather than placing tokens in URLs.
-- **Upload & path safety:** Uploads enforce allowed extensions (`.mp3`, `.wav`, `.m4a`, `.webm`), non-empty streaming size caps (`MAX_AUDIO_SIZE_MB`), `ffprobe` audio-stream and duration validation, UUID filenames, and `.resolve().is_relative_to(storage_root)` path-traversal checks.
-- **Secret management:** `.env` files and `backend/storage/` are ignored by `.gitignore`.
-
----
-
-## Current Development Status
-
-- **Phase 0 & Phase 1 (Auth, Dashboard, Notes CRUD):** Implemented and verified.
-- **Phase 2 (Audio Upload, Library, Playback, Rename/Delete, Browser Recorder):** Implemented and verified.
-- **Phase 3 (Background Transcription Worker, Azure Speech Integration, Polling UI):** Implemented and verified.
-- **Phase 4 (Click-to-Seek, Active Segment Highlight, Selection, Full/Selected Note Creation, Segment Editing, TXT Export):** Implemented and verified.
-- **Sidebar Placeholder Tools:** `Text to Speech` and `Speech to Text` entries remain disabled with `Soon` badges until their backend phases are built.
-
----
-
-## Future Improvements
-
-The following items are planned ideas and are **not yet implemented**:
-
-- **Text-to-Speech (TTS):** Synthesizing written notes into spoken audio (e.g., Piper or Azure TTS).
-- **Direct Upload from Browser Recorder:** Uploading recordings captured on `/record` directly into the `/library` backend storage.
-- **Automated Backend Test Suite:** Adding `pytest` integration tests inside `voicenote/backend/tests/`.
-- **CORS Header Exposure:** Adding `expose_headers=["Content-Disposition"]` to `CORSMiddleware` in `backend/app/main.py` so browsers can read server-generated export filenames directly across origins.
-- **Pagination:** Server-side pagination on `GET /notes/` and `GET /recordings/`.
-
----
-
-## License
-
-No `LICENSE` file is currently included in this repository. All rights remain reserved by the author unless a license is added.
+- **Phases 1–7.5 (Core Workspace, Audio, Transcription, Recorder, TTS, Search/Tags, Translation):** **Completed** (Backend + Frontend).
+- **Phase 8 (Configuration, Backend Testing & Worker Reliability):** **Partially Completed**
+  - *Completed:* Env templates, Docker Compose external volume setup, isolated PostgreSQL `voicenote_test` suite (`288 passed, 1 skipped`), lease-aware recovery, 3-phase short-lived sessions, lease fencing, path containment, and error sanitization.
+  - *Remaining:* Worker lease heartbeat/recovery improvements, automated frontend testing, configurable production CORS, and backup automation & restore verification.
+- **Phase 9 (AI Knowledge Workspace):** **Partially Completed**
+  - *Completed:* AI Workspace (6 tools), Structured `JSONB` Saved Notes, Recording AI Notes & Summary modals, Action Items (extract, save, list, status update, delete across backend & frontend), and backend `pgvector` auto-indexing, `GET /search/semantic`, and `POST /ask` RAG APIs.
+  - *Remaining:* Dedicated frontend **Semantic Search UI** and **Ask My Recordings chat UI** (including interactive citation navigation).
+- **Phase 10 — Advanced Audio & Multilingual Enhancements:** **Upcoming**
+  - Code-mixed speech evaluation.
+  - Long audio processing.
+  - Segment-aligned translation.
+  - SRT/VTT export.
+  - Speaker diarization.
+- **Phase 11 — Deployment & Operations:** **Upcoming**
+  - Production environment hardening, containerization for API/worker/frontend, reverse proxy/HTTPS, pinning `pgvector` in `requirements.txt`, configurable CORS, CI/CD pipelines, monitoring, and backup automation & restore verification.
