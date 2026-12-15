@@ -465,4 +465,125 @@ def test_translate_text_rejects_invalid_provider_responses(
             source_language=None,
             target_language="gu",
         )
-    
+
+
+def test_translate_texts_batches_deduplicates_and_skips_same_language(
+    monkeypatch,
+    configured_translator,
+):
+    batches_sent: list[list[str]] = []
+
+    def fake_urlopen(request, timeout):
+        body = json.loads(request.data.decode("utf-8"))
+        texts = [entry["text"] for entry in body]
+        batches_sent.append(texts)
+        return FakeResponse(
+            [
+                {
+                    "detectedLanguage": {"language": "en", "score": 1.0},
+                    "translations": [{"text": f"HI:{text}", "to": "hi"}],
+                }
+                for text in texts
+            ]
+        )
+
+    monkeypatch.setattr(translation_service, "urlopen", fake_urlopen)
+
+    results = translation_service.translate_texts(
+        texts=["Alpha", "Beta", "Alpha"],
+        target_language="hi",
+    )
+    assert batches_sent == [["Alpha", "Beta"]]
+    assert [r["translated_text"] for r in results] == ["HI:Alpha", "HI:Beta", "HI:Alpha"]
+
+    # Same-language skips network calls completely.
+    batches_sent.clear()
+    identity = translation_service.translate_texts(
+        texts=["One", "Two"],
+        source_language="en",
+        target_language="en",
+    )
+    assert batches_sent == []
+    assert [r["translated_text"] for r in identity] == ["One", "Two"]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected_message"),
+    [
+        ({"batch_size": 0}, "batch_size must be a positive integer."),
+        ({"batch_size": -1}, "batch_size must be a positive integer."),
+        ({"batch_size": True}, "batch_size must be a positive integer."),
+        ({"batch_size": 1.5}, "batch_size must be a positive integer."),
+        ({"batch_size": None}, "batch_size must be a positive integer."),
+        ({"batch_size": "5"}, "batch_size must be a positive integer."),
+        ({"max_batch_chars": 0}, "max_batch_chars must be a positive integer."),
+        ({"max_batch_chars": -10}, "max_batch_chars must be a positive integer."),
+        ({"max_batch_chars": False}, "max_batch_chars must be a positive integer."),
+        ({"max_batch_chars": 100.5}, "max_batch_chars must be a positive integer."),
+        ({"max_batch_chars": None}, "max_batch_chars must be a positive integer."),
+        ({"max_batch_chars": "500"}, "max_batch_chars must be a positive integer."),
+    ],
+)
+def test_iter_translation_batches_rejects_invalid_batch_bounds_eagerly(
+    kwargs,
+    expected_message,
+):
+    with pytest.raises(ValueError, match=expected_message):
+        translation_service.iter_translation_batches(
+            texts=["Hello"],
+            target_language="hi",
+            **kwargs,
+        )
+
+
+def test_request_translation_handles_transport_errors_without_catching_bugs(
+    monkeypatch,
+    configured_translator,
+):
+    from http.client import RemoteDisconnected
+    import errno
+    import socket
+    import ssl
+
+    # 1. URLError wrapping TimeoutError maps consistently to AIProviderTimeoutError.
+    monkeypatch.setattr(
+        translation_service,
+        "urlopen",
+        lambda req, timeout: (_ for _ in ()).throw(URLError(TimeoutError("connect timed out"))),
+    )
+    with pytest.raises(AIProviderTimeoutError):
+        translation_service.translate_text(text="Hello", target_language="hi")
+
+    # 2. Transport-layer connection/HTTP/TLS/DNS/network OSError failures map to AIProviderUnavailableError.
+    for transport_exc in (
+        RemoteDisconnected("Remote end closed connection"),
+        ConnectionResetError("Connection reset by peer"),
+        ssl.SSLError("TLS handshake failure"),
+        socket.gaierror("DNS lookup failed"),
+        OSError(errno.ENETUNREACH, "Network is unreachable"),
+    ):
+        monkeypatch.setattr(
+            translation_service,
+            "urlopen",
+            lambda req, timeout, exc=transport_exc: (_ for _ in ()).throw(exc),
+        )
+        with pytest.raises(AIProviderUnavailableError):
+            translation_service.translate_text(text="Hello", target_language="hi")
+
+    # 3. Unrelated programming errors must propagate untouched.
+    monkeypatch.setattr(
+        translation_service,
+        "urlopen",
+        lambda req, timeout: (_ for _ in ()).throw(TypeError("unexpected internal bug")),
+    )
+    with pytest.raises(TypeError, match="unexpected internal bug"):
+        translation_service.translate_text(text="Hello", target_language="hi")
+
+
+def test_iter_translation_batches_rejects_text_exceeding_max_batch_chars():
+    with pytest.raises(ValueError, match="max_batch_chars \\(10 characters\\)"):
+        translation_service.iter_translation_batches(
+            texts=["Short", "This text is too long"],
+            target_language="hi",
+            max_batch_chars=10,
+        )

@@ -3,6 +3,7 @@ import logging
 import re
 
 from pathlib import Path
+from typing import Literal
 from fastapi.responses import PlainTextResponse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -17,6 +18,7 @@ from app.models.recording import Recording
 from app.models.transcription import Transcription
 from app.models.note import Note
 from app.models.transcript_segment import TranscriptSegment
+from app.models.transcript_segment_translation import TranscriptSegmentTranslation
 
 from app.schemas.note import NoteResponse, TranscriptNoteCreate
 
@@ -50,6 +52,19 @@ from app.services.ai_notes_service import generate_ai_notes
 from app.services.subtitle_service import (
     generate_srt,
     generate_vtt,
+)
+from app.schemas.translation import (
+    SegmentTranslationRequest,
+    TranscriptionTranslationResponse,
+)
+from app.services.azure_translation_service import SUPPORTED_TRANSLATION_LANGUAGES
+from app.services.segment_translation_service import (
+    EmptyTranscriptSegmentsError,
+    IncompleteTranslationsError,
+    TranslationsNotFoundError,
+    build_translated_export,
+    get_transcription_translations,
+    translate_transcription_segments,
 )
 
 logger = logging.getLogger(__name__)
@@ -109,6 +124,7 @@ def create_transcription(
     transcription = Transcription(
         recording_id=recording_id,
         requested_language=request.language,
+        enable_diarization=request.enable_diarization,
         status="pending",
     )
 
@@ -225,8 +241,13 @@ def retry_transcription(
     transcription.status = "pending"
     transcription.error_message = None
     transcription.full_text = None
+    transcription.language = None
     transcription.completed_at = None
     transcription.processing_started_at = None
+    transcription.total_chunks = 0
+    transcription.completed_chunks = 0
+    transcription.last_completed_chunk = None
+    transcription.heartbeat_at = None
 
     db.commit()
 
@@ -410,6 +431,11 @@ def update_transcript_segment(
 
     segment.text = request.text
 
+    # Invalidate cached segment translations so stale text is never served.
+    db.query(TranscriptSegmentTranslation).filter(
+        TranscriptSegmentTranslation.segment_id == segment.id
+    ).delete(synchronize_session=False)
+
     ordered_segments = sorted(
         transcription.segments,
         key=lambda item: (
@@ -459,25 +485,16 @@ def update_transcript_segment(
 # 6. EXPORT TRANSCRIPTION AS TXT / SRT / VTT
 # --------------------------------------------------
 
-@router.get(
-    "/{recording_id}/transcription/export",
-    response_class=PlainTextResponse,
-)
-def export_transcription(
+def _get_completed_recording_transcription(
+    db: Session,
     recording_id: int,
-    format: str = Query(default="txt"),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    if format not in {"txt", "srt", "vtt"}:
-        raise HTTPException(
-            status_code=422,
-            detail="Invalid export format. Choose txt, srt, or vtt.",
-        )
-
+    user_id: int,
+    incomplete_detail: str,
+) -> tuple[Recording, Transcription]:
+    """Verify recording ownership and return its completed transcription."""
     recording = db.query(Recording).filter(
         Recording.id == recording_id,
-        Recording.user_id == current_user.id,
+        Recording.user_id == user_id,
     ).first()
 
     if not recording:
@@ -499,14 +516,44 @@ def export_transcription(
     if transcription.status != "completed":
         raise HTTPException(
             status_code=409,
-            detail="Only completed transcriptions can be exported.",
+            detail=incomplete_detail,
         )
 
-    if not transcription.full_text or not transcription.full_text.strip():
+    return recording, transcription
+
+
+@router.get(
+    "/{recording_id}/transcription/export",
+    response_class=PlainTextResponse,
+)
+def export_transcription(
+    recording_id: int,
+    format: str = Query(default="txt"),
+    target_language: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if format not in {"txt", "srt", "vtt"}:
         raise HTTPException(
-            status_code=409,
-            detail="Transcript contains no text to export.",
+            status_code=422,
+            detail="Invalid export format. Choose txt, srt, or vtt.",
         )
+
+    if (
+        target_language is not None
+        and target_language not in SUPPORTED_TRANSLATION_LANGUAGES
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported target language: {target_language}",
+        )
+
+    recording, transcription = _get_completed_recording_transcription(
+        db=db,
+        recording_id=recording_id,
+        user_id=current_user.id,
+        incomplete_detail="Only completed transcriptions can be exported.",
+    )
 
     safe_title = re.sub(
         r"[^A-Za-z0-9._-]+",
@@ -516,6 +563,50 @@ def export_transcription(
 
     if not safe_title:
         safe_title = f"recording_{recording_id}"
+
+    if target_language is not None:
+        try:
+            content = build_translated_export(
+                db=db,
+                transcription=transcription,
+                target_language=target_language,
+                export_format=format,
+            )
+        except EmptyTranscriptSegmentsError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail=str(exc),
+            ) from exc
+        except TranslationsNotFoundError as exc:
+            raise HTTPException(
+                status_code=404,
+                detail=str(exc),
+            ) from exc
+        except IncompleteTranslationsError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail=str(exc),
+            ) from exc
+
+        media_types = {
+            "txt": "text/plain",
+            "srt": "application/x-subrip",
+            "vtt": "text/vtt",
+        }
+        filename = f"{safe_title}_transcript_{target_language}.{format}"
+        return PlainTextResponse(
+            content=content,
+            media_type=media_types[format],
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"'
+            },
+        )
+
+    if not transcription.full_text or not transcription.full_text.strip():
+        raise HTTPException(
+            status_code=409,
+            detail="Transcript contains no text to export.",
+        )
 
     # TXT export: preserve the existing behavior.
     if format == "txt":
@@ -736,4 +827,114 @@ def create_ai_notes(
         raise HTTPException(
             status_code=503,
             detail="AI service is not properly configured.",
+        ) from exc
+
+
+# --------------------------------------------------
+# 9. SEGMENT-ALIGNED TRANSCRIPTION TRANSLATION
+# --------------------------------------------------
+
+@router.post(
+    "/{recording_id}/transcription/translate",
+    response_model=TranscriptionTranslationResponse,
+    status_code=status.HTTP_200_OK,
+)
+def translate_recording_segments(
+    recording_id: int,
+    request: SegmentTranslationRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Translate transcript segments individually while preserving timestamps."""
+    _, transcription = _get_completed_recording_transcription(
+        db=db,
+        recording_id=recording_id,
+        user_id=current_user.id,
+        incomplete_detail="Only completed transcriptions can be translated.",
+    )
+
+    try:
+        return translate_transcription_segments(
+            db=db,
+            recording_id=recording_id,
+            transcription=transcription,
+            target_language=request.target_language,
+            source_language=request.source_language,
+            force_refresh=request.force_refresh,
+        )
+
+    except EmptyTranscriptSegmentsError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
+
+    except AIProviderResponseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The translation service returned an invalid response.",
+        ) from exc
+
+    except AIProviderUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Translation service is currently unavailable.",
+        ) from exc
+
+    except AIProviderTimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="The translation service request timed out.",
+        ) from exc
+
+
+@router.get(
+    "/{recording_id}/transcription/translations",
+    response_model=TranscriptionTranslationResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_recording_segment_translations(
+    recording_id: int,
+    target_language: Literal["en", "hi", "gu"] = Query(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Retrieve stored segment-aligned translations for a recording."""
+    _, transcription = _get_completed_recording_transcription(
+        db=db,
+        recording_id=recording_id,
+        user_id=current_user.id,
+        incomplete_detail="Only completed transcriptions have translations.",
+    )
+
+    try:
+        return get_transcription_translations(
+            db=db,
+            recording_id=recording_id,
+            transcription=transcription,
+            target_language=target_language,
+        )
+
+    except EmptyTranscriptSegmentsError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    except TranslationsNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc),
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
         ) from exc

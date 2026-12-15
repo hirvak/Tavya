@@ -2,6 +2,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     Float,
+    String,
     Text,
     ForeignKey,
     CheckConstraint,
@@ -12,6 +13,7 @@ from app.db import Base
 
 if TYPE_CHECKING:
     from app.models.transcription import Transcription
+    from app.models.transcript_segment_translation import TranscriptSegmentTranslation
 
 
 class TranscriptSegment(Base):
@@ -54,6 +56,16 @@ class TranscriptSegment(Base):
         nullable=False,
     )
 
+    speaker_label: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+
     transcription: Mapped["Transcription"] = relationship(
         back_populates="segments",
+    )
+
+    translations: Mapped[list["TranscriptSegmentTranslation"]] = relationship(
+        back_populates="segment",
+        cascade="all, delete-orphan",
     )

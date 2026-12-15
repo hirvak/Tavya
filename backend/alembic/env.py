@@ -15,6 +15,7 @@ from app.models import (
     Tag,
     Transcription,
     TranscriptSegment,
+    TranscriptSegmentTranslation,
     KnowledgeChunk,
 )
 # this is the Alembic Config object, which provides

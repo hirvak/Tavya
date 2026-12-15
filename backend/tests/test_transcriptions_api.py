@@ -58,6 +58,7 @@ def _seed_transcription(
     retry_count: int = 0,
     processing_started_at: datetime | None = None,
     completed_at: datetime | None = None,
+    enable_diarization: bool = False,
     segments: list[tuple[float, float, str]] | None = None,
 ) -> tuple[Transcription, list[TranscriptSegment]]:
     """Create a Transcription row and ordered/unordered TranscriptSegment rows."""
@@ -65,6 +66,7 @@ def _seed_transcription(
         recording_id=recording_id,
         requested_language=requested_language,
         language=language,
+        enable_diarization=enable_diarization,
         status=status,
         full_text=full_text,
         error_message=error_message,
@@ -1707,6 +1709,382 @@ def test_update_transcript_segment_survives_indexing_failure(
     assert updated_segment.text == "Updated sentence."
 
 
+def test_create_transcription_supports_code_mixed_and_rejects_unsupported_language(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, headers = authenticated_user
+    rec_hi_en, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Hinglish Call",
+    )
+    rec_gu_en, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Gujlish Call",
+    )
+    rec_bad, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Invalid Lang Call",
+    )
+
+    resp_hi = client.post(
+        f"/recordings/{rec_hi_en.id}/transcribe",
+        json={"language": "en-hi"},
+        headers=headers,
+    )
+    assert resp_hi.status_code == 202
+    assert resp_hi.json()["requested_language"] == "hi-en"
+
+    resp_gu = client.post(
+        f"/recordings/{rec_gu_en.id}/transcribe",
+        json={"language": "gu-en"},
+        headers=headers,
+    )
+    assert resp_gu.status_code == 202
+    assert resp_gu.json()["requested_language"] == "gu-en"
+
+    bad_resp = client.post(
+        f"/recordings/{rec_bad.id}/transcribe",
+        json={"language": "fr-FR"},
+        headers=headers,
+    )
+    assert bad_resp.status_code == 422
+
+
+def test_segment_aligned_translation_workflow_cache_invalidation_and_export(
+    client,
+    db_session,
+    create_authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    import json as _json
+    from app.core.config import settings
+    from app.models.transcript_segment_translation import TranscriptSegmentTranslation
+    from app.services import azure_translation_service
+
+    class _FakeResp:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_val, exc_tb):
+            return False
+
+        def read(self):
+            return _json.dumps(self.payload).encode("utf-8")
+
+    monkeypatch.setattr(settings, "AZURE_TRANSLATOR_KEY", "test-key")
+    monkeypatch.setattr(settings, "AZURE_TRANSLATOR_ENDPOINT", "https://api.test.invalid")
+    monkeypatch.setattr(settings, "AZURE_TRANSLATOR_REGION", None)
+
+    owner, owner_headers = create_authenticated_user(email="owner.segtrans@example.com")
+    other, other_headers = create_authenticated_user(email="other.segtrans@example.com")
+
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=owner["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Sprint Sync: Phase 10",
+    )
+    tx, segs = _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="Hello team. Let us review milestones.",
+        segments=[
+            (10.0, 14.5, "Let us review milestones."),
+            (1.0, 4.25, "Hello team."),
+        ],
+    )
+
+    api_calls: list[list[str]] = []
+
+    def fake_urlopen(request, timeout):
+        payload = _json.loads(request.data.decode("utf-8"))
+        texts = [item["text"] for item in payload]
+        api_calls.append(texts)
+        to_lang = "hi" if "to=hi" in request.full_url else "gu"
+        return _FakeResp(
+            [
+                {
+                    "detectedLanguage": {"language": "en", "score": 1.0},
+                    "translations": [{"text": f"{to_lang}:{t}", "to": to_lang}],
+                }
+                for t in texts
+            ]
+        )
+
+    monkeypatch.setattr(azure_translation_service, "urlopen", fake_urlopen)
+
+    # 1. Initial GET before translation -> 404.
+    pre_get = client.get(
+        f"/recordings/{recording.id}/transcription/translations?target_language=hi",
+        headers=owner_headers,
+    )
+    assert pre_get.status_code == 404
+
+    # 2. POST translate -> translates segments chronologically, preserves originals.
+    post_hi = client.post(
+        f"/recordings/{recording.id}/transcription/translate",
+        json={"target_language": "hi"},
+        headers=owner_headers,
+    )
+    assert post_hi.status_code == 200
+    body_hi = post_hi.json()
+    assert api_calls == [["Hello team.", "Let us review milestones."]]
+    assert body_hi["recording_id"] == recording.id
+    assert body_hi["transcription_id"] == tx.id
+    assert body_hi["target_language"] == "hi"
+    assert body_hi["source_language"] == "en"
+    assert body_hi["translated_segment_count"] == 2
+    assert body_hi["total_segment_count"] == 2
+    assert body_hi["cached_segment_count"] == 0
+    assert body_hi["translated_text"] == "hi:Hello team. hi:Let us review milestones."
+    assert body_hi["segments"] == [
+        {
+            "segment_id": segs[1].id,
+            "start_sec": 1.0,
+            "end_sec": 4.25,
+            "original_text": "Hello team.",
+            "translated_text": "hi:Hello team.",
+            "source_language": "en",
+            "target_language": "hi",
+        },
+        {
+            "segment_id": segs[0].id,
+            "start_sec": 10.0,
+            "end_sec": 14.5,
+            "original_text": "Let us review milestones.",
+            "translated_text": "hi:Let us review milestones.",
+            "source_language": "en",
+            "target_language": "hi",
+        },
+    ]
+
+    # 3. Repeated POST (force_refresh=False) and GET hit cache with zero API calls.
+    cached_post = client.post(
+        f"/recordings/{recording.id}/transcription/translate",
+        json={"target_language": "hi"},
+        headers=owner_headers,
+    )
+    assert cached_post.status_code == 200
+    assert cached_post.json()["cached_segment_count"] == 2
+    assert len(api_calls) == 1
+
+    get_hi = client.get(
+        f"/recordings/{recording.id}/transcription/translations?target_language=hi",
+        headers=owner_headers,
+    )
+    assert get_hi.status_code == 200
+    assert get_hi.json()["segments"] == body_hi["segments"]
+    assert len(api_calls) == 1
+
+    # 4. Translated SRT / VTT / TXT export uses translated cues and preserves timestamps.
+    srt_hi = client.get(
+        f"/recordings/{recording.id}/transcription/export?format=srt&target_language=hi",
+        headers=owner_headers,
+    )
+    assert srt_hi.status_code == 200
+    assert srt_hi.headers["content-type"].startswith("application/x-subrip")
+    assert 'filename="Sprint_Sync_Phase_10_transcript_hi.srt"' in srt_hi.headers["content-disposition"]
+    assert (
+        "1\n00:00:01,000 --> 00:00:04,250\nhi:Hello team.\n\n"
+        "2\n00:00:10,000 --> 00:00:14,500\nhi:Let us review milestones."
+    ) == srt_hi.text
+
+    vtt_hi = client.get(
+        f"/recordings/{recording.id}/transcription/export?format=vtt&target_language=hi",
+        headers=owner_headers,
+    )
+    assert vtt_hi.status_code == 200
+    assert vtt_hi.headers["content-type"].startswith("text/vtt")
+    assert vtt_hi.text.startswith("WEBVTT\n\n00:00:01.000 --> 00:00:04.250\nhi:Hello team.")
+
+    # Export for untranslated target language fails with 404.
+    missing_export = client.get(
+        f"/recordings/{recording.id}/transcription/export?format=srt&target_language=gu",
+        headers=owner_headers,
+    )
+    assert missing_export.status_code == 404
+
+    # 5. Editing one segment invalidates ONLY its cached translation, leaving the other cached.
+    patch_resp = client.patch(
+        f"/recordings/{recording.id}/transcription/segments/{segs[1].id}",
+        json={"text": "Hello everyone."},
+        headers=owner_headers,
+    )
+    assert patch_resp.status_code == 200
+
+    re_translate = client.post(
+        f"/recordings/{recording.id}/transcription/translate",
+        json={"target_language": "hi"},
+        headers=owner_headers,
+    )
+    assert re_translate.status_code == 200
+    assert api_calls[-1] == ["Hello everyone."]
+    re_body = re_translate.json()
+    assert re_body["cached_segment_count"] == 1
+    assert re_body["segments"][0]["translated_text"] == "hi:Hello everyone."
+    assert re_body["segments"][1]["translated_text"] == "hi:Let us review milestones."
+
+    # 6. force_refresh=True re-translates all segments.
+    forced = client.post(
+        f"/recordings/{recording.id}/transcription/translate",
+        json={"target_language": "hi", "force_refresh": True},
+        headers=owner_headers,
+    )
+    assert forced.status_code == 200
+    assert forced.json()["cached_segment_count"] == 0
+    assert api_calls[-1] == ["Hello everyone.", "Let us review milestones."]
+
+    # 7. Cross-user access rejected with 404 and leaves owner data untouched.
+    assert (
+        client.post(
+            f"/recordings/{recording.id}/transcription/translate",
+            json={"target_language": "gu"},
+            headers=other_headers,
+        ).status_code
+        == 404
+    )
+    assert (
+        client.get(
+            f"/recordings/{recording.id}/transcription/translations?target_language=hi",
+            headers=other_headers,
+        ).status_code
+        == 404
+    )
+    assert (
+        db_session.query(TranscriptSegmentTranslation)
+        .filter(TranscriptSegmentTranslation.target_language == "gu")
+        .count()
+        == 0
+    )
+
+    # 8. Original transcription segments remain unaltered.
+    db_session.expire_all()
+    refreshed_tx = db_session.query(Transcription).filter(Transcription.id == tx.id).one()
+    assert refreshed_tx.segments[0].text == "Hello everyone."
+    assert refreshed_tx.segments[1].text == "Let us review milestones."
+
+
+def test_segment_translation_errors_auth_and_incomplete_state(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    from app.core.config import settings
+    from app.services import azure_translation_service
+
+    user, headers = authenticated_user
+    pending_rec, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Pending Translation",
+    )
+    _seed_transcription(
+        db_session,
+        recording_id=pending_rec.id,
+        status="pending",
+        full_text=None,
+    )
+
+    empty_rec, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Empty Segments Translation",
+    )
+    _seed_transcription(
+        db_session,
+        recording_id=empty_rec.id,
+        status="completed",
+        full_text="Text without segments",
+        segments=[],
+    )
+
+    timeout_rec, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Timeout Translation",
+    )
+    _seed_transcription(
+        db_session,
+        recording_id=timeout_rec.id,
+        status="completed",
+        full_text="Timeout sentence.",
+        segments=[(0.0, 2.0, "Timeout sentence.")],
+    )
+
+    assert (
+        client.post(
+            f"/recordings/{pending_rec.id}/transcription/translate",
+            json={"target_language": "hi"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.get(
+            f"/recordings/{pending_rec.id}/transcription/translations?target_language=hi",
+        ).status_code
+        == 401
+    )
+
+    assert (
+        client.post(
+            f"/recordings/{pending_rec.id}/transcription/translate",
+            json={"target_language": "hi"},
+            headers=headers,
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            f"/recordings/{empty_rec.id}/transcription/translate",
+            json={"target_language": "hi"},
+            headers=headers,
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            f"/recordings/{timeout_rec.id}/transcription/translate",
+            json={"target_language": "fr"},
+            headers=headers,
+        ).status_code
+        == 422
+    )
+
+    monkeypatch.setattr(settings, "AZURE_TRANSLATOR_KEY", "test-key")
+    monkeypatch.setattr(settings, "AZURE_TRANSLATOR_ENDPOINT", "https://api.test.invalid")
+    monkeypatch.setattr(
+        azure_translation_service,
+        "urlopen",
+        lambda req, timeout: (_ for _ in ()).throw(TimeoutError("Timed out")),
+    )
+    timeout_resp = client.post(
+        f"/recordings/{timeout_rec.id}/transcription/translate",
+        json={"target_language": "hi"},
+        headers=headers,
+    )
+    assert timeout_resp.status_code == 504
+
+
+
 def test_export_transcription_txt_backward_compatibility(
     client,
     db_session,
@@ -1868,3 +2246,232 @@ def test_export_subtitles_rejects_missing_segments(
     assert response.json() == {
         "detail": "No transcript segments are available for subtitle export."
     }
+
+
+def test_export_translated_rejects_incomplete_or_blank_translations_409(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    from app.models.transcript_segment_translation import TranscriptSegmentTranslation
+
+    user, headers = authenticated_user
+    recording, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Incomplete Export Check",
+    )
+    _, segs = _seed_transcription(
+        db_session,
+        recording_id=recording.id,
+        status="completed",
+        full_text="First segment. Second segment.",
+        segments=[
+            (0.0, 2.0, "First segment."),
+            (2.5, 5.0, "Second segment."),
+        ],
+    )
+
+    # Empty string for second segment in Hindi, whitespace-only for second segment in Gujarati.
+    db_session.add_all(
+        [
+            TranscriptSegmentTranslation(
+                segment_id=segs[0].id,
+                target_language="hi",
+                source_language="en",
+                translated_text="पहला भाग।",
+            ),
+            TranscriptSegmentTranslation(
+                segment_id=segs[1].id,
+                target_language="hi",
+                source_language="en",
+                translated_text="",
+            ),
+            TranscriptSegmentTranslation(
+                segment_id=segs[0].id,
+                target_language="gu",
+                source_language="en",
+                translated_text="પ્રથમ ભાગ.",
+            ),
+            TranscriptSegmentTranslation(
+                segment_id=segs[1].id,
+                target_language="gu",
+                source_language="en",
+                translated_text="   \t\n",
+            ),
+        ]
+    )
+    db_session.commit()
+
+    expected_detail = {
+        "detail": (
+            "Stored translations are incomplete for this target language. "
+            "Run translation again before exporting."
+        )
+    }
+
+    for target_lang in ("hi", "gu"):
+        for fmt in ("txt", "srt", "vtt"):
+            resp = client.get(
+                f"/recordings/{recording.id}/transcription/export"
+                f"?format={fmt}&target_language={target_lang}",
+                headers=headers,
+            )
+            assert resp.status_code == 409
+            assert resp.json() == expected_detail
+
+
+def test_diarization_api_opt_in_get_patch_compatibility_and_retry(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+):
+    user, headers = authenticated_user
+
+    # 1. Default POST /transcribe leaves enable_diarization=False.
+    rec_default, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Default Diarization Off",
+    )
+    default_resp = client.post(
+        f"/recordings/{rec_default.id}/transcribe",
+        json={"language": "en-IN"},
+        headers=headers,
+    )
+    assert default_resp.status_code == 202
+    assert default_resp.json()["enable_diarization"] is False
+
+    # 2. Opt-in POST /transcribe persists enable_diarization=True.
+    rec_opt_in, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Diarized Standup",
+    )
+    opt_in_resp = client.post(
+        f"/recordings/{rec_opt_in.id}/transcribe",
+        json={"language": "en-IN", "enable_diarization": True},
+        headers=headers,
+    )
+    assert opt_in_resp.status_code == 202
+    assert opt_in_resp.json()["enable_diarization"] is True
+
+    # 3. GET /transcription exposes speaker_label while PATCH preserves 4-field schema.
+    rec_done, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Completed Diarized Call",
+    )
+    tx_done, segs_done = _seed_transcription(
+        db_session,
+        recording_id=rec_done.id,
+        status="completed",
+        enable_diarization=True,
+        full_text="Hello team. Unknown speaker note. Follow up.",
+        segments=[
+            (0.0, 2.0, "Hello team."),
+            (2.5, 4.0, "Unknown speaker note."),
+            (120.0, 123.0, "Follow up."),
+        ],
+    )
+    segs_done[0].speaker_label = "Chunk-1:Guest-1"
+    segs_done[1].speaker_label = None
+    segs_done[2].speaker_label = "Chunk-2:Guest-1"
+    db_session.commit()
+
+    get_done = client.get(
+        f"/recordings/{rec_done.id}/transcription",
+        headers=headers,
+    )
+    assert get_done.status_code == 200
+    done_body = get_done.json()
+    assert done_body["enable_diarization"] is True
+    assert [
+        (seg["text"], seg["speaker_label"]) for seg in done_body["segments"]
+    ] == [
+        ("Hello team.", "Chunk-1:Guest-1"),
+        ("Unknown speaker note.", None),
+        ("Follow up.", "Chunk-2:Guest-1"),
+    ]
+
+    # PATCH segment text keeps exact 4-field response and retains speaker_label in DB.
+    patch_resp = client.patch(
+        f"/recordings/{rec_done.id}/transcription/segments/{segs_done[0].id}",
+        json={"text": "Hello everyone."},
+        headers=headers,
+    )
+    assert patch_resp.status_code == 200
+    assert patch_resp.json() == {
+        "id": segs_done[0].id,
+        "start_sec": 0.0,
+        "end_sec": 2.0,
+        "text": "Hello everyone.",
+    }
+    db_session.expire_all()
+    assert (
+        db_session.query(TranscriptSegment)
+        .filter(TranscriptSegment.id == segs_done[0].id)
+        .one()
+        .speaker_label
+        == "Chunk-1:Guest-1"
+    )
+
+    # Standard TXT / SRT exports omit speaker prefixes.
+    srt_resp = client.get(
+        f"/recordings/{rec_done.id}/transcription/export?format=srt",
+        headers=headers,
+    )
+    assert srt_resp.status_code == 200
+    assert "Chunk-1:Guest-1" not in srt_resp.text
+    assert "00:00:00,000 --> 00:00:02,000\nHello everyone." in srt_resp.text
+
+    # 4. Retry on failed diarized job clears old segments/labels while preserving opt-in flag.
+    rec_retry, _ = _seed_recording(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        title="Failed Diarized Retry",
+    )
+    tx_failed, failed_segs = _seed_transcription(
+        db_session,
+        recording_id=rec_retry.id,
+        status="failed",
+        enable_diarization=True,
+        language="hi-IN",
+        error_message="Azure error",
+        segments=[(0.0, 1.5, "Stale line.")],
+    )
+    failed_segs[0].speaker_label = "Guest-1"
+    tx_failed.total_chunks = 3
+    tx_failed.completed_chunks = 1
+    tx_failed.last_completed_chunk = 0
+    tx_failed.heartbeat_at = datetime(2026, 3, 5, 10, 5, 0, tzinfo=timezone.utc)
+    db_session.commit()
+
+    retry_resp = client.post(
+        f"/recordings/{rec_retry.id}/transcription/retry",
+        headers=headers,
+    )
+    assert retry_resp.status_code == 202
+    retry_body = retry_resp.json()
+    assert retry_body["enable_diarization"] is True
+    assert retry_body["status"] == "pending"
+    assert retry_body["language"] is None
+    assert retry_body["segments"] == []
+    db_session.expire_all()
+    refreshed_failed = (
+        db_session.query(Transcription).filter(Transcription.id == tx_failed.id).one()
+    )
+    assert refreshed_failed.enable_diarization is True
+    assert refreshed_failed.language is None
+    assert refreshed_failed.total_chunks == 0
+    assert refreshed_failed.completed_chunks == 0
+    assert refreshed_failed.last_completed_chunk is None
+    assert refreshed_failed.heartbeat_at is None
+    assert refreshed_failed.segments == []

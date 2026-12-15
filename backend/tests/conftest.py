@@ -3,13 +3,16 @@
 import os
 from itertools import count
 from urllib.parse import urlsplit
-
+from pathlib import Path
+from dotenv import load_dotenv
 import pytest
 
 EXPECTED_TEST_DB_NAME = "voicenote_test"
 APP_TABLES = (
     "knowledge_chunks",
+    "action_items",
     "note_tags",
+    "transcript_segment_translations",
     "transcript_segments",
     "transcriptions",
     "notes",
@@ -17,7 +20,9 @@ APP_TABLES = (
     "recordings",
     "users",
 )
-
+# Load the dedicated test environment before validating the database URL.
+TEST_ENV_FILE = Path(__file__).resolve().parents[1] / ".env.test"
+load_dotenv(TEST_ENV_FILE, override=False)
 
 def _validate_test_database_url(raw_url: str | None) -> str:
     """Validate that TEST_DATABASE_URL is explicitly set and targets voicenote_test."""
@@ -154,6 +159,11 @@ def block_external_azure_calls(monkeypatch):
     monkeypatch.setattr(speechsdk, "SpeechConfig", _blocked_speech)
     monkeypatch.setattr(speechsdk, "SpeechRecognizer", _blocked_speech)
     monkeypatch.setattr(speechsdk, "SpeechSynthesizer", _blocked_speech)
+    monkeypatch.setattr(
+        speechsdk.transcription,
+        "ConversationTranscriber",
+        _blocked_speech,
+    )
     monkeypatch.setattr(azure_translation_service, "urlopen", _blocked_translator)
 
 

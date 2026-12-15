@@ -1,4 +1,5 @@
 
+import hashlib
 import logging
 import shutil
 import threading
@@ -17,9 +18,16 @@ from app.db import SessionLocal
 from app.models.recording import Recording
 from app.models.transcription import Transcription
 from app.models.transcript_segment import TranscriptSegment
+from app.core.transcription_languages import (
+    CODE_MIXED_LANGUAGE_CANDIDATES,
+    normalize_transcription_language,
+)
 from app.services.audio_chunking_service import split_audio_into_chunks
 from app.services.audio_processing import convert_to_wav
-from app.services.azure_speech_service import transcribe_audio
+from app.services.azure_speech_service import (
+    transcribe_audio,
+    transcribe_audio_with_diarization,
+)
 
 
 logging.basicConfig(
@@ -259,7 +267,7 @@ class _Heartbeat:
 
 def _load_claimed_job(
     transcription_id: int,
-) -> tuple[str, str | None, datetime, int, int] | None:
+) -> tuple[str, str | None, datetime, int, int, bool] | None:
     """Load job metadata using a short-lived database session."""
 
     db = SessionLocal()
@@ -300,6 +308,7 @@ def _load_claimed_job(
             _as_utc(transcription.processing_started_at),
             transcription.completed_chunks or 0,
             transcription.total_chunks or 0,
+            bool(transcription.enable_diarization),
         )
 
     except Exception:
@@ -317,6 +326,29 @@ def _load_claimed_job(
 # ---------------------------------------------------------------------
 # Transcript indexing
 # ---------------------------------------------------------------------
+
+def _format_chunk_speaker_label(
+    raw_speaker_id: object,
+    *,
+    chunk_index: int,
+    total_chunks: int,
+) -> str | None:
+    """Normalize speaker IDs and namespace multi-chunk labels without collisions."""
+    if not isinstance(raw_speaker_id, str):
+        return None
+    cleaned = raw_speaker_id.strip()
+    if not cleaned or cleaned.lower() == "unknown":
+        return None
+
+    max_length = 64
+    label = f"Chunk-{chunk_index + 1}:{cleaned}" if total_chunks > 1 else cleaned
+    if len(label) <= max_length:
+        return label
+
+    digest = hashlib.sha256(label.encode("utf-8")).hexdigest()[:8]
+    prefix_len = max_length - len(digest) - 1
+    return f"{label[:prefix_len]}-{digest}"
+
 
 def _index_completed_transcript(recording_id: int):
     """Index a completed transcript independently of completion persistence."""
@@ -396,12 +428,23 @@ def _persist_completion(
         db.flush()
 
         for segment in result["segments"]:
+            raw_speaker = (
+                segment.get("speaker_label")
+                if "speaker_label" in segment
+                else segment.get("speaker_id")
+            )
+            speaker_label = _format_chunk_speaker_label(
+                raw_speaker,
+                chunk_index=0,
+                total_chunks=1,
+            )
             db.add(
                 TranscriptSegment(
                     transcription_id=transcription.id,
                     start_sec=segment["start"],
                     end_sec=segment["end"],
                     text=segment["text"],
+                    speaker_label=speaker_label,
                 )
             )
 
@@ -556,6 +599,7 @@ def _persist_chunk_checkpoint(
                     start_sec=segment["start"],
                     end_sec=segment["end"],
                     text=segment["text"],
+                    speaker_label=segment.get("speaker_label"),
                 )
             )
 
@@ -567,7 +611,17 @@ def _persist_chunk_checkpoint(
             )
 
         if language:
-            transcription.language = language
+            normalized_requested = normalize_transcription_language(
+                transcription.requested_language
+            )
+            if (
+                normalized_requested in CODE_MIXED_LANGUAGE_CANDIDATES
+                and transcription.language
+                and transcription.language != language
+            ):
+                transcription.language = normalized_requested
+            else:
+                transcription.language = language
 
         transcription.total_chunks = total_chunks
         transcription.completed_chunks = expected_index + 1
@@ -741,6 +795,7 @@ def process_transcription(transcription_id: int):
         claimed_lease,
         completed_chunks,
         previous_total_chunks,
+        enable_diarization,
     ) = claimed
 
     # Clear stale transcript data only for a fresh attempt.
@@ -830,10 +885,16 @@ def process_transcription(transcription_id: int):
                 )
                 return
 
-            chunk_result = transcribe_audio(
-                audio_file_path=str(chunk["file_path"]),
-                language=requested_language,
-            )
+            if enable_diarization:
+                chunk_result = transcribe_audio_with_diarization(
+                    audio_file_path=str(chunk["file_path"]),
+                    language=requested_language,
+                )
+            else:
+                chunk_result = transcribe_audio(
+                    audio_file_path=str(chunk["file_path"]),
+                    language=requested_language,
+                )
 
             if heartbeat.is_lease_lost():
                 logger.warning(
@@ -849,6 +910,15 @@ def process_transcription(transcription_id: int):
             adjusted_segments = []
 
             for segment in chunk_result.get("segments", []):
+                speaker_label = (
+                    _format_chunk_speaker_label(
+                        segment.get("speaker_id"),
+                        chunk_index=chunk_index,
+                        total_chunks=total_chunks,
+                    )
+                    if enable_diarization
+                    else None
+                )
                 adjusted_segments.append({
                     "start": round(
                         chunk_start + float(segment["start"]),
@@ -859,6 +929,7 @@ def process_transcription(transcription_id: int):
                         3,
                     ),
                     "text": segment["text"],
+                    "speaker_label": speaker_label,
                 })
 
             chunk_text = chunk_result.get("full_text") or " ".join(

@@ -544,3 +544,406 @@ def test_auto_detect_language_prefers_first_recognized_segment_and_fallbacks(mon
 
     result_manual = azure_speech_service.transcribe_audio("C:/virtual/silent.wav", language="hi-IN")
     assert result_manual["language"] == "hi-IN"
+
+
+def _build_code_mixed_and_diarization_fake_sdk(
+    *,
+    actions=None,
+    reject_candidate_list: bool = False,
+    start_error: Exception | None = None,
+    stop_error: Exception | None = None,
+):
+    """Build fake SDK supporting v2 endpoint SpeechConfig, PropertyId dict extraction, and ConversationTranscriber."""
+    import azure.cognitiveservices.speech as real_speechsdk
+
+    fake_sdk, state = _build_fake_speechsdk(
+        actions=actions,
+        start_error=start_error,
+        stop_error=stop_error,
+    )
+    state["auto_detect_languages"] = []
+    state["transcribers"] = []
+
+    class _FakeEndpointAwareSpeechConfig:
+        def __init__(
+            self,
+            *,
+            subscription: str | None = None,
+            region: str | None = None,
+            endpoint: str | None = None,
+        ) -> None:
+            if endpoint is not None and region is not None:
+                raise ValueError(
+                    "cannot construct SpeechConfig with both region and endpoint or host information"
+                )
+            self.subscription = subscription
+            self.region = region
+            self.endpoint = endpoint
+            self.speech_recognition_language = None
+            self.properties = {}
+            state["speech_configs"].append(self)
+
+        def set_property(self, prop_id, value) -> None:
+            self.properties[prop_id] = value
+
+    class _FakePropertyIdWithLid:
+        SpeechServiceResponse_PostProcessingOption = (
+            real_speechsdk.PropertyId.SpeechServiceResponse_PostProcessingOption
+        )
+        SpeechServiceConnection_LanguageIdMode = (
+            real_speechsdk.PropertyId.SpeechServiceConnection_LanguageIdMode
+        )
+        SpeechServiceConnection_AutoDetectSourceLanguageResult = (
+            real_speechsdk.PropertyId.SpeechServiceConnection_AutoDetectSourceLanguageResult
+        )
+
+    class _FakeCandidateAutoDetectConfig:
+        def __init__(self, languages=None) -> None:
+            if reject_candidate_list and languages is not None:
+                raise TypeError("Candidate languages unsupported")
+            state["auto_detect_calls"] += 1
+            state["auto_detect_languages"].append(languages)
+
+    class _FakeAsyncOp:
+        def __init__(self, fn) -> None:
+            self._fn = fn
+
+        def get(self):
+            return self._fn()
+
+    class _FakeConversationTranscriber:
+        def __init__(
+            self,
+            *,
+            speech_config,
+            audio_config,
+            auto_detect_source_language_config=None,
+        ) -> None:
+            self.speech_config = speech_config
+            self.audio_config = audio_config
+            self.auto_detect_source_language_config = auto_detect_source_language_config
+            self.transcribed = _FakeSignal()
+            self.canceled = _FakeSignal()
+            self.session_stopped = _FakeSignal()
+            state["transcribers"].append(self)
+
+        def start_transcribing_async(self):
+            def _run_start():
+                state["start_calls"] += 1
+                if start_error is not None:
+                    raise start_error
+                if actions:
+                    actions(self)
+
+            return _FakeAsyncOp(_run_start)
+
+        def stop_transcribing_async(self):
+            def _run_stop():
+                state["stop_calls"] += 1
+                if stop_error is not None:
+                    raise stop_error
+
+            return _FakeAsyncOp(_run_stop)
+
+    fake_sdk.SpeechConfig = _FakeEndpointAwareSpeechConfig
+    fake_sdk.PropertyId = _FakePropertyIdWithLid
+    fake_sdk.AutoDetectSourceLanguageResult = real_speechsdk.AutoDetectSourceLanguageResult
+    fake_sdk.languageconfig.AutoDetectSourceLanguageConfig = _FakeCandidateAutoDetectConfig
+    fake_sdk.transcription = SimpleNamespace(
+        ConversationTranscriber=_FakeConversationTranscriber,
+    )
+    return fake_sdk, state
+
+
+@pytest.mark.parametrize(
+    ("requested_lang", "canonical_lang", "expected_candidates", "second_locale", "second_text"),
+    [
+        ("hi-en", "hi-en", ["hi-IN", "en-IN"], "hi-IN", "Kal meeting rakhte hain."),
+        ("en-hi", "hi-en", ["hi-IN", "en-IN"], "hi-IN", "Kal meeting rakhte hain."),
+        ("gu-en", "gu-en", ["gu-IN", "en-IN"], "gu-IN", "Aaje review complete karishu."),
+        ("en-gu", "gu-en", ["gu-IN", "en-IN"], "gu-IN", "Aaje review complete karishu."),
+    ],
+)
+def test_code_mixed_recognition_sets_continuous_lid_and_preserves_timestamps(
+    monkeypatch,
+    requested_lang,
+    canonical_lang,
+    expected_candidates,
+    second_locale,
+    second_text,
+):
+    monkeypatch.setattr(settings, "AZURE_SPEECH_KEY", "test-speech-key")
+    monkeypatch.setattr(settings, "AZURE_SPEECH_REGION", "centralindia")
+
+    def _emit_mixed(recognizer):
+        import azure.cognitiveservices.speech as real_speechsdk
+
+        lang_prop = real_speechsdk.PropertyId.SpeechServiceConnection_AutoDetectSourceLanguageResult
+        recognizer.recognized.emit(
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    reason="RecognizedSpeech",
+                    offset=5_000_000,
+                    duration=20_000_000,
+                    text="Let's start the standup.",
+                    properties={lang_prop: "en-IN"},
+                )
+            )
+        )
+        recognizer.recognized.emit(
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    reason="RecognizedSpeech",
+                    offset=30_000_000,
+                    duration=25_000_000,
+                    text=second_text,
+                    properties={lang_prop: second_locale},
+                )
+            )
+        )
+        # Unknown detected language on a segment must not pollute detected_languages.
+        recognizer.recognized.emit(
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    reason="RecognizedSpeech",
+                    offset=60_000_000,
+                    duration=10_000_000,
+                    text="Okay.",
+                    properties={lang_prop: "Unknown"},
+                )
+            )
+        )
+        recognizer.session_stopped.emit(SimpleNamespace())
+
+    fake_sdk, state = _build_code_mixed_and_diarization_fake_sdk(actions=_emit_mixed)
+    monkeypatch.setattr(azure_speech_service, "speechsdk", fake_sdk)
+
+    result = azure_speech_service.transcribe_audio(
+        "C:/virtual/codemix.wav",
+        language=requested_lang,
+    )
+
+    speech_cfg = state["speech_configs"][0]
+    assert speech_cfg.endpoint == "wss://centralindia.stt.speech.microsoft.com/speech/universal/v2"
+    assert speech_cfg.subscription == "test-speech-key"
+    assert speech_cfg.region is None
+    assert fake_sdk.PropertyId.SpeechServiceResponse_PostProcessingOption not in speech_cfg.properties
+    assert speech_cfg.properties[fake_sdk.PropertyId.SpeechServiceConnection_LanguageIdMode] == "Continuous"
+    assert state["auto_detect_languages"] == [expected_candidates]
+    assert result["language"] == canonical_lang
+    assert result["detected_languages"] == sorted(["en-IN", second_locale])
+    assert result["full_text"] == f"Let's start the standup. {second_text} Okay."
+    assert result["segments"] == [
+        {
+            "start": 0.5,
+            "end": 2.5,
+            "text": "Let's start the standup.",
+            "language": "en-IN",
+        },
+        {
+            "start": 3.0,
+            "end": 5.5,
+            "text": second_text,
+            "language": second_locale,
+        },
+        {
+            "start": 6.0,
+            "end": 7.0,
+            "text": "Okay.",
+            "language": None,
+        },
+    ]
+
+
+def test_code_mixed_single_language_detected_honest_reporting_and_errors(monkeypatch):
+    monkeypatch.setattr(settings, "AZURE_SPEECH_KEY", "test-speech-key")
+    monkeypatch.setattr(settings, "AZURE_SPEECH_REGION", "centralindia")
+
+    def _emit_only_english(recognizer):
+        import azure.cognitiveservices.speech as real_speechsdk
+
+        lang_prop = real_speechsdk.PropertyId.SpeechServiceConnection_AutoDetectSourceLanguageResult
+        recognizer.recognized.emit(
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    reason="RecognizedSpeech",
+                    offset=0,
+                    duration=10_000_000,
+                    text="English only segment.",
+                    properties={lang_prop: "en-IN"},
+                )
+            )
+        )
+        recognizer.session_stopped.emit(SimpleNamespace())
+
+    fake_sdk, state = _build_code_mixed_and_diarization_fake_sdk(actions=_emit_only_english)
+    monkeypatch.setattr(azure_speech_service, "speechsdk", fake_sdk)
+
+    single_result = azure_speech_service.transcribe_audio("C:/virtual/en_only.wav", language="hi-en")
+    assert single_result["language"] == "en-IN"
+    assert single_result["detected_languages"] == ["en-IN"]
+    assert state["speech_configs"][0].endpoint == (
+        "wss://centralindia.stt.speech.microsoft.com/speech/universal/v2"
+    )
+
+    # Open-range auto-detect preserves subscription+region + PostRefinement and omits LanguageIdMode.
+    def _emit_open_range(recognizer):
+        import azure.cognitiveservices.speech as real_speechsdk
+
+        lang_prop = real_speechsdk.PropertyId.SpeechServiceConnection_AutoDetectSourceLanguageResult
+        recognizer.recognized.emit(
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    reason="RecognizedSpeech",
+                    offset=0,
+                    duration=10_000_000,
+                    text="Namaste.",
+                    properties={lang_prop: "hi-IN"},
+                )
+            )
+        )
+        recognizer.session_stopped.emit(SimpleNamespace())
+
+    open_sdk, open_state = _build_code_mixed_and_diarization_fake_sdk(actions=_emit_open_range)
+    monkeypatch.setattr(azure_speech_service, "speechsdk", open_sdk)
+    open_result = azure_speech_service.transcribe_audio("C:/virtual/open.wav", language=None)
+    assert open_result["language"] == "hi-IN"
+    assert open_state["speech_configs"][0].region == "centralindia"
+    assert open_state["speech_configs"][0].endpoint is None
+    assert (
+        open_state["speech_configs"][0].properties[
+            open_sdk.PropertyId.SpeechServiceResponse_PostProcessingOption
+        ]
+        == "PostRefinement"
+    )
+    assert (
+        open_sdk.PropertyId.SpeechServiceConnection_LanguageIdMode
+        not in open_state["speech_configs"][0].properties
+    )
+    assert open_state["auto_detect_languages"] == [None]
+
+    unsupported_sdk, _ = _build_code_mixed_and_diarization_fake_sdk(reject_candidate_list=True)
+    monkeypatch.setattr(azure_speech_service, "speechsdk", unsupported_sdk)
+    with pytest.raises(RuntimeError, match="candidate-list language detection"):
+        azure_speech_service.transcribe_audio("C:/virtual/bad.wav", language="hi-en")
+
+
+def test_conversation_transcriber_diarization_collects_speakers_and_guards_network(
+    monkeypatch,
+    capsys,
+    caplog,
+):
+    # Without mocking, autouse guard must block ConversationTranscriber.
+    monkeypatch.setattr(settings, "AZURE_SPEECH_KEY", "test-speech-key")
+    monkeypatch.setattr(settings, "AZURE_SPEECH_REGION", "centralindia")
+    with pytest.raises(RuntimeError, match="Real Azure Speech SDK calls are disabled"):
+        azure_speech_service.transcribe_audio_with_diarization("dummy.wav", language="en-IN")
+
+    secret_text = "Confidential salary discussion"
+
+    def _emit_diarized(transcriber):
+        import azure.cognitiveservices.speech as real_speechsdk
+
+        lang_prop = real_speechsdk.PropertyId.SpeechServiceConnection_AutoDetectSourceLanguageResult
+        transcriber.transcribed.emit(
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    reason="RecognizedSpeech",
+                    offset=0,
+                    duration=15_000_000,
+                    text="Welcome everyone.",
+                    speaker_id="Guest-1",
+                    properties={lang_prop: "en-IN"},
+                )
+            )
+        )
+        transcriber.transcribed.emit(
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    reason="RecognizedSpeech",
+                    offset=20_000_000,
+                    duration=20_000_000,
+                    text=secret_text,
+                    speaker_id="Guest-2",
+                    properties={lang_prop: "hi-IN"},
+                )
+            )
+        )
+        transcriber.transcribed.emit(
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    reason="RecognizedSpeech",
+                    offset=45_000_000,
+                    duration=10_000_000,
+                    text="Sounds good.",
+                    speaker_id="Unknown",
+                    properties={lang_prop: "en-IN"},
+                )
+            )
+        )
+        transcriber.session_stopped.emit(SimpleNamespace())
+
+    fake_sdk, state = _build_code_mixed_and_diarization_fake_sdk(actions=_emit_diarized)
+    monkeypatch.setattr(azure_speech_service, "speechsdk", fake_sdk)
+
+    with caplog.at_level("DEBUG"):
+        diarized = azure_speech_service.transcribe_audio_with_diarization(
+            "C:/virtual/meeting.wav",
+            language="hi-en",
+        )
+
+    assert state["start_calls"] == 1
+    assert state["stop_calls"] == 1
+    assert len(state["transcribers"]) == 1
+    assert diarized["language"] == "hi-en"
+    assert diarized["speakers"] == ["Guest-1", "Guest-2"]
+    assert diarized["detected_languages"] == ["en-IN", "hi-IN"]
+    assert diarized["segments"] == [
+        {
+            "start": 0.0,
+            "end": 1.5,
+            "text": "Welcome everyone.",
+            "language": "en-IN",
+            "speaker_id": "Guest-1",
+        },
+        {
+            "start": 2.0,
+            "end": 4.0,
+            "text": secret_text,
+            "language": "hi-IN",
+            "speaker_id": "Guest-2",
+        },
+        {
+            "start": 4.5,
+            "end": 5.5,
+            "text": "Sounds good.",
+            "language": "en-IN",
+            "speaker_id": None,
+        },
+    ]
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert secret_text not in caplog.text
+
+
+def test_extract_detected_language_supports_real_sdk_properties_and_fallbacks(monkeypatch):
+    import azure.cognitiveservices.speech as real_speechsdk
+
+    lang_prop = real_speechsdk.PropertyId.SpeechServiceConnection_AutoDetectSourceLanguageResult
+    monkeypatch.setattr(azure_speech_service, "speechsdk", real_speechsdk)
+
+    # 1. Real RecognitionResult-style dict properties + real AutoDetectSourceLanguageResult
+    dict_result = SimpleNamespace(properties={lang_prop: "gu-IN"})
+    assert real_speechsdk.AutoDetectSourceLanguageResult(dict_result).language == "gu-IN"
+    assert azure_speech_service._extract_detected_language(dict_result) == "gu-IN"
+
+    # 2. Empty/Unknown values normalize cleanly to None without crashing
+    assert azure_speech_service._extract_detected_language(SimpleNamespace(properties={lang_prop: "Unknown"})) is None
+    assert azure_speech_service._extract_detected_language(SimpleNamespace(properties={})) is None
+
+    # 3. PropertyCollection-style get_property() fallback
+    class _PropBag:
+        def get_property(self, prop_id):
+            return "hi-IN" if prop_id == lang_prop else ""
+
+    assert azure_speech_service._extract_detected_language(SimpleNamespace(properties=_PropBag())) == "hi-IN"

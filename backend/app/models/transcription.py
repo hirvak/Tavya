@@ -2,12 +2,14 @@
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     String,
     Integer,
     Text,
     DateTime,
     ForeignKey,
     Float,
+    false,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -33,6 +35,13 @@ class Transcription(Base):
     requested_language: Mapped[str | None] = mapped_column(
         String(10),
         nullable=True,
+    )
+
+    enable_diarization: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
     )
 
     language: Mapped[str | None] = mapped_column(

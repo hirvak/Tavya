@@ -33,6 +33,7 @@ def _create_recording_and_job(
     error_message: str | None = None,
     full_text: str | None = None,
     retry_count: int = 0,
+    enable_diarization: bool = False,
     segments: list[tuple[float, float, str]] | None = None,
     write_audio_file: bool = True,
 ) -> tuple[Recording, Transcription, Path]:
@@ -57,6 +58,7 @@ def _create_recording_and_job(
     transcription = Transcription(
         recording_id=recording.id,
         requested_language=requested_language,
+        enable_diarization=enable_diarization,
         status=status,
         created_at=created_at or datetime(2026, 3, 1, 10, 0, 0, tzinfo=timezone.utc),
         processing_started_at=processing_started_at,
@@ -1509,3 +1511,475 @@ def test_w22_process_transcription_rejects_symlink_escape(
     assert updated.status == "failed"
     assert updated.error_message == "Transcription failed due to an internal processing error."
     assert _processing_temp_files(temp_audio_storage) == []
+
+
+def test_w25_process_transcription_code_mixed_across_chunks_preserves_language(
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, _ = authenticated_user
+    _, job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        requested_language="hi-en",
+    )
+
+    def _mock_convert(*, source_path, output_path):
+        Path(output_path).write_bytes(b"RIFFmock-wav")
+        return Path(output_path)
+
+    def _mock_two_chunks(audio_file_path, output_dir, chunk_duration=None):
+        chunk_dir = Path(output_dir)
+        chunk_dir.mkdir(parents=True, exist_ok=True)
+        c0 = chunk_dir / "chunk_0000.wav"
+        c1 = chunk_dir / "chunk_0001.wav"
+        c0.write_bytes(b"RIFFchunk0")
+        c1.write_bytes(b"RIFFchunk1")
+        return [
+            {"chunk_index": 0, "start_sec": 0.0, "end_sec": 120.0, "file_path": str(c0)},
+            {"chunk_index": 1, "start_sec": 120.0, "end_sec": 240.0, "file_path": str(c1)},
+        ]
+
+    chunk_calls: list[str | None] = []
+
+    def _mock_transcribe(*, audio_file_path, language):
+        chunk_calls.append(language)
+        if Path(audio_file_path).name == "chunk_0000.wav":
+            return {
+                "language": "en-IN",
+                "detected_languages": ["en-IN"],
+                "full_text": "Good morning team.",
+                "segments": [{"start": 1.0, "end": 3.0, "text": "Good morning team."}],
+            }
+        return {
+            "language": "hi-IN",
+            "detected_languages": ["hi-IN"],
+            "full_text": "Aaj roadmap final karte hain.",
+            "segments": [{"start": 2.0, "end": 5.5, "text": "Aaj roadmap final karte hain."}],
+        }
+
+    monkeypatch.setattr("app.worker.transcription_worker.convert_to_wav", _mock_convert)
+    monkeypatch.setattr("app.worker.transcription_worker.split_audio_into_chunks", _mock_two_chunks)
+    monkeypatch.setattr("app.worker.transcription_worker.transcribe_audio", _mock_transcribe)
+
+    claimed_id = claim_next_job()
+    assert claimed_id == job.id
+    process_transcription(claimed_id)
+
+    assert chunk_calls == ["hi-en", "hi-en"]
+    db_session.expire_all()
+    updated = db_session.query(Transcription).filter(Transcription.id == job.id).one()
+    assert updated.status == "completed"
+    assert updated.language == "hi-en"
+    assert updated.total_chunks == 2
+    assert updated.completed_chunks == 2
+    assert [(s.start_sec, s.end_sec, s.text) for s in updated.segments] == [
+        (1.0, 3.0, "Good morning team."),
+        (122.0, 125.5, "Aaj roadmap final karte hain."),
+    ]
+
+
+def test_w26_diarization_disabled_uses_standard_path_and_stores_null_speaker_labels(
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, _ = authenticated_user
+    _, job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        requested_language="en-IN",
+        enable_diarization=False,
+    )
+
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.convert_to_wav",
+        lambda *, source_path, output_path: (
+            Path(output_path).write_bytes(b"RIFFwav") or Path(output_path)
+        ),
+    )
+
+    standard_calls = []
+
+    def _mock_standard(*, audio_file_path, language):
+        standard_calls.append(language)
+        return {
+            "language": "en-IN",
+            "detected_languages": ["en-IN"],
+            "full_text": "Standard path only.",
+            "segments": [{"start": 0.0, "end": 2.0, "text": "Standard path only."}],
+        }
+
+    monkeypatch.setattr("app.worker.transcription_worker.transcribe_audio", _mock_standard)
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.transcribe_audio_with_diarization",
+        lambda **kwargs: (_ for _ in ()).throw(
+            AssertionError("ConversationTranscriber must not run when disabled")
+        ),
+    )
+
+    claimed_id = claim_next_job()
+    assert claimed_id == job.id
+    process_transcription(claimed_id)
+
+    assert standard_calls == ["en-IN"]
+    db_session.expire_all()
+    updated = db_session.query(Transcription).filter(Transcription.id == job.id).one()
+    assert updated.status == "completed"
+    assert updated.enable_diarization is False
+    assert [(s.text, s.speaker_label) for s in updated.segments] == [
+        ("Standard path only.", None),
+    ]
+
+
+def test_w27_diarization_enabled_single_chunk_stores_azure_labels_and_null_for_unknown(
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, _ = authenticated_user
+    _, job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        requested_language="en-IN",
+        enable_diarization=True,
+    )
+
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.convert_to_wav",
+        lambda *, source_path, output_path: (
+            Path(output_path).write_bytes(b"RIFFwav") or Path(output_path)
+        ),
+    )
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.transcribe_audio",
+        lambda **kwargs: (_ for _ in ()).throw(
+            AssertionError("Standard transcribe_audio must not run when diarization is enabled")
+        ),
+    )
+
+    diarized_calls = []
+
+    def _mock_diarized(*, audio_file_path, language):
+        diarized_calls.append(language)
+        return {
+            "language": "en-IN",
+            "detected_languages": ["en-IN"],
+            "speakers": ["Guest-1", "Guest-2"],
+            "full_text": "Intro unclear. Agenda check. Sounds right.",
+            "segments": [
+                {"start": 0.0, "end": 1.5, "text": "Intro unclear.", "speaker_id": "Unknown"},
+                {"start": 1.6, "end": 3.5, "text": "Agenda check.", "speaker_id": "Guest-1"},
+                {"start": 4.0, "end": 5.5, "text": "Sounds right.", "speaker_id": "Guest-2"},
+                {"start": 6.0, "end": 7.0, "text": "Trailing note.", "speaker_id": ""},
+            ],
+        }
+
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.transcribe_audio_with_diarization",
+        _mock_diarized,
+    )
+
+    claimed_id = claim_next_job()
+    assert claimed_id == job.id
+    process_transcription(claimed_id)
+
+    assert diarized_calls == ["en-IN"]
+    db_session.expire_all()
+    updated = db_session.query(Transcription).filter(Transcription.id == job.id).one()
+    assert updated.status == "completed"
+    assert updated.enable_diarization is True
+    assert [(s.start_sec, s.end_sec, s.text, s.speaker_label) for s in updated.segments] == [
+        (0.0, 1.5, "Intro unclear.", None),
+        (1.6, 3.5, "Agenda check.", "Guest-1"),
+        (4.0, 5.5, "Sounds right.", "Guest-2"),
+        (6.0, 7.0, "Trailing note.", None),
+    ]
+
+
+def test_w28_diarization_multi_chunk_namespaces_labels_and_preserves_across_checkpoint_recovery(
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, _ = authenticated_user
+    _, job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        requested_language="en-IN",
+        enable_diarization=True,
+    )
+
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.convert_to_wav",
+        lambda *, source_path, output_path: (
+            Path(output_path).write_bytes(b"RIFFwav") or Path(output_path)
+        ),
+    )
+
+    def _mock_two_chunks(audio_file_path, output_dir, chunk_duration=None):
+        chunk_dir = Path(output_dir)
+        chunk_dir.mkdir(parents=True, exist_ok=True)
+        c0 = chunk_dir / "chunk_0000.wav"
+        c1 = chunk_dir / "chunk_0001.wav"
+        c0.write_bytes(b"RIFFc0")
+        c1.write_bytes(b"RIFFc1")
+        return [
+            {"chunk_index": 0, "start_sec": 0.0, "end_sec": 120.0, "file_path": str(c0)},
+            {"chunk_index": 1, "start_sec": 120.0, "end_sec": 240.0, "file_path": str(c1)},
+        ]
+
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.split_audio_into_chunks",
+        _mock_two_chunks,
+    )
+
+    attempt = {"chunk1_should_fail": True}
+    calls: list[str] = []
+
+    def _mock_diarized_chunks(*, audio_file_path, language):
+        name = Path(audio_file_path).name
+        calls.append(name)
+        if name == "chunk_0000.wav":
+            return {
+                "language": "en-IN",
+                "detected_languages": ["en-IN"],
+                "speakers": ["Guest-1", "Guest-2"],
+                "full_text": "Part one. Unclear note. Part two.",
+                "segments": [
+                    {"start": 1.0, "end": 3.0, "text": "Part one.", "speaker_id": "Guest-1"},
+                    {"start": 3.5, "end": 4.5, "text": "Unclear note.", "speaker_id": "Unknown"},
+                    {"start": 5.0, "end": 7.0, "text": "Part two.", "speaker_id": "Guest-2"},
+                ],
+            }
+        if attempt["chunk1_should_fail"]:
+            raise RuntimeError("Transient Azure chunk 2 failure")
+        return {
+            "language": "en-IN",
+            "detected_languages": ["en-IN"],
+            "speakers": ["Guest-1"],
+            "full_text": "Chunk two speaker. Unidentified end.",
+            "segments": [
+                {"start": 2.0, "end": 4.0, "text": "Chunk two speaker.", "speaker_id": "Guest-1"},
+                {"start": 5.0, "end": 6.0, "text": "Unidentified end.", "speaker_id": None},
+            ],
+        }
+
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.transcribe_audio_with_diarization",
+        _mock_diarized_chunks,
+    )
+
+    # Pass 1: Chunk 1 succeeds & checkpoints, Chunk 2 fails.
+    claimed_1 = claim_next_job()
+    assert claimed_1 == job.id
+    process_transcription(claimed_1)
+
+    db_session.expire_all()
+    after_fail = db_session.query(Transcription).filter(Transcription.id == job.id).one()
+    assert after_fail.status == "failed"
+    assert after_fail.completed_chunks == 1
+    assert after_fail.total_chunks == 2
+    assert [(s.text, s.speaker_label) for s in after_fail.segments] == [
+        ("Part one.", "Chunk-1:Guest-1"),
+        ("Unclear note.", None),
+        ("Part two.", "Chunk-1:Guest-2"),
+    ]
+
+    # Simulate stale/pending recovery or requeue preserving chunk-1 checkpoint.
+    after_fail.status = "pending"
+    db_session.commit()
+    attempt["chunk1_should_fail"] = False
+    calls.clear()
+
+    claimed_2 = claim_next_job()
+    assert claimed_2 == job.id
+    process_transcription(claimed_2)
+
+    # Chunk 0 is skipped cleanly; only Chunk 1 runs and namespaces Chunk-2:Guest-1.
+    assert calls == ["chunk_0001.wav"]
+    db_session.expire_all()
+    completed = db_session.query(Transcription).filter(Transcription.id == job.id).one()
+    assert completed.status == "completed"
+    assert completed.completed_chunks == 2
+    assert [(s.start_sec, s.end_sec, s.text, s.speaker_label) for s in completed.segments] == [
+        (1.0, 3.0, "Part one.", "Chunk-1:Guest-1"),
+        (3.5, 4.5, "Unclear note.", None),
+        (5.0, 7.0, "Part two.", "Chunk-1:Guest-2"),
+        (122.0, 124.0, "Chunk two speaker.", "Chunk-2:Guest-1"),
+        (125.0, 126.0, "Unidentified end.", None),
+    ]
+
+
+def test_w29_format_chunk_speaker_label_prevents_collisions_and_keeps_normal_labels():
+    from typing import get_type_hints
+
+    assert transcription_worker._format_chunk_speaker_label(
+        "Guest-1",
+        chunk_index=0,
+        total_chunks=1,
+    ) == "Guest-1"
+    assert transcription_worker._format_chunk_speaker_label(
+        "Guest-1",
+        chunk_index=0,
+        total_chunks=2,
+    ) == "Chunk-1:Guest-1"
+    assert transcription_worker._format_chunk_speaker_label(
+        "Guest-1",
+        chunk_index=1,
+        total_chunks=2,
+    ) == "Chunk-2:Guest-1"
+    assert transcription_worker._format_chunk_speaker_label(
+        "Unknown",
+        chunk_index=1,
+        total_chunks=2,
+    ) is None
+
+    prefix = "speaker_very_long_organization_identifier_" + ("x" * 30)
+    id_a = f"{prefix}_A"
+    id_b = f"{prefix}_B"
+
+    single_a = transcription_worker._format_chunk_speaker_label(id_a, chunk_index=0, total_chunks=1)
+    single_b = transcription_worker._format_chunk_speaker_label(id_b, chunk_index=0, total_chunks=1)
+    assert single_a is not None and single_b is not None
+    assert len(single_a) == 64 and len(single_b) == 64
+    assert single_a != single_b
+    assert single_a == transcription_worker._format_chunk_speaker_label(id_a, chunk_index=0, total_chunks=1)
+
+    multi_a = transcription_worker._format_chunk_speaker_label(id_a, chunk_index=1, total_chunks=3)
+    multi_b = transcription_worker._format_chunk_speaker_label(id_b, chunk_index=1, total_chunks=3)
+    assert multi_a is not None and multi_b is not None
+    assert multi_a.startswith("Chunk-2:") and multi_b.startswith("Chunk-2:")
+    assert len(multi_a) == 64 and len(multi_b) == 64
+    assert multi_a != multi_b
+
+    hints = get_type_hints(transcription_worker._load_claimed_job)
+    assert hints["return"] == (tuple[str, str | None, datetime, int, int, bool] | None)
+
+
+def test_w30_manual_retry_after_partial_multi_chunk_failure_restarts_from_chunk_one(
+    client,
+    db_session,
+    authenticated_user,
+    temp_audio_storage,
+    monkeypatch,
+):
+    user, headers = authenticated_user
+    recording, job, _ = _create_recording_and_job(
+        db_session,
+        user_id=user["id"],
+        temp_audio_storage=temp_audio_storage,
+        requested_language="hi-en",
+        enable_diarization=True,
+    )
+
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.convert_to_wav",
+        lambda *, source_path, output_path: (
+            Path(output_path).write_bytes(b"RIFFwav") or Path(output_path)
+        ),
+    )
+
+    def _mock_two_chunks(audio_file_path, output_dir, chunk_duration=None):
+        chunk_dir = Path(output_dir)
+        chunk_dir.mkdir(parents=True, exist_ok=True)
+        c0 = chunk_dir / "chunk_0000.wav"
+        c1 = chunk_dir / "chunk_0001.wav"
+        c0.write_bytes(b"RIFFc0")
+        c1.write_bytes(b"RIFFc1")
+        return [
+            {"chunk_index": 0, "start_sec": 0.0, "end_sec": 120.0, "file_path": str(c0)},
+            {"chunk_index": 1, "start_sec": 120.0, "end_sec": 240.0, "file_path": str(c1)},
+        ]
+
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.split_audio_into_chunks",
+        _mock_two_chunks,
+    )
+
+    state = {"fail_chunk_2": True, "calls": []}
+
+    def _mock_diarized(*, audio_file_path, language):
+        name = Path(audio_file_path).name
+        state["calls"].append(name)
+        if name == "chunk_0000.wav":
+            return {
+                "language": "en-IN",
+                "detected_languages": ["en-IN"],
+                "speakers": ["Guest-1"],
+                "full_text": "Chunk one recovered.",
+                "segments": [{"start": 1.0, "end": 3.0, "text": "Chunk one recovered.", "speaker_id": "Guest-1"}],
+            }
+        if state["fail_chunk_2"]:
+            raise RuntimeError("Transient chunk 2 failure")
+        return {
+            "language": "hi-IN",
+            "detected_languages": ["hi-IN"],
+            "speakers": ["Guest-2"],
+            "full_text": "Chunk two finished.",
+            "segments": [{"start": 2.0, "end": 4.0, "text": "Chunk two finished.", "speaker_id": "Guest-2"}],
+        }
+
+    monkeypatch.setattr(
+        "app.worker.transcription_worker.transcribe_audio_with_diarization",
+        _mock_diarized,
+    )
+
+    # First run checkpoints Chunk 1 and fails on Chunk 2.
+    assert claim_next_job() == job.id
+    process_transcription(job.id)
+
+    db_session.expire_all()
+    failed = db_session.query(Transcription).filter(Transcription.id == job.id).one()
+    assert failed.status == "failed"
+    assert failed.completed_chunks == 1
+    assert failed.total_chunks == 2
+    assert failed.last_completed_chunk == 0
+    assert failed.language == "en-IN"
+    assert len(failed.segments) == 1
+
+    # Manual retry clears old segments AND resets checkpoint/language counters.
+    retry_resp = client.post(
+        f"/recordings/{recording.id}/transcription/retry",
+        headers=headers,
+    )
+    assert retry_resp.status_code == 202
+
+    db_session.expire_all()
+    retried = db_session.query(Transcription).filter(Transcription.id == job.id).one()
+    assert retried.status == "pending"
+    assert retried.enable_diarization is True
+    assert retried.retry_count == 1
+    assert retried.completed_chunks == 0
+    assert retried.total_chunks == 0
+    assert retried.last_completed_chunk is None
+    assert retried.heartbeat_at is None
+    assert retried.language is None
+    assert retried.segments == []
+
+    # Second run must restart cleanly from Chunk 1, NOT skip Chunk 1.
+    state["fail_chunk_2"] = False
+    state["calls"].clear()
+    assert claim_next_job() == job.id
+    process_transcription(job.id)
+
+    assert state["calls"] == ["chunk_0000.wav", "chunk_0001.wav"]
+    db_session.expire_all()
+    completed = db_session.query(Transcription).filter(Transcription.id == job.id).one()
+    assert completed.status == "completed"
+    assert completed.enable_diarization is True
+    assert completed.language == "hi-en"
+    assert completed.completed_chunks == 2
+    assert [(s.start_sec, s.end_sec, s.text, s.speaker_label) for s in completed.segments] == [
+        (1.0, 3.0, "Chunk one recovered.", "Chunk-1:Guest-1"),
+        (122.0, 124.0, "Chunk two finished.", "Chunk-2:Guest-2"),
+    ]
