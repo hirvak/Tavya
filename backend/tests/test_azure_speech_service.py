@@ -947,3 +947,104 @@ def test_extract_detected_language_supports_real_sdk_properties_and_fallbacks(mo
             return "hi-IN" if prop_id == lang_prop else ""
 
     assert azure_speech_service._extract_detected_language(SimpleNamespace(properties=_PropBag())) == "hi-IN"
+
+
+def test_diarization_single_language_en_in_alternating_same_speaker_and_logging(
+    monkeypatch,
+    capsys,
+    caplog,
+):
+    monkeypatch.setattr(settings, "AZURE_SPEECH_KEY", "test-speech-key")
+    monkeypatch.setattr(settings, "AZURE_SPEECH_REGION", "centralindia")
+
+    secret_alt = "Private alternating conversation text"
+
+    def _emit_alternating(transcriber):
+        events = [
+            (0, 10_000_000, "Hello Sejal here.", "Guest-1"),
+            (15_000_000, 12_000_000, secret_alt, "Guest-2"),
+            (30_000_000, 10_000_000, "Nice to meet you.", "Guest-1"),
+            (45_000_000, 8_000_000, "Brief interjection.", "Unknown"),
+            (55_000_000, 10_000_000, "Likewise.", "Guest-2"),
+        ]
+        for offset, duration, text, speaker_id in events:
+            transcriber.transcribed.emit(
+                SimpleNamespace(
+                    result=SimpleNamespace(
+                        reason="RecognizedSpeech",
+                        offset=offset,
+                        duration=duration,
+                        text=text,
+                        speaker_id=speaker_id,
+                    )
+                )
+            )
+        transcriber.session_stopped.emit(SimpleNamespace())
+
+    alt_sdk, alt_state = _build_code_mixed_and_diarization_fake_sdk(actions=_emit_alternating)
+    monkeypatch.setattr(azure_speech_service, "speechsdk", alt_sdk)
+
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        alt_res = azure_speech_service.transcribe_audio_with_diarization(
+            "C:/virtual/alternating.wav",
+            language="en-IN",
+        )
+
+    speech_cfg = alt_state["speech_configs"][0]
+    transcriber = alt_state["transcribers"][0]
+    assert speech_cfg.subscription == "test-speech-key"
+    assert speech_cfg.region == "centralindia"
+    assert speech_cfg.endpoint is None
+    assert speech_cfg.speech_recognition_language == "en-IN"
+    assert transcriber.auto_detect_source_language_config is None
+    assert alt_res["language"] == "en-IN"
+    assert alt_res["speakers"] == ["Guest-1", "Guest-2"]
+    assert [(s["text"], s["speaker_id"]) for s in alt_res["segments"]] == [
+        ("Hello Sejal here.", "Guest-1"),
+        (secret_alt, "Guest-2"),
+        ("Nice to meet you.", "Guest-1"),
+        ("Brief interjection.", None),
+        ("Likewise.", "Guest-2"),
+    ]
+    assert "5 segments, 2 distinct speakers ['Guest-1', 'Guest-2']" in caplog.text
+    assert secret_alt not in caplog.text
+    assert "Hello Sejal here." not in caplog.text
+    assert "test-speech-key" not in caplog.text
+
+    # Verify same-speaker events preserve Guest-1 -> Guest-1 cleanly.
+    secret_same = "Same speaker sensitive line"
+
+    def _emit_same_speaker(transcriber):
+        for offset, text in [(0, "First sentence."), (20_000_000, secret_same)]:
+            transcriber.transcribed.emit(
+                SimpleNamespace(
+                    result=SimpleNamespace(
+                        reason="RecognizedSpeech",
+                        offset=offset,
+                        duration=10_000_000,
+                        text=text,
+                        speaker_id="Guest-1",
+                    )
+                )
+            )
+        transcriber.session_stopped.emit(SimpleNamespace())
+
+    same_sdk, _ = _build_code_mixed_and_diarization_fake_sdk(actions=_emit_same_speaker)
+    monkeypatch.setattr(azure_speech_service, "speechsdk", same_sdk)
+
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        same_res = azure_speech_service.transcribe_audio_with_diarization(
+            "C:/virtual/same_speaker.wav",
+            language="en-IN",
+        )
+
+    assert same_res["speakers"] == ["Guest-1"]
+    assert [(s["text"], s["speaker_id"]) for s in same_res["segments"]] == [
+        ("First sentence.", "Guest-1"),
+        (secret_same, "Guest-1"),
+    ]
+    assert "2 segments, 1 distinct speakers ['Guest-1']" in caplog.text
+    assert secret_same not in caplog.text
+    assert capsys.readouterr().out == ""

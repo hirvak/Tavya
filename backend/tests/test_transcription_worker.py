@@ -1642,6 +1642,7 @@ def test_w27_diarization_enabled_single_chunk_stores_azure_labels_and_null_for_u
     authenticated_user,
     temp_audio_storage,
     monkeypatch,
+    caplog,
 ):
     user, _ = authenticated_user
     _, job, _ = _create_recording_and_job(
@@ -1689,7 +1690,12 @@ def test_w27_diarization_enabled_single_chunk_stores_azure_labels_and_null_for_u
 
     claimed_id = claim_next_job()
     assert claimed_id == job.id
-    process_transcription(claimed_id)
+    with caplog.at_level("INFO"):
+        process_transcription(claimed_id)
+
+    assert "diarized 4 segments across 2 distinct speakers ['Guest-1', 'Guest-2']" in caplog.text
+    assert "Agenda check." not in caplog.text
+    assert "Sounds right." not in caplog.text
 
     assert diarized_calls == ["en-IN"]
     db_session.expire_all()

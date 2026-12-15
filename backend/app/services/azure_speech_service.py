@@ -241,10 +241,19 @@ def _run_continuous_session(
     if recognition_errors:
         raise RuntimeError(f"Azure Speech recognition failed: {recognition_errors}")
 
-    logger.info(
-        "Azure Speech recognition completed with %s segments",
-        len(segments),
-    )
+    sorted_speakers = sorted(speakers) if include_speakers else []
+    if include_speakers:
+        logger.info(
+            "Azure Speech diarization completed with %s segments, %s distinct speakers %s",
+            len(segments),
+            len(sorted_speakers),
+            sorted_speakers,
+        )
+    else:
+        logger.info(
+            "Azure Speech recognition completed with %s segments",
+            len(segments),
+        )
 
     full_text = " ".join(segment["text"] for segment in segments)
 
@@ -263,7 +272,7 @@ def _run_continuous_session(
         "segments": segments,
     }
     if include_speakers:
-        payload["speakers"] = sorted(speakers)
+        payload["speakers"] = sorted_speakers
     return payload
 
 

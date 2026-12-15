@@ -932,6 +932,24 @@ def process_transcription(transcription_id: int):
                     "speaker_label": speaker_label,
                 })
 
+            if enable_diarization:
+                chunk_speakers = sorted(
+                    {
+                        seg["speaker_label"]
+                        for seg in adjusted_segments
+                        if seg["speaker_label"] is not None
+                    }
+                )
+                logger.info(
+                    "Transcription %s chunk %s/%s diarized %s segments across %s distinct speakers %s",
+                    transcription_id,
+                    chunk_index + 1,
+                    total_chunks,
+                    len(adjusted_segments),
+                    len(chunk_speakers),
+                    chunk_speakers,
+                )
+
             chunk_text = chunk_result.get("full_text") or " ".join(
                 segment["text"]
                 for segment in adjusted_segments
