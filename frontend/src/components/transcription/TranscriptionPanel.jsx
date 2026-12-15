@@ -27,6 +27,7 @@ import {
 } from '../../lib/audio';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
+import { Select } from '../ui/Input';
 import Skeleton from '../ui/Skeleton';
 import { useToast } from '../ui/Toast';
 import AiNotesModal from './AiNotesModal';
@@ -352,10 +353,13 @@ export default function TranscriptionPanel({
     <section
       aria-labelledby="transcription-heading"
       aria-live="polite"
-      className="bg-surface border border-border rounded-xl p-6 sm:p-8 space-y-5"
+      className="bg-surface border border-border rounded-2xl p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-6"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
         <div className="space-y-1">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
+            Speech Workspace
+          </p>
           <h2
             id="transcription-heading"
             className="font-serif text-xl font-semibold text-ink"
@@ -375,7 +379,7 @@ export default function TranscriptionPanel({
                 <span>{languageSummaryLabel}</span>
               </Badge>
               {transcription?.enable_diarization ? (
-                <Badge variant="neutral">
+                <Badge variant="sage">
                   <Users size={14} strokeWidth={1.75} aria-hidden="true" />
                   <span>Speakers</span>
                 </Badge>
@@ -429,29 +433,22 @@ export default function TranscriptionPanel({
             </div>
           ) : null}
 
-          <div className="space-y-4">
+          <div className="bg-sunken/70 border border-border rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-              <div className="flex-1 max-w-xs space-y-1.5">
-                <label
-                  htmlFor="transcription-language"
-                  className="block text-sm font-medium text-ink"
-                >
-                  Spoken language
-                </label>
-                <select
-                  id="transcription-language"
-                  value={selectedLanguage}
-                  onChange={(e) => setSelectedLanguage(e.target.value)}
-                  disabled={isSubmitting}
-                  className="w-full h-10 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent transition-[border-color] duration-150 ease-in-out disabled:bg-sunken disabled:text-ink-muted"
-                >
-                  {TRANSCRIPTION_LANGUAGE_OPTIONS.map((opt) => (
-                    <option key={opt.value || 'auto'} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <Select
+                id="transcription-language"
+                label="Spoken language"
+                value={selectedLanguage}
+                onChange={(e) => setSelectedLanguage(e.target.value)}
+                disabled={isSubmitting}
+                className="flex-1 max-w-xs"
+              >
+                {TRANSCRIPTION_LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.value || 'auto'} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
 
               <Button
                 variant="primary"
@@ -488,7 +485,7 @@ export default function TranscriptionPanel({
       ) : status === 'pending' ? (
         /* State 2: Pending */
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-sunken border border-border rounded-xl p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-sunken/75 border border-border rounded-2xl p-4 sm:p-5">
             <div className="flex items-center gap-3">
               <Loader2
                 size={18}
@@ -565,39 +562,62 @@ export default function TranscriptionPanel({
       ) : status === 'processing' ? (
         /* State 3: Processing */
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-sunken border border-border rounded-xl p-4">
-            <div className="flex items-center gap-3">
-              <Loader2
-                size={18}
-                strokeWidth={1.75}
-                className="animate-spin text-accent shrink-0"
-                aria-hidden="true"
-              />
-              <div>
-                <p className="text-sm font-medium text-ink">Transcribing</p>
-                <p className="text-xs text-ink-secondary">
-                  {hasChunkProgress
-                    ? `Processed ${transcription.completed_chunks} of ${transcription.total_chunks} chunks…`
-                    : 'Converting audio and recognizing speech. Longer recordings run asynchronously in chunks.'}
-                </p>
+          <div className="bg-sunken/75 border border-border rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <Loader2
+                  size={18}
+                  strokeWidth={1.75}
+                  className="animate-spin text-accent shrink-0"
+                  aria-hidden="true"
+                />
+                <div>
+                  <p className="text-sm font-medium text-ink">Transcribing</p>
+                  <p className="text-xs text-ink-secondary">
+                    {hasChunkProgress
+                      ? `Processed ${transcription.completed_chunks} of ${transcription.total_chunks} chunks…`
+                      : 'Converting audio and recognizing speech. Longer recordings run asynchronously in chunks.'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {transcription?.enable_diarization ? (
+                  <Badge variant="sage">
+                    <Users size={12} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Speakers</span>
+                  </Badge>
+                ) : null}
+                {retryCount > 0 ? (
+                  <Badge variant="neutral">
+                    Attempt {retryCount + 1} of {MAX_RETRIES + 1}
+                  </Badge>
+                ) : null}
+                <span className="font-mono text-xs text-ink-muted tabular-nums">
+                  {formatDurationMs(elapsedSeconds * 1000)}
+                </span>
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              {transcription?.enable_diarization ? (
-                <Badge variant="neutral">
-                  <Users size={12} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Speakers</span>
-                </Badge>
-              ) : null}
-              {retryCount > 0 ? (
-                <Badge variant="neutral">
-                  Attempt {retryCount + 1} of {MAX_RETRIES + 1}
-                </Badge>
-              ) : null}
-              <span className="font-mono text-xs text-ink-muted tabular-nums">
-                {formatDurationMs(elapsedSeconds * 1000)}
-              </span>
-            </div>
+
+            {hasChunkProgress ? (
+              <div className="h-1.5 w-full bg-surface border border-border rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-accent transition-[width] duration-300 ease-out"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.max(
+                        6,
+                        Math.round(
+                          (transcription.completed_chunks /
+                            transcription.total_chunks) *
+                            100
+                        )
+                      )
+                    )}%`,
+                  }}
+                />
+              </div>
+            ) : null}
           </div>
 
           {pollingStoppedByErrors || error ? (
@@ -629,7 +649,7 @@ export default function TranscriptionPanel({
         /* State 4: Completed */
         <div className="space-y-6">
           {/* Transcript Actions Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+          <div className="bg-sunken/60 border border-border rounded-2xl p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="primary"
@@ -780,13 +800,15 @@ export default function TranscriptionPanel({
           ) : null}
 
           <div className="space-y-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+            <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
               Full transcript
             </h3>
             {hasTranscriptText ? (
-              <p className="text-base leading-[1.7] text-ink whitespace-pre-wrap break-words">
-                {transcription.full_text}
-              </p>
+              <div className="bg-paper/70 border border-border rounded-2xl p-4 sm:p-5">
+                <p className="text-base leading-[1.75] text-ink whitespace-pre-wrap break-words">
+                  {transcription.full_text}
+                </p>
+              </div>
             ) : (
               <p className="text-sm text-ink-muted italic">
                 No speech was recognized in this recording.
@@ -796,20 +818,20 @@ export default function TranscriptionPanel({
 
           {translationState.activeTranslation?.translated_text &&
           translationDisplayMode !== 'original' ? (
-            <div className="space-y-2 rounded-xl border border-border bg-elevated/60 p-4">
+            <div className="space-y-2 rounded-2xl border border-sage-border bg-sage-soft/55 p-4 sm:p-5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-sage">
                   Translated transcript (
                   {formatTranscriptLanguageLabel(
                     translationState.selectedTargetLanguage
                   )}
                   )
                 </h3>
-                <span className="font-mono text-[11px] text-ink-muted">
+                <Badge variant="sage">
                   {translationState.selectedTargetLanguage}
-                </span>
+                </Badge>
               </div>
-              <p className="text-sm sm:text-base leading-[1.7] text-ink whitespace-pre-wrap break-words">
+              <p className="text-sm sm:text-base leading-[1.75] text-ink whitespace-pre-wrap break-words">
                 {translationState.activeTranslation.translated_text}
               </p>
             </div>

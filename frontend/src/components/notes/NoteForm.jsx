@@ -60,7 +60,7 @@ export default function NoteForm({
       onSubmit={handleSubmit}
       onKeyDown={handleKeyDown}
       noValidate
-      className="bg-surface border border-border rounded-xl p-6 sm:p-8 space-y-6"
+      className="bg-surface border border-border rounded-2xl p-6 sm:p-8 shadow-[var(--shadow-card)] space-y-6"
     >
       <div className="space-y-2">
         <label htmlFor="note-title-input" className="sr-only">
@@ -129,8 +129,8 @@ export default function NoteForm({
       ) : null}
 
       <div className="pt-4 border-t border-border flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
-        <p className="text-xs text-ink-muted">
-          {wordCount} {wordCount === 1 ? 'word' : 'words'} · Press Ctrl+S to save
+        <p className="font-mono text-xs text-ink-muted">
+          {wordCount} {wordCount === 1 ? 'word' : 'words'} · Ctrl+S to save
         </p>
 
         <div className="flex items-center justify-end gap-2">

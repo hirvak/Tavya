@@ -324,19 +324,22 @@ export default function TextToSpeech() {
   }, [activeVoice, sourceLanguage, targetCode]);
 
   return (
-    <div className="max-w-[820px] mx-auto space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-border pb-5">
+    <div className="max-w-[840px] mx-auto space-y-6">
+      <header className="rounded-2xl bg-surface border border-border px-5 py-5 sm:px-7 sm:py-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1.5">
-          <h1 className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink leading-tight">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
+            Audio Studio
+          </p>
+          <h1 className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink tracking-tight leading-tight">
             Text to Speech
           </h1>
-          <p className="text-sm text-ink-secondary">
+          <p className="text-sm text-ink-secondary max-w-xl">
             Translate text across English, Hindi, and Gujarati, synthesize
             natural Azure Neural speech, and save the MP3 to your Audio Library.
           </p>
         </div>
 
-        <Badge variant="neutral" className="self-start sm:self-auto">
+        <Badge variant="sage" className="self-start sm:self-auto shrink-0">
           <Languages size={14} strokeWidth={1.75} aria-hidden="true" />
           <span>Translate + MP3</span>
         </Badge>
@@ -344,7 +347,7 @@ export default function TextToSpeech() {
 
       <form
         onSubmit={handleGenerate}
-        className="bg-surface border border-border rounded-xl p-5 sm:p-6 space-y-6"
+        className="bg-surface border border-border rounded-2xl p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-6"
       >
         {/* Text Editor */}
         <div className="space-y-2">
@@ -470,11 +473,11 @@ export default function TextToSpeech() {
                       aria-pressed={isSelected}
                       onClick={() => setSourceLanguage(opt.value)}
                       className={[
-                        'px-3.5 py-2.5 rounded-lg border text-left transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
+                        'px-3.5 py-2.5 rounded-xl border text-left transition-[color,background-color,border-color,box-shadow] duration-150 ease-in-out cursor-pointer',
                         'disabled:opacity-60 disabled:cursor-not-allowed',
                         isSelected
-                          ? 'bg-accent-soft border-accent text-ink'
-                          : 'bg-sunken/50 border-border text-ink-secondary hover:border-ink-muted hover:text-ink',
+                          ? 'bg-accent-soft border-accent text-ink shadow-[var(--shadow-card)]'
+                          : 'bg-sunken/55 border-border text-ink-secondary hover:border-ink-muted hover:text-ink',
                       ].join(' ')}
                     >
                       <span className="block text-sm font-medium leading-snug">
@@ -509,11 +512,11 @@ export default function TextToSpeech() {
                         aria-pressed={isSelected}
                         onClick={() => handleOutputLanguageChange(lang.locale)}
                         className={[
-                          'px-3.5 py-2.5 rounded-lg border text-left transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
+                          'px-3.5 py-2.5 rounded-xl border text-left transition-[color,background-color,border-color,box-shadow] duration-150 ease-in-out cursor-pointer',
                           'disabled:opacity-60 disabled:cursor-not-allowed',
                           isSelected
-                            ? 'bg-accent-soft border-accent text-ink'
-                            : 'bg-sunken/50 border-border text-ink-secondary hover:border-ink-muted hover:text-ink',
+                            ? 'bg-accent-soft border-accent text-ink shadow-[var(--shadow-card)]'
+                            : 'bg-sunken/55 border-border text-ink-secondary hover:border-ink-muted hover:text-ink',
                         ].join(' ')}
                       >
                         <span className="block text-sm font-medium leading-snug">
@@ -544,12 +547,12 @@ export default function TextToSpeech() {
                       <label
                         key={voice.voice_name}
                         className={[
-                          'flex items-start gap-3 p-3.5 rounded-xl border transition-[color,background-color,border-color] duration-150 ease-in-out',
+                          'flex items-start gap-3 p-3.5 rounded-xl border transition-[color,background-color,border-color,box-shadow] duration-150 ease-in-out',
                           isGenerating
                             ? 'opacity-60 cursor-not-allowed'
                             : 'cursor-pointer',
                           isSelected
-                            ? 'bg-accent-soft border-accent'
+                            ? 'bg-accent-soft border-accent shadow-[var(--shadow-card)]'
                             : 'bg-surface border-border hover:border-ink-muted',
                         ].join(' ')}
                       >
@@ -572,7 +575,7 @@ export default function TextToSpeech() {
                             <div className="flex items-center gap-1.5">
                               <Badge variant="neutral">{voice.gender}</Badge>
                               {voice.is_default ? (
-                                <Badge variant="accent">Default</Badge>
+                                <Badge variant="sage">Default</Badge>
                               ) : null}
                             </div>
                           </div>
@@ -676,7 +679,7 @@ export default function TextToSpeech() {
       {generatedResult?.recording ? (
         <section
           aria-label="Generated speech preview"
-          className="bg-surface border border-border rounded-xl p-5 sm:p-6 space-y-5 animate-studio-fade"
+          className="bg-surface border border-border rounded-2xl p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-5 animate-studio-fade"
         >
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
             <div className="flex items-start gap-2.5 min-w-0">
@@ -744,10 +747,10 @@ export default function TextToSpeech() {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div className="bg-sunken border border-border rounded-lg p-3.5 space-y-1.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="bg-sunken/70 border border-border rounded-xl p-4 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                     Original text
                   </span>
                   <Badge variant="neutral">
@@ -762,12 +765,12 @@ export default function TextToSpeech() {
                 </p>
               </div>
 
-              <div className="bg-sunken border border-border rounded-lg p-3.5 space-y-1.5">
+              <div className="bg-sunken/70 border border-border rounded-xl p-4 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                     Translated text
                   </span>
-                  <Badge variant="accent">
+                  <Badge variant="sage">
                     {formatTTSLanguage(
                       generatedResult.recording.target_language
                     )}
@@ -807,13 +810,15 @@ export default function TextToSpeech() {
               </Button>
             </div>
           ) : audioUrl ? (
-            <audio
-              controls
-              src={audioUrl}
-              preload="metadata"
-              aria-label="Generated speech audio player"
-              className="w-full"
-            />
+            <div className="bg-sunken/70 border border-border rounded-xl p-3">
+              <audio
+                controls
+                src={audioUrl}
+                preload="metadata"
+                aria-label="Generated speech audio player"
+                className="w-full"
+              />
+            </div>
           ) : null}
 
           <div className="flex flex-wrap items-center gap-2.5 pt-1">

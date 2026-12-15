@@ -16,7 +16,7 @@ export default function AiSummaryDisplay({ data }) {
           <Sparkles size={14} strokeWidth={1.75} className="text-accent" aria-hidden="true" />
           <span>Summary</span>
         </div>
-        <div className="rounded-xl border border-border bg-paper/60 p-4">
+        <div className="rounded-2xl border border-border bg-paper/70 p-4">
           {summaryText ? (
             <p className="text-sm leading-[1.7] text-ink whitespace-pre-wrap break-words">
               {summaryText}
@@ -33,7 +33,7 @@ export default function AiSummaryDisplay({ data }) {
           <span>Key Points ({keyPoints.length})</span>
         </div>
         {keyPoints.length > 0 ? (
-          <ul className="space-y-2 rounded-xl border border-border bg-surface p-4">
+          <ul className="space-y-2 rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-card)]">
             {keyPoints.map((point, index) => (
               <li
                 key={index}
@@ -60,7 +60,7 @@ export default function AiSummaryDisplay({ data }) {
           <span>Action Items ({actionItems.length})</span>
         </div>
         {actionItems.length > 0 ? (
-          <ul className="space-y-2 rounded-xl border border-border bg-surface p-4">
+          <ul className="space-y-2 rounded-2xl border border-sage-border bg-sage-soft/40 p-4">
             {actionItems.map((item, index) => (
               <li
                 key={index}

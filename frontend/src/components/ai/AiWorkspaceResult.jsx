@@ -211,7 +211,7 @@ export default function AiWorkspaceResult({ output, onRetry }) {
   return (
     <section
       aria-label="AI Workspace result"
-      className="bg-surface border border-border rounded-xl p-5 sm:p-6 space-y-5 animate-studio-fade"
+      className="bg-surface border border-border rounded-2xl p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-5 animate-studio-fade"
     >
       {/* Header & Shared Action Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
@@ -264,7 +264,7 @@ export default function AiWorkspaceResult({ output, onRetry }) {
           ) : null}
 
           {savedNote ? (
-            <Badge variant="success">
+            <Badge variant="sage">
               <BookmarkCheck size={12} strokeWidth={1.75} aria-hidden="true" />
               <span>Saved to My Notes</span>
             </Badge>
@@ -314,7 +314,7 @@ export default function AiWorkspaceResult({ output, onRetry }) {
         <form
           onSubmit={handleConfirmSave}
           noValidate
-          className="rounded-xl border border-border bg-elevated p-4 space-y-3"
+          className="rounded-2xl border border-border bg-sunken/70 p-4 space-y-3"
         >
           <div className="flex flex-col sm:flex-row sm:items-end gap-3">
             <Input
@@ -378,7 +378,7 @@ export default function AiWorkspaceResult({ output, onRetry }) {
               {result.title}
             </h2>
           ) : null}
-          <div className="rounded-xl border border-border bg-paper/60 p-4 sm:p-5">
+          <div className="rounded-2xl border border-border bg-paper/70 p-4 sm:p-5">
             <FormattedAiText content={result.content} />
           </div>
         </div>
@@ -450,7 +450,7 @@ export default function AiWorkspaceResult({ output, onRetry }) {
               · Target: {getAiLanguageLabel(result.target_language)}
             </span>
           </div>
-          <div className="rounded-xl border border-border bg-paper/60 p-4 sm:p-5">
+          <div className="rounded-2xl border border-sage-border bg-sage-soft/45 p-4 sm:p-5">
             <p className="text-sm sm:text-base leading-[1.75] text-ink whitespace-pre-wrap break-words">
               {result.translated_text}
             </p>

@@ -195,7 +195,7 @@ export default function Register() {
     <AuthSplitLayout>
       <div className="space-y-6">
         <div className="space-y-1.5">
-          <h2 className="font-serif text-[28px] font-semibold text-ink leading-tight">
+          <h2 className="font-serif text-[28px] font-semibold text-ink tracking-tight leading-tight">
             Create an account
           </h2>
           <p className="text-sm text-ink-secondary">
@@ -309,7 +309,7 @@ export default function Register() {
           {formError ? (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger"
+              className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger"
             >
               <AlertCircle
                 size={16}

@@ -449,12 +449,12 @@ export default function RecordingDetail() {
       >
         <Skeleton className="h-6 w-40" />
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-5 bg-surface border border-border rounded-xl p-6 space-y-4">
+          <div className="lg:col-span-5 bg-surface border border-border rounded-2xl p-6 space-y-4">
             <Skeleton className="h-8 w-2/3" />
             <Skeleton className="h-4 w-48" />
             <Skeleton className="h-12 w-full" />
           </div>
-          <div className="lg:col-span-7 bg-surface border border-border rounded-xl p-6 space-y-4">
+          <div className="lg:col-span-7 bg-surface border border-border rounded-2xl p-6 space-y-4">
             <Skeleton className="h-6 w-36" />
             <Skeleton className="h-28 w-full" />
           </div>
@@ -495,7 +495,7 @@ export default function RecordingDetail() {
 
         <div
           role="alert"
-          className="bg-surface border border-danger/40 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          className="bg-surface border border-danger/40 rounded-2xl p-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
         >
           <div className="flex items-start gap-3">
             <AlertCircle
@@ -554,26 +554,33 @@ export default function RecordingDetail() {
       {/* Desktop two-column / Mobile single-column layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left column: Recording metadata & authenticated audio player */}
-        <section className="lg:col-span-5 lg:sticky lg:top-24 bg-surface border border-border rounded-xl p-6 space-y-5">
-          <div className="space-y-2 border-b border-border pb-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h1 className="font-serif text-[26px] sm:text-[28px] font-semibold text-ink leading-tight break-words">
-                {recording.title}
-              </h1>
-              <Badge variant={sourceMeta.variant}>{sourceMeta.label}</Badge>
+        <section className="lg:col-span-5 lg:sticky lg:top-24 bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-5">
+          <div className="space-y-2.5 border-b border-border pb-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="space-y-1 min-w-0">
+                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
+                  Recording
+                </p>
+                <h1 className="font-serif text-[26px] sm:text-[28px] font-semibold text-ink tracking-tight leading-tight break-words">
+                  {recording.title}
+                </h1>
+              </div>
+              <Badge variant={sourceMeta.variant} className="shrink-0">
+                {sourceMeta.label}
+              </Badge>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
               <span>Created {formatDetailedDate(recording.created_at)}</span>
-              <span>·</span>
-              <span className="font-mono">
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums">
                 Duration {formatDurationMs(totalDurationMs)}
               </span>
             </div>
           </div>
 
           {audioLoading ? (
-            <div className="flex items-center gap-2.5 text-sm text-ink-secondary py-2">
+            <div className="bg-sunken/70 border border-border rounded-xl p-4 flex items-center gap-2.5 text-sm text-ink-secondary">
               <Loader2
                 size={18}
                 strokeWidth={1.75}
@@ -583,11 +590,14 @@ export default function RecordingDetail() {
               <span>Loading audio player…</span>
             </div>
           ) : audioError ? (
-            <p className="text-sm text-danger" role="alert">
+            <p
+              className="bg-danger/10 border border-danger/30 rounded-xl p-3.5 text-sm text-danger"
+              role="alert"
+            >
               {audioError}
             </p>
           ) : audioUrl ? (
-            <div className="space-y-3">
+            <div className="bg-sunken/75 border border-border rounded-xl p-4 space-y-3">
               <audio
                 ref={audioRef}
                 src={audioUrl}
@@ -617,11 +627,12 @@ export default function RecordingDetail() {
 
               <div className="flex items-center gap-3">
                 <Button
-                  variant="secondary"
+                  variant="primary"
                   size="md"
                   leftIcon={isPlaying ? Pause : Play}
                   onClick={togglePlayback}
                   aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
+                  className="shrink-0"
                 >
                   {isPlaying ? 'Pause' : 'Play'}
                 </Button>
@@ -637,12 +648,20 @@ export default function RecordingDetail() {
                 />
               </div>
 
-              <div className="flex items-center justify-between text-xs text-ink-muted">
+              <div className="flex items-center justify-between gap-2 text-xs text-ink-muted">
                 <span className="font-mono text-ink-secondary tabular-nums">
                   {formatDurationMs(currentTimeMs)} /{' '}
                   {formatDurationMs(totalDurationMs)}
                 </span>
-                <span>Authenticated stream</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isPlaying ? 'bg-accent animate-pulse' : 'bg-sage'
+                    }`}
+                  />
+                  <span>Authenticated stream</span>
+                </span>
               </div>
             </div>
           ) : null}

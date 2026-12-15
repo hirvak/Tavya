@@ -12,7 +12,9 @@ export default function AudioPreviewCard({ recording, isSaved = false }) {
   const audioRef = useRef(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
-  const [totalDurationMs, setTotalDurationMs] = useState(recording?.durationMs || 0);
+  const [totalDurationMs, setTotalDurationMs] = useState(
+    recording?.durationMs || 0
+  );
 
   useEffect(() => {
     setIsPlaying(false);
@@ -59,7 +61,7 @@ export default function AudioPreviewCard({ recording, isSaved = false }) {
   return (
     <section
       aria-label="Audio playback preview"
-      className="bg-surface border border-border rounded-xl p-5 sm:p-6 space-y-4"
+      className="bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-4 animate-studio-fade"
     >
       <audio
         ref={audioRef}
@@ -86,7 +88,7 @@ export default function AudioPreviewCard({ recording, isSaved = false }) {
         </h2>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="neutral">{getFormatLabel(recording.mimeType)}</Badge>
+          <Badge variant="sage">{getFormatLabel(recording.mimeType)}</Badge>
           <Badge variant="neutral">
             {formatFileSize(recording.sizeBytes)}
           </Badge>
@@ -96,13 +98,14 @@ export default function AudioPreviewCard({ recording, isSaved = false }) {
         </div>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="bg-sunken/70 border border-border rounded-xl p-3 flex flex-wrap sm:flex-nowrap items-center gap-3">
         <Button
           variant="secondary"
           size="md"
           leftIcon={isPlaying ? Pause : Play}
           onClick={togglePlayback}
           aria-label={isPlaying ? 'Pause playback' : 'Play recording'}
+          className="shrink-0"
         >
           {isPlaying ? 'Pause' : 'Play'}
         </Button>
@@ -114,7 +117,7 @@ export default function AudioPreviewCard({ recording, isSaved = false }) {
           value={Math.min(currentTimeMs, maxSliderMs)}
           onChange={handleSeek}
           aria-label="Playback position"
-          className="flex-1 accent-accent cursor-pointer"
+          className="flex-1 min-w-[140px] accent-accent cursor-pointer"
         />
 
         <span className="font-mono text-xs text-ink-secondary tabular-nums whitespace-nowrap">
@@ -122,11 +125,11 @@ export default function AudioPreviewCard({ recording, isSaved = false }) {
         </span>
       </div>
 
-      <p className="flex items-start gap-2 text-xs text-ink-muted pt-2 border-t border-border">
+      <p className="flex items-start gap-2 text-xs text-ink-muted pt-1">
         <HardDrive
-          size={16}
+          size={15}
           strokeWidth={1.75}
-          className="shrink-0 mt-0.5"
+          className="shrink-0 mt-0.5 text-sage"
           aria-hidden="true"
         />
         <span>

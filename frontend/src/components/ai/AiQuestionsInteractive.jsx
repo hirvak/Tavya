@@ -117,7 +117,7 @@ export default function AiQuestionsInteractive({ data }) {
           return (
             <li
               key={idx}
-              className="rounded-xl border border-border bg-paper/50 p-4 sm:p-5 space-y-3"
+              className="rounded-2xl border border-border bg-paper/55 p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <span className="text-xs font-mono font-medium text-ink-muted">
@@ -163,7 +163,7 @@ export default function AiQuestionsInteractive({ data }) {
                           }))
                         }
                         className={[
-                          'w-full text-left rounded-lg border px-3.5 py-2.5 text-sm flex items-center justify-between gap-3 transition-[color,background-color,border-color] duration-150 cursor-pointer',
+                          'w-full text-left rounded-xl border px-3.5 py-2.5 text-sm flex items-center justify-between gap-3 transition-[color,background-color,border-color] duration-150 cursor-pointer',
                           stateClass,
                         ].join(' ')}
                       >

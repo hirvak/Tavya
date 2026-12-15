@@ -109,7 +109,7 @@ export default function Login() {
     <AuthSplitLayout>
       <div className="space-y-6">
         <div className="space-y-1.5">
-          <h2 className="font-serif text-[28px] font-semibold text-ink leading-tight">
+          <h2 className="font-serif text-[28px] font-semibold text-ink tracking-tight leading-tight">
             Welcome back
           </h2>
           <p className="text-sm text-ink-secondary">
@@ -120,12 +120,12 @@ export default function Login() {
         {registeredMessage ? (
           <div
             role="status"
-            className="flex items-start gap-2.5 rounded-lg border border-success/30 bg-success/10 px-3.5 py-2.5 text-xs text-ink"
+            className="flex items-start gap-2.5 rounded-xl border border-sage-border bg-sage-soft/75 px-3.5 py-2.5 text-xs text-ink"
           >
             <CheckCircle2
               size={18}
               strokeWidth={1.75}
-              className="text-success shrink-0 mt-0.5"
+              className="text-sage shrink-0 mt-0.5"
               aria-hidden="true"
             />
             <span>{registeredMessage}</span>
@@ -135,7 +135,7 @@ export default function Login() {
         {sessionMessage ? (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-lg border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs text-danger"
+            className="flex items-start gap-2.5 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs text-danger"
           >
             <AlertCircle
               size={18}
@@ -193,7 +193,7 @@ export default function Login() {
           {formError ? (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger"
+              className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger"
             >
               <AlertCircle
                 size={16}

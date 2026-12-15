@@ -38,17 +38,14 @@ export default function SegmentTranslationSection({
   );
 
   return (
-    <div className="bg-sunken border border-border rounded-xl p-4 space-y-3">
+    <div className="bg-sunken/70 border border-border rounded-2xl p-4 sm:p-5 space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Languages
-            size={16}
-            strokeWidth={1.75}
-            className="text-accent shrink-0"
-            aria-hidden="true"
-          />
+        <div className="flex items-center gap-2.5">
+          <span className="w-8 h-8 rounded-xl bg-sage-soft border border-sage-border text-sage flex items-center justify-center shrink-0">
+            <Languages size={16} strokeWidth={1.75} aria-hidden="true" />
+          </span>
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+            <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
               Segment-aligned translation
             </h3>
             <p className="text-xs text-ink-secondary">
@@ -128,7 +125,7 @@ export default function SegmentTranslationSection({
               {activeTranslation ? (
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="success">
+                    <Badge variant="sage">
                       {activeTranslation.translated_segment_count} /{' '}
                       {activeTranslation.total_segment_count} segments translated
                     </Badge>

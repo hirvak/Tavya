@@ -196,9 +196,9 @@ export default function NoteDetail() {
 
   if (loading) {
     return (
-      <div className="max-w-[720px] mx-auto space-y-6" aria-busy="true" aria-label="Loading note">
+      <div className="max-w-[780px] mx-auto space-y-6" aria-busy="true" aria-label="Loading note">
         <Skeleton className="h-6 w-36" />
-        <div className="bg-surface border border-border rounded-xl p-6 sm:p-10 space-y-4">
+        <div className="bg-surface border border-border rounded-2xl p-6 sm:p-10 space-y-4">
           <Skeleton className="h-10 w-2/3" />
           <Skeleton className="h-4 w-48" />
           <div className="pt-4 space-y-2.5">
@@ -213,7 +213,7 @@ export default function NoteDetail() {
 
   if (notFound) {
     return (
-      <div className="max-w-[720px] mx-auto py-8">
+      <div className="max-w-[780px] mx-auto py-8">
         <EmptyState
           icon={FileQuestion}
           title="Note not found"
@@ -232,7 +232,7 @@ export default function NoteDetail() {
 
   if (error) {
     return (
-      <div className="max-w-[720px] mx-auto space-y-6">
+      <div className="max-w-[780px] mx-auto space-y-6">
         <Link
           to="/notes"
           className="inline-flex items-center gap-2 text-sm font-medium text-ink-secondary hover:text-ink transition-[color] duration-150 ease-in-out"
@@ -243,7 +243,7 @@ export default function NoteDetail() {
 
         <div
           role="alert"
-          className="bg-surface border border-danger/40 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          className="bg-surface border border-danger/40 rounded-2xl p-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
         >
           <div className="flex items-start gap-3">
             <AlertCircle
@@ -274,7 +274,7 @@ export default function NoteDetail() {
     isStructured;
 
   return (
-    <div className="max-w-[720px] mx-auto space-y-6">
+    <div className="max-w-[780px] mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           to="/notes"
@@ -339,9 +339,9 @@ export default function NoteDetail() {
         </div>
       </div>
 
-      <article className="bg-surface border border-border rounded-xl p-6 sm:p-10 space-y-6">
+      <article className="bg-surface border border-border rounded-2xl p-6 sm:p-10 shadow-[var(--shadow-card)] space-y-6">
         <header className="space-y-3 border-b border-border pb-5">
-          <h1 className="font-serif text-[28px] sm:text-[36px] font-semibold text-ink leading-tight break-words">
+          <h1 className="font-serif text-[28px] sm:text-[36px] font-semibold text-ink tracking-tight leading-tight break-words">
             {title}
           </h1>
 
@@ -352,9 +352,13 @@ export default function NoteDetail() {
                 <span>{getNoteContentTypeLabel(note.content_type)}</span>
               </Badge>
             ) : null}
-            <span>Created {formatDetailedDate(note?.created_at)}</span>
+            <span className="font-mono text-[11px]">
+              Created {formatDetailedDate(note?.created_at)}
+            </span>
             {note?.updated_at ? (
-              <span>Updated {formatDetailedDate(note.updated_at)}</span>
+              <span className="font-mono text-[11px]">
+                Updated {formatDetailedDate(note.updated_at)}
+              </span>
             ) : null}
             {note?.recording_id ? (
               <Link
@@ -382,7 +386,7 @@ export default function NoteDetail() {
           </div>
 
           {isEditingTags ? (
-            <div className="mt-3 p-4 rounded-xl bg-sunken/50 border border-border space-y-4">
+            <div className="mt-3 p-4 rounded-2xl bg-sunken/60 border border-border space-y-4">
               <NoteTagsSelector
                 tags={availableTags}
                 selectedTagIds={draftTagIds}

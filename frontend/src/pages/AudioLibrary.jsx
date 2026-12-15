@@ -78,6 +78,7 @@ export default function AudioLibrary() {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadError, setUploadError] = useState('');
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
 
   const [recordingToRename, setRecordingToRename] = useState(null);
   const [renameValue, setRenameValue] = useState('');
@@ -242,10 +243,8 @@ export default function AudioLibrary() {
     setSearchParams(next);
   };
 
-  const handleFileSelected = async (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
+  const processUploadFile = async (file) => {
+    if (!file || isUploading) return;
 
     setUploadError('');
 
@@ -291,6 +290,20 @@ export default function AudioLibrary() {
       setIsUploading(false);
       setUploadProgress(0);
     }
+  };
+
+  const handleFileSelected = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    await processUploadFile(file);
+  };
+
+  const handleDropFile = async (event) => {
+    event.preventDefault();
+    setIsDraggingOver(false);
+    if (isUploading) return;
+    const file = event.dataTransfer?.files?.[0];
+    await processUploadFile(file);
   };
 
   const openRenameModal = (recording) => {
@@ -370,21 +383,21 @@ export default function AudioLibrary() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-border pb-5">
+      <header className="rounded-2xl bg-surface border border-border px-5 py-5 sm:px-7 sm:py-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1.5">
-          <div className="flex items-center gap-2.5">
-            <h1 className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink leading-tight">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink tracking-tight leading-tight">
               Audio Library
             </h1>
             {!loading && !error ? (
-              <Badge variant="neutral">
+              <Badge variant="sage">
                 {recordings.length}{' '}
                 {recordings.length === 1 ? 'recording' : 'recordings'}
               </Badge>
             ) : null}
           </div>
           <p className="text-sm text-ink-secondary">
-            Upload audio files, play them back, and generate transcripts.
+            Upload audio files, search across transcripts, and manage your recordings.
           </p>
         </div>
 
@@ -420,10 +433,83 @@ export default function AudioLibrary() {
         </div>
       </header>
 
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!isUploading) setIsDraggingOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) {
+            setIsDraggingOver(false);
+          }
+        }}
+        onDrop={handleDropFile}
+        className={[
+          'rounded-2xl border border-dashed px-4 py-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-[border-color,background-color] duration-150 ease-in-out',
+          isDraggingOver
+            ? 'border-accent bg-accent-soft/45'
+            : 'border-border bg-sunken/55',
+        ].join(' ')}
+      >
+        <div className="flex-1 min-w-0 max-w-xl">
+          <Input
+            type="search"
+            aria-label="Search transcripts across recordings"
+            placeholder="Search transcripts across all recordings (English, Hindi, Gujarati)..."
+            leftIcon={Search}
+            maxLength={MAX_SEARCH_QUERY_LENGTH}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            rightElement={
+              searchInput ? (
+                <button
+                  type="button"
+                  onClick={handleClearSearch}
+                  aria-label="Clear transcript search"
+                  className="p-1 rounded text-ink-muted hover:text-ink transition-[color] duration-150 ease-in-out cursor-pointer"
+                >
+                  <X size={16} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              ) : null
+            }
+          />
+        </div>
+
+        <div className="flex items-center justify-between sm:justify-end gap-3 text-xs text-ink-muted shrink-0">
+          {isUploading ? (
+            <div className="flex items-center gap-2.5 min-w-[180px]" aria-live="polite">
+              <div className="flex-1 h-1.5 bg-surface border border-border rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-accent transition-[width] duration-150"
+                  style={{ width: `${Math.max(6, uploadProgress)}%` }}
+                />
+              </div>
+              <span className="font-mono tabular-nums text-ink">
+                {uploadProgress}%
+              </span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-2 text-xs text-ink-secondary hover:text-accent transition-[color] cursor-pointer"
+            >
+              <Upload size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>
+                Drop MP3, WAV, M4A, or WebM here, or{' '}
+                <span className="underline underline-offset-2 font-medium">
+                  browse
+                </span>
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+
       {uploadError ? (
         <div
           role="alert"
-          className="bg-surface border border-danger/40 rounded-xl p-4 flex items-start gap-3"
+          className="bg-surface border border-danger/40 rounded-2xl p-4 flex items-start gap-3 shadow-[var(--shadow-card)]"
         >
           <AlertCircle
             size={18}
@@ -434,30 +520,6 @@ export default function AudioLibrary() {
           <p className="text-sm text-danger">{uploadError}</p>
         </div>
       ) : null}
-
-      <div className="max-w-xl">
-        <Input
-          type="search"
-          aria-label="Search transcripts across recordings"
-          placeholder="Search transcripts across all recordings (English, Hindi, Gujarati)..."
-          leftIcon={Search}
-          maxLength={MAX_SEARCH_QUERY_LENGTH}
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-          rightElement={
-            searchInput ? (
-              <button
-                type="button"
-                onClick={handleClearSearch}
-                aria-label="Clear transcript search"
-                className="p-1 rounded text-ink-muted hover:text-ink transition-[color] duration-150 ease-in-out cursor-pointer"
-              >
-                <X size={16} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            ) : null
-          }
-        />
-      </div>
 
       {isSearchActive ? (
         <TranscriptSearchResults
@@ -548,27 +610,44 @@ export default function AudioLibrary() {
               Math.round((recording.duration || 0) * 1000)
             );
             const sourceMeta = getRecordingSourceMeta(recording.source);
+            const isTts = recording.source === 'tts';
+
             return (
               <article
                 key={recording.id}
-                className="bg-surface border border-border hover:border-ink-muted rounded-xl p-5 flex flex-col justify-between gap-4 transition-[border-color] duration-150 ease-in-out"
+                className="group bg-surface border border-border hover:border-ink-muted/75 rounded-2xl p-5 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-card-hover)] flex flex-col justify-between gap-4 transition-[border-color,box-shadow] duration-150 ease-in-out"
               >
-                <div className="space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <Link
-                      to={`/recordings/${recording.id}`}
-                      className="font-serif text-lg font-semibold text-ink hover:text-accent transition-[color] duration-150 ease-in-out line-clamp-2 rounded"
-                    >
-                      {recording.title}
-                    </Link>
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <span
+                        className={[
+                          'w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5',
+                          isTts
+                            ? 'bg-accent-soft border-accent/25 text-accent'
+                            : 'bg-sage-soft border-sage-border text-sage',
+                        ].join(' ')}
+                        aria-hidden="true"
+                      >
+                        <AudioLines size={16} strokeWidth={1.75} />
+                      </span>
+                      <Link
+                        to={`/recordings/${recording.id}`}
+                        className="font-serif text-lg font-semibold text-ink hover:text-accent transition-[color] duration-150 ease-in-out line-clamp-2 leading-snug rounded"
+                      >
+                        {recording.title}
+                      </Link>
+                    </div>
                     <Badge variant={sourceMeta.variant} className="shrink-0">
                       {sourceMeta.label}
                     </Badge>
                   </div>
 
-                  <div className="flex items-center gap-3 text-xs text-ink-muted">
-                    <span className="font-mono">{durationLabel}</span>
-                    <span>·</span>
+                  <div className="flex items-center gap-2.5 text-xs text-ink-muted pl-12">
+                    <span className="font-mono tabular-nums px-2 py-0.5 rounded-md bg-sunken border border-border text-ink-secondary">
+                      {durationLabel}
+                    </span>
+                    <span aria-hidden="true">·</span>
                     <span>{formatNoteDate(recording.created_at)}</span>
                   </div>
                 </div>

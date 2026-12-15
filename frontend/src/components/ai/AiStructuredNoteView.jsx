@@ -170,8 +170,8 @@ export default function AiStructuredNoteView({ note }) {
             </section>
           ) : null}
 
-          <section className="rounded-xl border border-accent/30 bg-paper/60 p-4 sm:p-5 space-y-2">
-            <div className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-accent">
+          <section className="rounded-2xl border border-sage-border bg-sage-soft/45 p-4 sm:p-5 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-sage">
               <span>Translated Text</span>
               <span>{getAiLanguageLabel(data.target_language)}</span>
             </div>

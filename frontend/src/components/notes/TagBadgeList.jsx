@@ -24,7 +24,7 @@ export default function TagBadgeList({
         .join(' ')}
     >
       {visibleTags.map((tag) => (
-        <Badge key={tag.id} variant="accent" className="max-w-full">
+        <Badge key={tag.id} variant="sage" className="max-w-full">
           <Tag size={11} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
           <span className="truncate">{tag.name}</span>
         </Badge>

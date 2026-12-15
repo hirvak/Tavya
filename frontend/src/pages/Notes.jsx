@@ -254,14 +254,17 @@ export default function Notes() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-border pb-5">
+      <header className="rounded-2xl bg-surface border border-border px-5 py-5 sm:px-7 sm:py-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1.5">
-          <div className="flex items-center gap-2.5">
-            <h1 className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink leading-tight">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
+            Notebook
+          </p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink tracking-tight leading-tight">
               {showFavouritesOnly ? 'Favourites' : 'My Notes'}
             </h1>
             {!loading && !error ? (
-              <Badge variant="neutral">
+              <Badge variant="sage">
                 {visibleNotes.length} {visibleNotes.length === 1 ? 'note' : 'notes'}
               </Badge>
             ) : null}
@@ -315,7 +318,7 @@ export default function Notes() {
       ) : error ? (
         <div
           role="alert"
-          className="bg-surface border border-danger/40 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          className="bg-surface border border-danger/40 rounded-2xl p-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
         >
           <div className="flex items-start gap-3">
             <AlertCircle

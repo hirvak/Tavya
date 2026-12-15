@@ -3,10 +3,10 @@ import { AlertCircle, Check, Pencil, User, Volume2, X } from 'lucide-react';
 import Button from '../ui/Button';
 
 const SPEAKER_BADGE_CLASSES = [
+  'bg-sage-soft text-sage border-sage-border',
   'bg-accent-soft text-accent-hover border-accent/25',
-  'bg-success/15 text-success border-success/30',
   'bg-warning/15 text-ink border-warning/35',
-  'bg-surface text-ink-secondary border-border',
+  'bg-sunken text-ink-secondary border-border',
 ];
 
 function getSpeakerBadgeClass(label, speakerIndexMap) {
@@ -151,17 +151,17 @@ export default function TranscriptSegments({
   };
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
           Timestamped segments
         </h3>
         <span className="text-xs text-ink-muted">
-          Click a segment to jump audio
+          Click any segment to jump audio
         </span>
       </div>
 
-      <ul className="bg-sunken border border-border rounded-xl divide-y divide-border overflow-hidden">
+      <ul className="bg-surface border border-border rounded-2xl divide-y divide-border overflow-hidden shadow-[var(--shadow-card)]">
         {segments.map((segment) => {
           const isActive = segment.id === activeSegmentId;
           const isSelected = selectedSet.has(segment.id);
@@ -196,12 +196,12 @@ export default function TranscriptSegments({
               data-active={isActive ? 'true' : 'false'}
               data-selected={isSelected ? 'true' : 'false'}
               className={[
-                'relative px-4 py-3 transition-[background-color,border-color] duration-150 ease-in-out',
+                'relative px-4 py-3.5 transition-[background-color,border-color] duration-150 ease-in-out',
                 isActive
-                  ? 'bg-accent-soft border-l-2 border-l-accent'
+                  ? 'bg-accent-soft/75 border-l-[3px] border-l-accent'
                   : isSelected
-                  ? 'bg-elevated'
-                  : 'hover:bg-surface/60',
+                  ? 'bg-elevated/80'
+                  : 'hover:bg-sunken/55',
               ].join(' ')}
             >
               <div className="flex items-start gap-3">
@@ -364,10 +364,10 @@ export default function TranscriptSegments({
                             </p>
                             {hasActiveTranslation &&
                             translationDisplayMode === 'both' ? (
-                              <div className="pt-1 border-t border-border/60">
+                              <div className="pt-1.5 border-t border-border/60">
                                 {translatedText ? (
                                   <p className="text-sm leading-[1.6] text-ink-secondary break-words">
-                                    <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted mr-1.5">
+                                    <span className="font-mono text-[10px] uppercase tracking-wider text-sage mr-1.5">
                                       {translationTargetLanguage}
                                     </span>
                                     {translatedText}

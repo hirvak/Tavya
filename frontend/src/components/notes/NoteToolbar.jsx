@@ -14,7 +14,7 @@ export default function NoteToolbar({
   onViewModeChange,
 }) {
   return (
-    <div className="space-y-3">
+    <div className="bg-sunken/60 border border-border rounded-2xl p-3.5 sm:p-4 space-y-3">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div className="flex-1 max-w-md">
         <Input
@@ -44,16 +44,16 @@ export default function NoteToolbar({
         <div
           role="group"
           aria-label="Filter notes"
-          className="inline-flex items-center p-1 bg-sunken border border-border rounded-lg gap-1"
+          className="inline-flex items-center p-1 bg-surface border border-border rounded-xl gap-1"
         >
           <button
             type="button"
             aria-pressed={!showFavouritesOnly}
             onClick={() => onFilterChange?.(false)}
             className={[
-              'px-3 h-8 rounded-md text-xs font-medium transition-[color,background-color] duration-150 ease-in-out cursor-pointer',
+              'px-3 h-8 rounded-lg text-xs font-medium transition-[color,background-color] duration-150 ease-in-out cursor-pointer',
               !showFavouritesOnly
-                ? 'bg-surface text-ink border border-border'
+                ? 'bg-accent-soft text-accent-hover border border-accent/25'
                 : 'text-ink-secondary hover:text-ink border border-transparent',
             ].join(' ')}
           >
@@ -64,9 +64,9 @@ export default function NoteToolbar({
             aria-pressed={showFavouritesOnly}
             onClick={() => onFilterChange?.(true)}
             className={[
-              'inline-flex items-center gap-1.5 px-3 h-8 rounded-md text-xs font-medium transition-[color,background-color] duration-150 ease-in-out cursor-pointer',
+              'inline-flex items-center gap-1.5 px-3 h-8 rounded-lg text-xs font-medium transition-[color,background-color] duration-150 ease-in-out cursor-pointer',
               showFavouritesOnly
-                ? 'bg-surface text-ink border border-border'
+                ? 'bg-accent-soft text-accent-hover border border-accent/25'
                 : 'text-ink-secondary hover:text-ink border border-transparent',
             ].join(' ')}
           >
@@ -88,7 +88,7 @@ export default function NoteToolbar({
         <div
           role="group"
           aria-label="Layout view"
-          className="inline-flex items-center p-1 bg-sunken border border-border rounded-lg gap-1"
+          className="inline-flex items-center p-1 bg-surface border border-border rounded-xl gap-1"
         >
           <button
             type="button"
@@ -96,9 +96,9 @@ export default function NoteToolbar({
             aria-pressed={viewMode === 'grid'}
             onClick={() => onViewModeChange?.('grid')}
             className={[
-              'p-1.5 rounded-md transition-[color,background-color] duration-150 ease-in-out cursor-pointer',
+              'p-1.5 rounded-lg transition-[color,background-color] duration-150 ease-in-out cursor-pointer',
               viewMode === 'grid'
-                ? 'bg-surface text-ink border border-border'
+                ? 'bg-sunken text-ink border border-border'
                 : 'text-ink-muted hover:text-ink border border-transparent',
             ].join(' ')}
           >
@@ -110,9 +110,9 @@ export default function NoteToolbar({
             aria-pressed={viewMode === 'list'}
             onClick={() => onViewModeChange?.('list')}
             className={[
-              'p-1.5 rounded-md transition-[color,background-color] duration-150 ease-in-out cursor-pointer',
+              'p-1.5 rounded-lg transition-[color,background-color] duration-150 ease-in-out cursor-pointer',
               viewMode === 'list'
-                ? 'bg-surface text-ink border border-border'
+                ? 'bg-sunken text-ink border border-border'
                 : 'text-ink-muted hover:text-ink border border-transparent',
             ].join(' ')}
           >

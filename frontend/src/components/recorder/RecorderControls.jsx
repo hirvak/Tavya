@@ -1,4 +1,12 @@
-import { Download, Mic, Pause, Play, RotateCcw, Square, Trash2 } from 'lucide-react';
+import {
+  Download,
+  Mic,
+  Pause,
+  Play,
+  RotateCcw,
+  Square,
+  Trash2,
+} from 'lucide-react';
 import Button from '../ui/Button';
 
 export default function RecorderControls({
@@ -22,6 +30,7 @@ export default function RecorderControls({
           leftIcon={Mic}
           onClick={onStart}
           disabled={!isSupported || isBusy}
+          className="rounded-full px-6"
         >
           Start Recording
         </Button>
@@ -32,10 +41,22 @@ export default function RecorderControls({
   if (status === 'recording') {
     return (
       <div className="flex flex-wrap items-center justify-center gap-3">
-        <Button variant="secondary" size="lg" leftIcon={Pause} onClick={onPause}>
+        <Button
+          variant="secondary"
+          size="lg"
+          leftIcon={Pause}
+          onClick={onPause}
+          className="rounded-full px-5"
+        >
           Pause
         </Button>
-        <Button variant="danger" size="lg" leftIcon={Square} onClick={onStop}>
+        <Button
+          variant="danger"
+          size="lg"
+          leftIcon={Square}
+          onClick={onStop}
+          className="rounded-full px-6"
+        >
           Stop Recording
         </Button>
       </div>
@@ -45,10 +66,22 @@ export default function RecorderControls({
   if (status === 'paused') {
     return (
       <div className="flex flex-wrap items-center justify-center gap-3">
-        <Button variant="primary" size="lg" leftIcon={Play} onClick={onResume}>
+        <Button
+          variant="primary"
+          size="lg"
+          leftIcon={Play}
+          onClick={onResume}
+          className="rounded-full px-6"
+        >
           Resume
         </Button>
-        <Button variant="danger" size="lg" leftIcon={Square} onClick={onStop}>
+        <Button
+          variant="danger"
+          size="lg"
+          leftIcon={Square}
+          onClick={onStop}
+          className="rounded-full px-6"
+        >
           Stop Recording
         </Button>
       </div>
@@ -58,7 +91,13 @@ export default function RecorderControls({
   if (status === 'stopping') {
     return (
       <div className="flex flex-wrap items-center justify-center gap-3">
-        <Button variant="secondary" size="lg" loading disabled>
+        <Button
+          variant="secondary"
+          size="lg"
+          loading
+          disabled
+          className="rounded-full px-6"
+        >
           Finalizing recording...
         </Button>
       </div>
@@ -66,7 +105,7 @@ export default function RecorderControls({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-center gap-3">
+    <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
       <Button
         variant="secondary"
         size="md"

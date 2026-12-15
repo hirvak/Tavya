@@ -79,7 +79,7 @@ export default function NoteCreate() {
   };
 
   return (
-    <div className="max-w-[720px] mx-auto space-y-6">
+    <div className="max-w-[780px] mx-auto space-y-6">
       <div className="flex items-center justify-between gap-4">
         <Link
           to="/notes"
@@ -90,7 +90,7 @@ export default function NoteCreate() {
         </Link>
       </div>
 
-      <section className="bg-surface border border-border rounded-xl p-5 sm:p-6">
+      <section className="bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-card)]">
         <NoteTagsSelector
           tags={availableTags}
           selectedTagIds={selectedTagIds}

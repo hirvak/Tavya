@@ -131,7 +131,7 @@ export default function SavedActionItemsSection({
   return (
     <section
       aria-labelledby="saved-action-items-heading"
-      className="bg-surface border border-border rounded-xl p-5 sm:p-6 space-y-5"
+      className="bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-5"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
         <div className="space-y-1">
@@ -246,10 +246,10 @@ export default function SavedActionItemsSection({
               <li
                 key={item.id}
                 className={[
-                  'rounded-xl border p-4 space-y-3 transition-[background-color,border-color] duration-150',
+                  'rounded-2xl border p-4 space-y-3 transition-[background-color,border-color] duration-150',
                   isCompleted
-                    ? 'border-border bg-sunken/40'
-                    : 'border-border bg-paper/60',
+                    ? 'border-border bg-sunken/45'
+                    : 'border-border bg-paper/65',
                 ].join(' ')}
               >
                 <div className="flex items-start justify-between gap-3">

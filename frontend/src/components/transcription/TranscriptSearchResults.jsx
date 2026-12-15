@@ -67,7 +67,7 @@ export default function TranscriptSearchResults({
         {[0, 1, 2].map((idx) => (
           <div
             key={idx}
-            className="bg-surface border border-border rounded-xl p-5 space-y-3"
+            className="bg-surface border border-border rounded-2xl p-5 space-y-3"
           >
             <div className="flex items-center justify-between gap-3">
               <Skeleton className="h-5 w-48" />
@@ -85,7 +85,7 @@ export default function TranscriptSearchResults({
     return (
       <div
         role="alert"
-        className="bg-surface border border-danger/40 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        className="bg-surface border border-danger/40 rounded-2xl p-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
       >
         <div className="flex items-start gap-3">
           <AlertCircle
@@ -164,7 +164,7 @@ export default function TranscriptSearchResults({
             <li key={`${item.recording_id}-${item.segment_id}`}>
               <Link
                 to={targetUrl}
-                className="block bg-surface border border-border hover:border-accent rounded-xl p-5 space-y-3 transition-[border-color] duration-150 ease-in-out group"
+                className="block bg-surface border border-border hover:border-accent rounded-2xl p-5 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-card-hover)] space-y-3 transition-[border-color,box-shadow] duration-150 ease-in-out group"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2.5">
                   <h2 className="font-serif text-lg font-semibold text-ink group-hover:text-accent transition-[color] duration-150 ease-in-out break-words">

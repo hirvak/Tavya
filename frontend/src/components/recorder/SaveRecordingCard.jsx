@@ -18,7 +18,7 @@ import {
 } from '../../lib/audio';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
-import Input from '../ui/Input';
+import Input, { Select } from '../ui/Input';
 
 export default function SaveRecordingCard({
   recording,
@@ -68,7 +68,7 @@ export default function SaveRecordingCard({
   return (
     <section
       aria-label="Save recording to library"
-      className="bg-surface border border-border rounded-xl p-5 sm:p-6 space-y-5"
+      className="bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-5 animate-studio-fade"
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
         <div className="space-y-1">
@@ -210,28 +210,20 @@ export default function SaveRecordingCard({
             disabled={isBusy || !canUpload}
           />
 
-          <div className="rounded-lg border border-border bg-sunken/70 p-3.5 space-y-3">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="recorder-transcription-language"
-                className="block text-xs font-medium text-ink"
-              >
-                Spoken language (when starting transcription)
-              </label>
-              <select
-                id="recorder-transcription-language"
-                value={transcriptionLanguage}
-                onChange={(e) => onTranscriptionLanguageChange?.(e.target.value)}
-                disabled={isBusy || !canUpload}
-                className="w-full h-9 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent transition-[border-color] duration-150 ease-in-out disabled:bg-sunken disabled:text-ink-muted"
-              >
-                {TRANSCRIPTION_LANGUAGE_OPTIONS.map((opt) => (
-                  <option key={opt.value || 'auto'} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="rounded-xl border border-border bg-sunken/70 p-4 space-y-3.5">
+            <Select
+              id="recorder-transcription-language"
+              label="Spoken language (when starting transcription)"
+              value={transcriptionLanguage}
+              onChange={(e) => onTranscriptionLanguageChange?.(e.target.value)}
+              disabled={isBusy || !canUpload}
+            >
+              {TRANSCRIPTION_LANGUAGE_OPTIONS.map((opt) => (
+                <option key={opt.value || 'auto'} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
 
             <label
               htmlFor="recorder-enable-diarization"

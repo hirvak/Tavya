@@ -88,7 +88,7 @@ export default function NoteTagsSelector({
           {selectedTags.map((tag) => (
             <span
               key={tag.id}
-              className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full bg-accent-soft text-accent-hover border border-accent/25 text-xs font-medium"
+              className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full bg-sage-soft text-sage border border-sage-border text-xs font-medium"
             >
               <span>{tag.name}</span>
               <button
@@ -96,7 +96,7 @@ export default function NoteTagsSelector({
                 disabled={disabled}
                 onClick={() => onToggleTag?.(tag.id)}
                 aria-label={`Remove tag ${tag.name}`}
-                className="p-0.5 rounded-full hover:bg-accent/15 transition-[background-color] duration-150 ease-in-out cursor-pointer disabled:opacity-50"
+                className="p-0.5 rounded-full hover:bg-sage/15 transition-[background-color] duration-150 ease-in-out cursor-pointer disabled:opacity-50"
               >
                 <X size={12} strokeWidth={2} aria-hidden="true" />
               </button>
@@ -150,7 +150,7 @@ export default function NoteTagsSelector({
                 className={[
                   'inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-medium transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer disabled:opacity-50',
                   isSelected
-                    ? 'bg-accent-soft border-accent text-accent-hover'
+                    ? 'bg-sage-soft border-sage-border text-sage'
                     : 'bg-sunken border-border text-ink-secondary hover:text-ink hover:border-ink-muted',
                 ].join(' ')}
               >

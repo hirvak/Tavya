@@ -48,7 +48,7 @@ export default function AppShell({ children }) {
 
   return (
     <div className="min-h-screen flex bg-paper text-ink">
-      {/* Desktop fixed-width 248px sidebar */}
+      {/* Desktop fixed-width 252px sidebar */}
       <div className="hidden lg:block shrink-0">
         <div className="sticky top-0 h-screen">
           <Sidebar user={user} onLogout={handleLogout} />
@@ -73,7 +73,7 @@ export default function AppShell({ children }) {
           onNewNote={handleNewNote}
         />
 
-        <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-8 py-8 pb-24 sm:pb-10">
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-8 pb-24 sm:pb-10">
           {children || <Outlet />}
         </main>
       </div>

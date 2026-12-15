@@ -62,15 +62,15 @@ export default function AiFlashcardsInteractive({ data }) {
             : `Flashcard ${safeIndex + 1} front side showing question. Click to reveal answer.`
         }
         className={[
-          'w-full text-left rounded-xl border p-6 sm:p-8 min-h-[240px] flex flex-col justify-between gap-5',
-          'transition-[background-color,border-color] duration-150 ease-in-out cursor-pointer',
+          'w-full text-left rounded-2xl border p-6 sm:p-8 min-h-[240px] shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-card-hover)] flex flex-col justify-between gap-5',
+          'transition-[background-color,border-color,box-shadow] duration-150 ease-in-out cursor-pointer',
           isFlipped
-            ? 'bg-elevated border-accent/50'
-            : 'bg-paper/70 border-border hover:border-accent/40',
+            ? 'bg-sage-soft/45 border-sage-border'
+            : 'bg-paper/75 border-border hover:border-accent/45',
         ].join(' ')}
       >
         <div className="flex items-center justify-between gap-2">
-          <Badge variant={isFlipped ? 'success' : 'accent'}>
+          <Badge variant={isFlipped ? 'sage' : 'accent'}>
             {isFlipped ? 'Back · Answer' : 'Front · Prompt'}
           </Badge>
           <span className="inline-flex items-center gap-1 text-xs text-ink-muted">
@@ -153,7 +153,7 @@ export default function AiFlashcardsInteractive({ data }) {
                 aria-current={active ? 'step' : undefined}
                 onClick={() => goToIndex(idx)}
                 className={[
-                  'min-w-7 h-7 px-2 rounded-md text-xs font-mono tabular-nums transition-[color,background-color,border-color] duration-150 cursor-pointer border',
+                  'min-w-7 h-7 px-2 rounded-lg text-xs font-mono tabular-nums transition-[color,background-color,border-color] duration-150 cursor-pointer border',
                   active
                     ? 'bg-accent text-on-accent border-accent font-semibold'
                     : 'bg-surface text-ink-secondary border-border hover:bg-sunken hover:text-ink',

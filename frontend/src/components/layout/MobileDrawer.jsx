@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import { X } from 'lucide-react';
 import Sidebar from './Sidebar';
 
 export default function MobileDrawer({ isOpen, onClose, user, onLogout }) {
@@ -36,16 +35,13 @@ export default function MobileDrawer({ isOpen, onClose, user, onLogout }) {
         }
       }}
     >
-      <div className="relative h-full flex animate-studio-fade">
-        <Sidebar user={user} onNavigate={onClose} onLogout={onLogout} />
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close navigation menu"
-          className="absolute top-3.5 -right-11 p-2 rounded-lg bg-surface border border-border text-ink-secondary hover:text-ink hover:bg-sunken transition-[color,background-color] duration-150 ease-in-out cursor-pointer"
-        >
-          <X size={18} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+      <div className="relative h-full flex animate-studio-slide shadow-[var(--shadow-overlay)]">
+        <Sidebar
+          user={user}
+          onNavigate={onClose}
+          onLogout={onLogout}
+          onCloseMobile={onClose}
+        />
       </div>
     </div>
   );

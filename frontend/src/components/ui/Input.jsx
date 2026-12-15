@@ -1,5 +1,5 @@
 import { forwardRef, useId } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, ChevronDown } from 'lucide-react';
 
 const Input = forwardRef(function Input(
   {
@@ -132,6 +132,82 @@ export const Textarea = forwardRef(function Textarea(
           .join(' ')}
         {...props}
       />
+
+      {error ? (
+        <p
+          id={errorId}
+          className="inline-flex items-center gap-1.5 text-xs text-danger"
+          role="alert"
+        >
+          <AlertCircle size={14} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </p>
+      ) : hint ? (
+        <p id={hintId} className="text-xs text-ink-muted">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+});
+
+export const Select = forwardRef(function Select(
+  {
+    label,
+    id,
+    error,
+    hint,
+    children,
+    className = '',
+    selectClassName = '',
+    ...props
+  },
+  ref
+) {
+  const generatedId = useId();
+  const selectId = id || generatedId;
+  const errorId = error ? `${selectId}-error` : undefined;
+  const hintId = hint && !error ? `${selectId}-hint` : undefined;
+
+  return (
+    <div className={['flex flex-col gap-1.5', className].filter(Boolean).join(' ')}>
+      {label ? (
+        <label
+          htmlFor={selectId}
+          className="text-sm font-medium text-ink select-none"
+        >
+          {label}
+        </label>
+      ) : null}
+
+      <div className="relative">
+        <select
+          ref={ref}
+          id={selectId}
+          aria-invalid={Boolean(error)}
+          aria-describedby={errorId || hintId}
+          className={[
+            'w-full h-10 appearance-none bg-surface text-ink text-sm rounded-lg border pl-3 pr-9',
+            'transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
+            'disabled:bg-sunken disabled:text-ink-muted disabled:cursor-not-allowed',
+            error
+              ? 'border-danger focus:border-danger'
+              : 'border-border focus:border-accent',
+            selectClassName,
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          {...props}
+        >
+          {children}
+        </select>
+        <ChevronDown
+          size={16}
+          strokeWidth={1.75}
+          aria-hidden="true"
+          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted"
+        />
+      </div>
 
       {error ? (
         <p

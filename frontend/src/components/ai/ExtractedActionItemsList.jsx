@@ -137,7 +137,7 @@ export default function ExtractedActionItemsList({
   return (
     <section
       aria-label="Extracted action items"
-      className="bg-surface border border-border rounded-xl p-5 sm:p-6 space-y-4 animate-studio-fade"
+      className="bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-4 animate-studio-fade"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -163,7 +163,7 @@ export default function ExtractedActionItemsList({
           return (
             <li
               key={idx}
-              className="rounded-xl border border-border bg-paper/50 p-4 space-y-3"
+              className="rounded-2xl border border-border bg-paper/55 p-4 space-y-3"
             >
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <p className="text-sm sm:text-base font-medium text-ink leading-snug break-words">

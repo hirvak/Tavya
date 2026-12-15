@@ -408,19 +408,22 @@ export default function AudioRecorder() {
   };
 
   return (
-    <div className="max-w-[720px] mx-auto space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-border pb-5">
+    <div className="max-w-[780px] mx-auto space-y-6">
+      <header className="rounded-2xl bg-surface border border-border px-5 py-5 sm:px-7 sm:py-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1.5">
-          <h1 className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink leading-tight">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
+            Audio Studio
+          </p>
+          <h1 className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink tracking-tight leading-tight">
             Audio Recorder
           </h1>
-          <p className="text-sm text-ink-secondary">
+          <p className="text-sm text-ink-secondary max-w-xl">
             Capture voice memos in your browser, preview playback, and save them
             to your Audio Library to transcribe.
           </p>
         </div>
 
-        <Badge variant={permInfo.variant} className="self-start sm:self-auto">
+        <Badge variant={permInfo.variant} className="self-start sm:self-auto shrink-0">
           <PermIcon size={14} strokeWidth={1.75} aria-hidden="true" />
           <span>{permInfo.label}</span>
         </Badge>
@@ -466,7 +469,7 @@ export default function AudioRecorder() {
         </div>
       ) : null}
 
-      <section className="bg-surface border border-border rounded-xl p-6 sm:p-8 space-y-6">
+      <section className="bg-surface border border-border rounded-2xl p-5 sm:p-8 shadow-[var(--shadow-card)] space-y-6">
         <WaveformVisualizer
           status={status}
           durationMs={durationMs}

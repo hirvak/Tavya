@@ -26,14 +26,14 @@ export default function NoteCard({
 
   if (viewMode === 'list') {
     return (
-      <article className="group bg-surface border border-border hover:border-ink-muted rounded-xl transition-[border-color] duration-150 ease-in-out">
+      <article className="group bg-surface border border-border hover:border-ink-muted/75 rounded-2xl shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-card-hover)] transition-[border-color,box-shadow] duration-150 ease-in-out">
         <div className="flex items-center justify-between gap-4 px-5 py-4">
           <Link
             to={`/notes/${note.id}`}
             className="flex-1 min-w-0 space-y-1 rounded-lg"
           >
             <div className="flex items-center gap-2 min-w-0">
-              <h3 className="font-serif text-lg font-semibold text-ink truncate">
+              <h3 className="font-serif text-lg font-semibold text-ink group-hover:text-accent transition-[color] duration-150 truncate">
                 {title}
               </h3>
               {isStructured ? (
@@ -47,7 +47,7 @@ export default function NoteCard({
           </Link>
 
           <div className="flex items-center gap-2 shrink-0">
-            <span className="hidden sm:inline text-xs text-ink-muted whitespace-nowrap mr-1">
+            <span className="hidden sm:inline font-mono text-[11px] text-ink-muted whitespace-nowrap mr-1">
               {dateLabel}
             </span>
             <FavouriteButton
@@ -71,13 +71,13 @@ export default function NoteCard({
   }
 
   return (
-    <article className="group bg-surface border border-border hover:border-ink-muted rounded-xl p-5 flex flex-col justify-between gap-4 transition-[border-color] duration-150 ease-in-out">
+    <article className="group bg-surface border border-border hover:border-ink-muted/75 rounded-2xl p-5 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-card-hover)] flex flex-col justify-between gap-4 transition-[border-color,box-shadow] duration-150 ease-in-out">
       <Link
         to={`/notes/${note.id}`}
         className="flex-1 space-y-2 rounded-lg"
       >
         <div className="flex items-start justify-between gap-2">
-          <h3 className="font-serif text-lg font-semibold text-ink line-clamp-2 leading-snug">
+          <h3 className="font-serif text-lg font-semibold text-ink group-hover:text-accent transition-[color] duration-150 line-clamp-2 leading-snug">
             {title}
           </h3>
           {isStructured ? (
@@ -92,8 +92,8 @@ export default function NoteCard({
         <TagBadgeList tags={note?.tags} maxVisible={3} className="pt-1" />
       </Link>
 
-      <div className="pt-2 border-t border-border/70 flex items-center justify-between gap-2">
-        <span className="text-xs text-ink-muted">{dateLabel}</span>
+      <div className="pt-2.5 border-t border-border/70 flex items-center justify-between gap-2">
+        <span className="font-mono text-[11px] text-ink-muted">{dateLabel}</span>
 
         <div className="flex items-center gap-1">
           <FavouriteButton

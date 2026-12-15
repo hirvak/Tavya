@@ -45,12 +45,12 @@ export default function Modal({
     >
       <div
         className={[
-          'w-full bg-surface border border-border rounded-xl p-6',
+          'w-full max-h-[90vh] flex flex-col bg-surface border border-border rounded-2xl p-6',
           'shadow-[var(--shadow-overlay)] animate-studio-fade',
           maxWidthClass,
         ].join(' ')}
       >
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex items-start justify-between gap-4 shrink-0">
           <div className="space-y-1">
             {title ? (
               <h2
@@ -76,10 +76,12 @@ export default function Modal({
           ) : null}
         </div>
 
-        {children ? <div className="mt-4">{children}</div> : null}
+        {children ? (
+          <div className="mt-4 overflow-y-auto min-h-0 pr-0.5">{children}</div>
+        ) : null}
 
         {footer ? (
-          <div className="mt-6 flex items-center justify-end gap-2">
+          <div className="mt-6 flex items-center justify-end gap-2 shrink-0">
             {footer}
           </div>
         ) : null}

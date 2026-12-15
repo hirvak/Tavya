@@ -8,16 +8,27 @@ export default function EmptyState({
   return (
     <div
       className={[
-        'bg-surface border border-border rounded-xl px-6 py-12 text-center',
-        'flex flex-col items-center justify-center',
+        'bg-surface border border-border rounded-2xl px-6 py-12 text-center',
+        'shadow-[var(--shadow-card)] flex flex-col items-center justify-center animate-studio-fade',
         className,
       ]
         .filter(Boolean)
         .join(' ')}
     >
       {Icon ? (
-        <div className="w-11 h-11 rounded-full bg-sunken border border-border flex items-center justify-center text-ink-secondary mb-4">
-          <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
+        <div className="relative mb-4 flex items-center justify-center">
+          <div
+            aria-hidden="true"
+            className="w-14 h-14 rounded-2xl bg-sunken/80 border border-border flex items-center justify-center shadow-[var(--shadow-card)]"
+          >
+            <div className="w-10 h-10 rounded-xl bg-surface border border-border/80 flex items-center justify-center text-accent">
+              <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
+            </div>
+          </div>
+          <span
+            aria-hidden="true"
+            className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sage-soft border border-sage-border"
+          />
         </div>
       ) : null}
       {title ? (

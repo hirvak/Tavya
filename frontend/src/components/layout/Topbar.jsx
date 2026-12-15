@@ -15,7 +15,7 @@ export default function Topbar({
   };
 
   return (
-    <header className="sticky top-0 z-30 h-16 bg-paper border-b border-border px-4 sm:px-8 flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-30 h-16 bg-paper/90 backdrop-blur-sm border-b border-border px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
       <div className="flex items-center gap-3 flex-1 max-w-md">
         <button
           type="button"
@@ -30,7 +30,7 @@ export default function Topbar({
           <Input
             type="search"
             aria-label="Search notes"
-            placeholder="Search notes..."
+            placeholder="Search notes, transcripts..."
             leftIcon={Search}
             value={searchValue}
             onChange={(e) => onSearchChange?.(e.target.value)}
