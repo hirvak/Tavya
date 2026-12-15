@@ -2,12 +2,34 @@ import apiClient from './client';
 
 /**
  * Queues a transcription job for a recording (`202 Accepted`).
- * Pass `null` for automatic language detection, or a supported locale (e.g. 'en-IN', 'hi-IN', 'gu-IN').
+ * Supports `startTranscription(id, language)` and `startTranscription(id, { language, enableDiarization })`.
+ * Pass `null` for automatic language detection, or a supported locale / code-mixed pair
+ * ('en-IN', 'hi-IN', 'gu-IN', 'hi-en', 'gu-en').
  */
-export async function startTranscription(recordingId, language = null) {
+export async function startTranscription(
+  recordingId,
+  languageOrOptions = null
+) {
+  let language = null;
+  let enableDiarization = false;
+
+  if (
+    languageOrOptions &&
+    typeof languageOrOptions === 'object' &&
+    !Array.isArray(languageOrOptions)
+  ) {
+    language = languageOrOptions.language || null;
+    enableDiarization = Boolean(languageOrOptions.enableDiarization);
+  } else {
+    language = languageOrOptions || null;
+  }
+
   const response = await apiClient.post(
     `/recordings/${recordingId}/transcribe`,
-    { language: language || null }
+    {
+      language,
+      enable_diarization: enableDiarization,
+    }
   );
   return response.data;
 }
@@ -84,12 +106,23 @@ function parseContentDispositionFilename(headerValue) {
 }
 
 /**
- * Exports the latest completed transcript as a UTF-8 TXT Blob.
+ * Exports the latest completed transcript (or translated transcript) as TXT, SRT, or VTT Blob.
  */
-export async function exportTranscriptionText(recordingId) {
+export async function exportTranscription(
+  recordingId,
+  { format = 'txt', targetLanguage = null } = {}
+) {
+  const params = { format };
+  if (targetLanguage) {
+    params.target_language = targetLanguage;
+  }
+
   const response = await apiClient.get(
     `/recordings/${recordingId}/transcription/export`,
-    { responseType: 'blob' }
+    {
+      params,
+      responseType: 'blob',
+    }
   );
 
   const disposition =
@@ -101,6 +134,59 @@ export async function exportTranscriptionText(recordingId) {
     blob: response.data,
     filename,
   };
+}
+
+/**
+ * Backward-compatible alias for exporting original TXT transcripts.
+ */
+export async function exportTranscriptionText(recordingId) {
+  return exportTranscription(recordingId, { format: 'txt' });
+}
+
+/**
+ * Translates all non-empty transcript segments while preserving segment IDs and timestamps.
+ * `POST /recordings/{id}/transcription/translate`
+ */
+export async function translateTranscriptionSegments(
+  recordingId,
+  { targetLanguage, sourceLanguage = null, forceRefresh = false, signal } = {}
+) {
+  const payload = {
+    target_language: targetLanguage,
+    force_refresh: Boolean(forceRefresh),
+  };
+  if (sourceLanguage) {
+    payload.source_language = sourceLanguage;
+  }
+
+  const response = await apiClient.post(
+    `/recordings/${recordingId}/transcription/translate`,
+    payload,
+    {
+      signal,
+      timeout: 90000,
+    }
+  );
+  return response.data;
+}
+
+/**
+ * Fetches cached segment-aligned translations for a recording and target language.
+ * `GET /recordings/{id}/transcription/translations?target_language={en|hi|gu}`
+ */
+export async function fetchTranscriptionTranslations(
+  recordingId,
+  targetLanguage,
+  { signal } = {}
+) {
+  const response = await apiClient.get(
+    `/recordings/${recordingId}/transcription/translations`,
+    {
+      params: { target_language: targetLanguage },
+      signal,
+    }
+  );
+  return response.data;
 }
 
 /**

@@ -44,7 +44,7 @@ function rebuildFullText(segments) {
  * resilient 3s polling for a single `recordingId`.
  *
  * Error propagation contract for callers:
- * - `start(language)`, `retry()`, and `editSegment(segmentId, text)` update
+ * - `start(languageOrOptions)`, `retry()`, and `editSegment(segmentId, text)` update
  *   relevant error state AND re-throw errors so callers can trigger toasts or
  *   inline feedback inside `try { ... } catch { ... }`.
  * - Exceptions: `401` is handled globally by the Axios interceptor (returns `null`
@@ -349,7 +349,7 @@ export function useTranscription(recordingId) {
   }, [status, clearElapsedTimer]);
 
   const start = useCallback(
-    async (language = null) => {
+    async (languageOrOptions = null) => {
       if (!recordingId || isSubmittingRef.current) return null;
 
       const currentLifecycle = lifecycleIdRef.current;
@@ -364,7 +364,7 @@ export function useTranscription(recordingId) {
       setConsecutiveFailures(0);
 
       try {
-        const created = await startTranscription(recordingId, language);
+        const created = await startTranscription(recordingId, languageOrOptions);
         if (currentLifecycle !== lifecycleIdRef.current) return null;
 
         setTranscription(created);

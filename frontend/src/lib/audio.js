@@ -156,13 +156,36 @@ const TRANSCRIPT_LANGUAGE_LABELS = {
   en: 'English',
   hi: 'Hindi',
   gu: 'Gujarati',
+  'hi-en': 'Hindi-English',
+  'en-hi': 'Hindi-English',
+  'gu-en': 'Gujarati-English',
+  'en-gu': 'Gujarati-English',
 };
+
+export const TRANSCRIPTION_LANGUAGE_OPTIONS = [
+  { value: '', label: 'Auto-detect' },
+  { value: 'en-IN', label: 'English (India)' },
+  { value: 'hi-IN', label: 'Hindi (India)' },
+  { value: 'gu-IN', label: 'Gujarati (India)' },
+  { value: 'hi-en', label: 'Hindi-English' },
+  { value: 'gu-en', label: 'Gujarati-English' },
+];
+
+export const TRANSLATION_TARGET_LANGUAGES = [
+  { value: 'en', label: 'English', nativeLabel: 'EN' },
+  { value: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी' },
+  { value: 'gu', label: 'Gujarati', nativeLabel: 'ગુજરાતી' },
+];
 
 export function formatTranscriptLanguageLabel(code) {
   if (!code || typeof code !== 'string') return 'Unknown';
   const normalized = code.trim();
   if (!normalized) return 'Unknown';
-  const base = normalized.split('-')[0].toLowerCase();
+  const lowered = normalized.toLowerCase();
+  if (TRANSCRIPT_LANGUAGE_LABELS[lowered]) {
+    return TRANSCRIPT_LANGUAGE_LABELS[lowered];
+  }
+  const base = lowered.split('-')[0];
   return TRANSCRIPT_LANGUAGE_LABELS[base] || normalized;
 }
 

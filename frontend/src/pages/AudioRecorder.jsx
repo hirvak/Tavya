@@ -84,6 +84,8 @@ export default function AudioRecorder() {
 
   const [title, setTitle] = useState('');
   const [titleError, setTitleError] = useState('');
+  const [transcriptionLanguage, setTranscriptionLanguage] = useState('');
+  const [enableDiarization, setEnableDiarization] = useState(false);
   const [saveAction, setSaveAction] = useState(null); // null | 'save' | 'transcribe' | 'retry-transcription'
   const [uploadProgress, setUploadProgress] = useState(0);
   const [saveError, setSaveError] = useState('');
@@ -103,6 +105,8 @@ export default function AudioRecorder() {
     setSavedRecording(null);
     setTranscriptionError('');
     setTitleError('');
+    setTranscriptionLanguage('');
+    setEnableDiarization(false);
     setDiscardAction(null);
 
     if (recording) {
@@ -310,7 +314,10 @@ export default function AudioRecorder() {
 
   const queueTranscriptionAndOpen = async (targetRecording) => {
     try {
-      await startTranscription(targetRecording.id, null);
+      await startTranscription(targetRecording.id, {
+        language: transcriptionLanguage || null,
+        enableDiarization,
+      });
       showToast({
         title: 'Recording saved & queued',
         message: 'Transcription has been queued.',
@@ -496,6 +503,10 @@ export default function AudioRecorder() {
               if (titleError) setTitleError('');
               if (saveError) setSaveError('');
             }}
+            transcriptionLanguage={transcriptionLanguage}
+            onTranscriptionLanguageChange={setTranscriptionLanguage}
+            enableDiarization={enableDiarization}
+            onEnableDiarizationChange={setEnableDiarization}
             saveAction={saveAction}
             uploadProgress={uploadProgress}
             saveError={saveError}

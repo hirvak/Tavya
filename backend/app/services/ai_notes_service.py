@@ -1,4 +1,6 @@
 
+import logging
+
 from openai import APIError, OpenAI
 from pydantic import ValidationError
 
@@ -14,6 +16,8 @@ from app.services.ai_errors import (
 from app.services.azure_openai_service import (
     get_azure_openai_client,
 )
+
+logger = logging.getLogger(__name__)
 
 
 AI_NOTE_JSON_SCHEMA = {
@@ -44,6 +48,36 @@ AI_NOTE_JSON_SCHEMA = {
 }
 
 
+def _build_ai_note_json_schema(note_type: str, language: str) -> dict:
+    """Build a strict per-request JSON schema pinning note_type and language."""
+    return {
+        "type": "object",
+        "properties": {
+            "title": {
+                "type": "string",
+            },
+            "content": {
+                "type": "string",
+            },
+            "note_type": {
+                "type": "string",
+                "enum": [note_type],
+            },
+            "language": {
+                "type": "string",
+                "enum": [language],
+            },
+        },
+        "required": [
+            "title",
+            "content",
+            "note_type",
+            "language",
+        ],
+        "additionalProperties": False,
+    }
+
+
 NOTE_INSTRUCTIONS = {
     "detailed": (
         "Create detailed, well-organized notes. "
@@ -54,6 +88,10 @@ NOTE_INSTRUCTIONS = {
         "Create professional meeting notes. "
         "Organize the discussion points, decisions, "
         "action items, and pending tasks. "
+        "If the transcript does not contain formal decisions, "
+        "action items, or pending tasks, still generate valid "
+        "non-empty meeting notes summarizing the discussion "
+        "and clearly note that none were mentioned. "
         "Do not invent decisions or tasks."
     ),
     "study": (
@@ -111,6 +149,8 @@ def generate_ai_notes(
         f"Write all generated content in {selected_language}. "
         f"{title_instruction} "
         "Use clear formatting and readable paragraphs. "
+        f'Set "note_type" to "{request.note_type}" and '
+        f'"language" to "{request.language}". '
         "Return the requested structured output."
     )
 
@@ -125,6 +165,11 @@ def generate_ai_notes(
     user_content += (
         "Transcript (source material only):\n"
         f"<transcript>\n{cleaned_transcript}\n</transcript>"
+    )
+
+    response_schema = _build_ai_note_json_schema(
+        note_type=request.note_type,
+        language=request.language,
     )
 
     try:
@@ -145,14 +190,26 @@ def generate_ai_notes(
                     "type": "json_schema",
                     "name": "ai_notes",
                     "strict": True,
-                    "schema": AI_NOTE_JSON_SCHEMA,
+                    "schema": response_schema,
                 }
             },
         )
     except APIError as exc:
+        logger.warning(
+            "AI notes provider error for note_type=%s language=%s status_code=%s error_type=%s",
+            request.note_type,
+            request.language,
+            getattr(exc, "status_code", None),
+            type(exc).__name__,
+        )
         raise_ai_provider_error(exc)
 
     if not response.output_text:
+        logger.warning(
+            "AI notes empty output_text for note_type=%s language=%s",
+            request.note_type,
+            request.language,
+        )
         raise AIProviderResponseError(
             "Azure OpenAI returned an empty notes response."
         )
@@ -162,16 +219,38 @@ def generate_ai_notes(
             response.output_text
         )
     except ValidationError as exc:
+        error_summary = [
+            f"{'.'.join(str(part) for part in err.get('loc', ()))}:{err.get('type')}"
+            for err in exc.errors()
+        ]
+        logger.warning(
+            "AI notes schema validation failed for note_type=%s language=%s errors=%s",
+            request.note_type,
+            request.language,
+            error_summary,
+        )
         raise AIProviderResponseError(
             "Azure OpenAI returned an invalid notes response."
         ) from exc
 
     if result.note_type != request.note_type:
+        logger.warning(
+            "AI notes returned mismatched note_type expected=%s actual=%s language=%s",
+            request.note_type,
+            result.note_type,
+            request.language,
+        )
         raise AIProviderResponseError(
             "AI returned a different note type than requested."
         )
 
     if result.language != request.language:
+        logger.warning(
+            "AI notes returned mismatched language expected=%s actual=%s note_type=%s",
+            request.language,
+            result.language,
+            request.note_type,
+        )
         raise AIProviderResponseError(
             "AI returned a different language than requested."
         )

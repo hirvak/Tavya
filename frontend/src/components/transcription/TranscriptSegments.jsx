@@ -1,6 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Check, Pencil, Volume2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, Check, Pencil, User, Volume2, X } from 'lucide-react';
 import Button from '../ui/Button';
+
+const SPEAKER_BADGE_CLASSES = [
+  'bg-accent-soft text-accent-hover border-accent/25',
+  'bg-success/15 text-success border-success/30',
+  'bg-warning/15 text-ink border-warning/35',
+  'bg-surface text-ink-secondary border-border',
+];
+
+function getSpeakerBadgeClass(label, speakerIndexMap) {
+  const idx = speakerIndexMap.get(label) ?? 0;
+  return SPEAKER_BADGE_CLASSES[idx % SPEAKER_BADGE_CLASSES.length];
+}
 
 export function formatTimestampMmSs(seconds = 0) {
   const safeSeconds =
@@ -18,6 +30,9 @@ export default function TranscriptSegments({
   audioReady = false,
   selectedIds = [],
   savingSegmentId = null,
+  translatedSegmentsById = null,
+  translationTargetLanguage = '',
+  translationDisplayMode = 'both',
   onToggleSelect,
   onSeek,
   onSaveSegment,
@@ -66,11 +81,29 @@ export default function TranscriptSegments({
     }
   }, [activeSegmentId, highlightedSegmentId, isPlaying]);
 
+  const speakerIndexMap = useMemo(() => {
+    const map = new Map();
+    if (!Array.isArray(segments)) return map;
+    for (const seg of segments) {
+      const label =
+        typeof seg?.speaker_label === 'string' ? seg.speaker_label.trim() : '';
+      if (label && !map.has(label)) {
+        map.set(label, map.size);
+      }
+    }
+    return map;
+  }, [segments]);
+
   if (!Array.isArray(segments) || segments.length === 0) {
     return null;
   }
 
   const selectedSet = new Set(selectedIds);
+  const hasActiveTranslation = Boolean(
+    translatedSegmentsById &&
+      translationTargetLanguage &&
+      translationDisplayMode !== 'original'
+  );
 
   const startEditing = (segment) => {
     setEditingId(segment.id);
@@ -135,6 +168,19 @@ export default function TranscriptSegments({
           const isEditing = editingId === segment.id;
           const isSavingThis = savingSegmentId === segment.id;
           const timestampLabel = formatTimestampMmSs(segment.start_sec);
+          const speakerLabel =
+            typeof segment.speaker_label === 'string' &&
+            segment.speaker_label.trim()
+              ? segment.speaker_label.trim()
+              : null;
+          const translatedItem = hasActiveTranslation
+            ? translatedSegmentsById[segment.id]
+            : null;
+          const translatedText =
+            typeof translatedItem?.translated_text === 'string' &&
+            translatedItem.translated_text.trim()
+              ? translatedItem.translated_text.trim()
+              : null;
 
           return (
             <li
@@ -173,10 +219,21 @@ export default function TranscriptSegments({
                 {/* Main segment body (seek button or inline editor) */}
                 {isEditing ? (
                   <div className="flex-1 min-w-0 space-y-2.5">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs text-ink-muted tabular-nums">
                         {timestampLabel}
                       </span>
+                      {speakerLabel ? (
+                        <span
+                          className={[
+                            'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium leading-tight',
+                            getSpeakerBadgeClass(speakerLabel, speakerIndexMap),
+                          ].join(' ')}
+                        >
+                          <User size={11} strokeWidth={1.75} aria-hidden="true" />
+                          <span>{speakerLabel}</span>
+                        </span>
+                      ) : null}
                       <span className="text-xs text-ink-secondary">
                         Editing segment
                       </span>
@@ -247,11 +304,11 @@ export default function TranscriptSegments({
                           ? `Play from ${timestampLabel}`
                           : 'Audio is still loading'
                       }
-                      className="flex-1 min-w-0 flex items-baseline gap-3 text-left rounded-lg cursor-pointer disabled:cursor-default"
+                      className="flex-1 min-w-0 flex items-start gap-3 text-left rounded-lg cursor-pointer disabled:cursor-default"
                     >
                       <span
                         className={[
-                          'font-mono text-xs tabular-nums shrink-0 inline-flex items-center gap-1',
+                          'font-mono text-xs tabular-nums shrink-0 inline-flex items-center gap-1 pt-1',
                           isActive
                             ? 'text-accent-hover font-semibold'
                             : 'text-ink-muted',
@@ -266,9 +323,65 @@ export default function TranscriptSegments({
                         ) : null}
                         <span>{timestampLabel}</span>
                       </span>
-                      <span className="text-sm sm:text-base leading-[1.7] text-ink break-words">
-                        {segment.text}
-                      </span>
+
+                      <div className="flex-1 min-w-0 space-y-1.5">
+                        {speakerLabel ? (
+                          <div>
+                            <span
+                              className={[
+                                'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium leading-tight',
+                                getSpeakerBadgeClass(
+                                  speakerLabel,
+                                  speakerIndexMap
+                                ),
+                              ].join(' ')}
+                            >
+                              <User
+                                size={11}
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                              <span>{speakerLabel}</span>
+                            </span>
+                          </div>
+                        ) : null}
+
+                        {translationDisplayMode === 'translated' &&
+                        hasActiveTranslation ? (
+                          translatedText ? (
+                            <p className="text-sm sm:text-base leading-[1.7] text-ink break-words">
+                              {translatedText}
+                            </p>
+                          ) : (
+                            <p className="text-xs italic text-ink-muted">
+                              No translated text for this segment.
+                            </p>
+                          )
+                        ) : (
+                          <>
+                            <p className="text-sm sm:text-base leading-[1.7] text-ink break-words">
+                              {segment.text}
+                            </p>
+                            {hasActiveTranslation &&
+                            translationDisplayMode === 'both' ? (
+                              <div className="pt-1 border-t border-border/60">
+                                {translatedText ? (
+                                  <p className="text-sm leading-[1.6] text-ink-secondary break-words">
+                                    <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted mr-1.5">
+                                      {translationTargetLanguage}
+                                    </span>
+                                    {translatedText}
+                                  </p>
+                                ) : (
+                                  <p className="text-xs italic text-ink-muted">
+                                    Translation not available for this segment.
+                                  </p>
+                                )}
+                              </div>
+                            ) : null}
+                          </>
+                        )}
+                      </div>
                     </button>
 
                     <button

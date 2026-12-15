@@ -10,6 +10,7 @@ import {
 import {
   MAX_RECORDING_SIZE_BYTES,
   MAX_RECORDING_SIZE_MB,
+  TRANSCRIPTION_LANGUAGE_OPTIONS,
   formatDurationMs,
   formatFileSize,
   getFormatLabel,
@@ -24,6 +25,10 @@ export default function SaveRecordingCard({
   title,
   titleError,
   onTitleChange,
+  transcriptionLanguage = '',
+  onTranscriptionLanguageChange,
+  enableDiarization = false,
+  onEnableDiarizationChange,
   saveAction,
   uploadProgress,
   saveError,
@@ -204,6 +209,51 @@ export default function SaveRecordingCard({
             error={titleError}
             disabled={isBusy || !canUpload}
           />
+
+          <div className="rounded-lg border border-border bg-sunken/70 p-3.5 space-y-3">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="recorder-transcription-language"
+                className="block text-xs font-medium text-ink"
+              >
+                Spoken language (when starting transcription)
+              </label>
+              <select
+                id="recorder-transcription-language"
+                value={transcriptionLanguage}
+                onChange={(e) => onTranscriptionLanguageChange?.(e.target.value)}
+                disabled={isBusy || !canUpload}
+                className="w-full h-9 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent transition-[border-color] duration-150 ease-in-out disabled:bg-sunken disabled:text-ink-muted"
+              >
+                {TRANSCRIPTION_LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.value || 'auto'} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <label
+              htmlFor="recorder-enable-diarization"
+              className="inline-flex items-start gap-2.5 cursor-pointer select-none"
+            >
+              <input
+                id="recorder-enable-diarization"
+                type="checkbox"
+                checked={enableDiarization}
+                disabled={isBusy || !canUpload}
+                onChange={(e) => onEnableDiarizationChange?.(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded border-border accent-accent cursor-pointer disabled:cursor-not-allowed"
+              />
+              <span className="text-xs text-ink-secondary leading-relaxed">
+                <strong className="font-medium text-ink">
+                  Identify speakers (diarization)
+                </strong>
+                {' — '}
+                Optional chunk-scoped speaker labels for multi-speaker audio.
+              </span>
+            </label>
+          </div>
 
           {saveError ? (
             <div

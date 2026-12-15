@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -14,11 +14,14 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Users,
   X,
 } from 'lucide-react';
-import { exportTranscriptionText } from '../../api/transcriptions';
+import { exportTranscription } from '../../api/transcriptions';
+import { useSegmentTranslations } from '../../hooks/useSegmentTranslations';
 import { useTranscription } from '../../hooks/useTranscription';
 import {
+  TRANSCRIPTION_LANGUAGE_OPTIONS,
   formatDurationMs,
   formatTranscriptLanguageLabel,
 } from '../../lib/audio';
@@ -29,22 +32,48 @@ import { useToast } from '../ui/Toast';
 import AiNotesModal from './AiNotesModal';
 import AiSummaryModal from './AiSummaryModal';
 import SaveTranscriptNoteModal from './SaveTranscriptNoteModal';
+import SegmentTranslationSection from './SegmentTranslationSection';
 import TranscriptSegments from './TranscriptSegments';
 
 const MAX_RETRIES = 3;
 
-const LANGUAGE_OPTIONS = [
-  { value: '', label: 'Auto-detect' },
-  { value: 'en-IN', label: 'English (en-IN)' },
-  { value: 'hi-IN', label: 'Hindi (hi-IN)' },
-  { value: 'gu-IN', label: 'Gujarati (gu-IN)' },
-];
-
-function buildFallbackExportFilename(recordingTitle, recordingId) {
+function buildFallbackExportFilename(
+  recordingTitle,
+  recordingId,
+  format = 'txt',
+  targetLanguage = null
+) {
   const safeTitle = (recordingTitle || '')
     .replace(/[^A-Za-z0-9._-]+/g, '_')
     .replace(/^[._]+|[._]+$/g, '');
-  return `${safeTitle || `recording_${recordingId}`}_transcript.txt`;
+  const base = safeTitle || `recording_${recordingId}`;
+  const langSuffix = targetLanguage ? `_${targetLanguage}` : '';
+  return `${base}_transcript${langSuffix}.${format}`;
+}
+
+async function extractBlobApiError(err, fallback) {
+  if (!err?.response) {
+    return "Can't reach the server, try again.";
+  }
+
+  const data = err.response.data;
+  if (typeof data?.detail === 'string' && data.detail.trim()) {
+    return data.detail;
+  }
+
+  if (typeof Blob !== 'undefined' && data instanceof Blob) {
+    try {
+      const text = await data.text();
+      const parsed = JSON.parse(text);
+      if (typeof parsed?.detail === 'string' && parsed.detail.trim()) {
+        return parsed.detail;
+      }
+    } catch {
+      // Ignore non-JSON error blobs
+    }
+  }
+
+  return fallback;
 }
 
 export default function TranscriptionPanel({
@@ -60,12 +89,14 @@ export default function TranscriptionPanel({
   const navigate = useNavigate();
   const { showToast } = useToast();
   const [selectedLanguage, setSelectedLanguage] = useState('');
+  const [enableDiarization, setEnableDiarization] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
   const [noteModalMode, setNoteModalMode] = useState(null); // 'full' | 'selected' | null
   const [aiNotesModalOpen, setAiNotesModalOpen] = useState(false);
   const [aiSummaryModalOpen, setAiSummaryModalOpen] = useState(false);
   const [lastSavedAiNote, setLastSavedAiNote] = useState(null);
-  const [isExporting, setIsExporting] = useState(false);
+  const [exportingKey, setExportingKey] = useState(null);
+  const [translationDisplayMode, setTranslationDisplayMode] = useState('both');
   const isExportingRef = useRef(false);
 
   // Use lifted hook state from RecordingDetail when provided, or fallback safely
@@ -90,18 +121,40 @@ export default function TranscriptionPanel({
     refresh,
   } = state;
 
+  const translationState = useSegmentTranslations({
+    recordingId,
+    transcriptionId: transcription?.id ?? null,
+    status,
+    segments: transcription?.segments || [],
+  });
+
+  const translatedSegmentsById = useMemo(() => {
+    const items = translationState.activeTranslation?.segments;
+    if (!Array.isArray(items) || items.length === 0) return null;
+    const map = {};
+    for (const item of items) {
+      map[item.segment_id] = item;
+    }
+    return map;
+  }, [translationState.activeTranslation]);
+
   // Reset segment selection and modal when switching recordings
   useEffect(() => {
+    setEnableDiarization(false);
     setSelectedIds([]);
     setNoteModalMode(null);
     setAiNotesModalOpen(false);
     setAiSummaryModalOpen(false);
     setLastSavedAiNote(null);
+    setTranslationDisplayMode('both');
   }, [recordingId]);
 
   const handleStart = async () => {
     try {
-      const created = await start(selectedLanguage || null);
+      const created = await start({
+        language: selectedLanguage || null,
+        enableDiarization,
+      });
       if (created) {
         showToast({
           title: 'Transcription queued',
@@ -156,6 +209,7 @@ export default function TranscriptionPanel({
   const handleSaveSegment = async (segmentId, nextText) => {
     const updated = await editSegment(segmentId, nextText);
     if (updated) {
+      translationState.invalidateSegment(segmentId, updated.text);
       showToast({
         title: 'Segment updated',
         message: 'Transcript text and full transcript were updated.',
@@ -196,17 +250,27 @@ export default function TranscriptionPanel({
     });
   };
 
-  const handleExportTxt = async () => {
+  const handleExport = async (format = 'txt', targetLanguage = null) => {
     if (!recordingId || isExportingRef.current) return;
 
+    const key = `${targetLanguage || 'original'}:${format}`;
     isExportingRef.current = true;
-    setIsExporting(true);
+    setExportingKey(key);
     let tempUrl = null;
 
     try {
-      const { blob, filename } = await exportTranscriptionText(recordingId);
+      const { blob, filename } = await exportTranscription(recordingId, {
+        format,
+        targetLanguage,
+      });
       const downloadName =
-        filename || buildFallbackExportFilename(recordingTitle, recordingId);
+        filename ||
+        buildFallbackExportFilename(
+          recordingTitle,
+          recordingId,
+          format,
+          targetLanguage
+        );
 
       tempUrl = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -217,17 +281,16 @@ export default function TranscriptionPanel({
       document.body.removeChild(anchor);
 
       showToast({
-        title: 'Transcript downloaded',
+        title: `${format.toUpperCase()} downloaded`,
         message: `Saved as ${downloadName}`,
         variant: 'success',
       });
     } catch (err) {
       if (err?.response?.status === 401) return;
-      const message = !err?.response
-        ? "Can't reach the server, try again."
-        : typeof err.response.data?.detail === 'string'
-        ? err.response.data.detail
-        : 'Unable to export transcript right now.';
+      const message = await extractBlobApiError(
+        err,
+        `Unable to export ${format.toUpperCase()} transcript right now.`
+      );
       showToast({
         title: 'Export failed',
         message,
@@ -238,7 +301,22 @@ export default function TranscriptionPanel({
         URL.revokeObjectURL(tempUrl);
       }
       isExportingRef.current = false;
-      setIsExporting(false);
+      setExportingKey(null);
+    }
+  };
+
+  const handleTranslateSegments = async ({ forceRefresh = false } = {}) => {
+    try {
+      const result = await translationState.translateNow({ forceRefresh });
+      if (result) {
+        showToast({
+          title: forceRefresh ? 'Translation updated' : 'Segments translated',
+          message: `Translated ${result.translated_segment_count} of ${result.total_segment_count} segments.`,
+          variant: 'success',
+        });
+      }
+    } catch {
+      // Error state is already stored in translationState.translationError
     }
   };
 
@@ -246,6 +324,29 @@ export default function TranscriptionPanel({
   const retriesRemaining = Math.max(0, MAX_RETRIES - retryCount);
   const retryLimitReached = retryCount >= MAX_RETRIES;
   const hasTranscriptText = Boolean(transcription?.full_text?.trim());
+  const segments = transcription?.segments || [];
+  const hasSegments = segments.length > 0;
+  const hasChunkProgress =
+    typeof transcription?.total_chunks === 'number' &&
+    transcription.total_chunks > 0 &&
+    typeof transcription?.completed_chunks === 'number';
+  const requestedLang = transcription?.requested_language || null;
+  const detectedLang = transcription?.language || null;
+  const displayLanguageCode = detectedLang || requestedLang;
+  const languageSummaryLabel = (() => {
+    const primary = formatTranscriptLanguageLabel(displayLanguageCode);
+    if (!requestedLang && detectedLang) {
+      return `${primary} (Auto-detected)`;
+    }
+    if (
+      requestedLang &&
+      detectedLang &&
+      requestedLang.toLowerCase() !== detectedLang.toLowerCase()
+    ) {
+      return `${formatTranscriptLanguageLabel(requestedLang)} · Detected: ${primary}`;
+    }
+    return primary;
+  })();
 
   return (
     <section
@@ -271,8 +372,14 @@ export default function TranscriptionPanel({
             <>
               <Badge variant="neutral">
                 <Languages size={14} strokeWidth={1.75} aria-hidden="true" />
-                <span>{formatTranscriptLanguageLabel(transcription?.language)}</span>
+                <span>{languageSummaryLabel}</span>
               </Badge>
+              {transcription?.enable_diarization ? (
+                <Badge variant="neutral">
+                  <Users size={14} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Speakers</span>
+                </Badge>
+              ) : null}
               <Badge variant="success">
                 <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden="true" />
                 <span>Completed</span>
@@ -322,37 +429,60 @@ export default function TranscriptionPanel({
             </div>
           ) : null}
 
-          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-            <div className="flex-1 max-w-xs space-y-1.5">
-              <label
-                htmlFor="transcription-language"
-                className="block text-sm font-medium text-ink"
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+              <div className="flex-1 max-w-xs space-y-1.5">
+                <label
+                  htmlFor="transcription-language"
+                  className="block text-sm font-medium text-ink"
+                >
+                  Spoken language
+                </label>
+                <select
+                  id="transcription-language"
+                  value={selectedLanguage}
+                  onChange={(e) => setSelectedLanguage(e.target.value)}
+                  disabled={isSubmitting}
+                  className="w-full h-10 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent transition-[border-color] duration-150 ease-in-out disabled:bg-sunken disabled:text-ink-muted"
+                >
+                  {TRANSCRIPTION_LANGUAGE_OPTIONS.map((opt) => (
+                    <option key={opt.value || 'auto'} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <Button
+                variant="primary"
+                leftIcon={Sparkles}
+                loading={isSubmitting}
+                onClick={handleStart}
               >
-                Spoken language
-              </label>
-              <select
-                id="transcription-language"
-                value={selectedLanguage}
-                onChange={(e) => setSelectedLanguage(e.target.value)}
-                disabled={isSubmitting}
-                className="w-full h-10 bg-surface text-ink text-sm rounded-lg border border-border px-3 focus:border-accent transition-[border-color] duration-150 ease-in-out disabled:bg-sunken disabled:text-ink-muted"
-              >
-                {LANGUAGE_OPTIONS.map((opt) => (
-                  <option key={opt.value || 'auto'} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+                Transcribe
+              </Button>
             </div>
 
-            <Button
-              variant="primary"
-              leftIcon={Sparkles}
-              loading={isSubmitting}
-              onClick={handleStart}
+            <label
+              htmlFor="transcription-enable-diarization"
+              className="inline-flex items-start gap-2.5 cursor-pointer select-none"
             >
-              Transcribe
-            </Button>
+              <input
+                id="transcription-enable-diarization"
+                type="checkbox"
+                checked={enableDiarization}
+                disabled={isSubmitting}
+                onChange={(e) => setEnableDiarization(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded border-border accent-accent cursor-pointer disabled:cursor-not-allowed"
+              />
+              <span className="text-xs text-ink-secondary leading-relaxed">
+                <strong className="font-medium text-ink">
+                  Identify speakers (diarization)
+                </strong>
+                {' — '}
+                Separate speaker turns with chunk-scoped labels (optional).
+              </span>
+            </label>
           </div>
         </div>
       ) : status === 'pending' ? (
@@ -369,13 +499,24 @@ export default function TranscriptionPanel({
               <div>
                 <p className="text-sm font-medium text-ink">Waiting to start</p>
                 <p className="text-xs text-ink-secondary">
-                  Queued for the background worker…
+                  Queued for the background worker
+                  {transcription?.enable_diarization
+                    ? ' with speaker diarization'
+                    : ''}
+                  …
                 </p>
               </div>
             </div>
-            <span className="font-mono text-xs text-ink-muted tabular-nums">
-              {formatDurationMs(elapsedSeconds * 1000)}
-            </span>
+            <div className="flex items-center gap-2">
+              {transcription?.requested_language ? (
+                <Badge variant="neutral">
+                  {formatTranscriptLanguageLabel(transcription.requested_language)}
+                </Badge>
+              ) : null}
+              <span className="font-mono text-xs text-ink-muted tabular-nums">
+                {formatDurationMs(elapsedSeconds * 1000)}
+              </span>
+            </div>
           </div>
 
           {isPendingTooLong ? (
@@ -435,13 +576,28 @@ export default function TranscriptionPanel({
               <div>
                 <p className="text-sm font-medium text-ink">Transcribing</p>
                 <p className="text-xs text-ink-secondary">
-                  Converting audio and recognizing speech…
+                  {hasChunkProgress
+                    ? `Processed ${transcription.completed_chunks} of ${transcription.total_chunks} chunks…`
+                    : 'Converting audio and recognizing speech. Longer recordings run asynchronously in chunks.'}
                 </p>
               </div>
             </div>
-            <span className="font-mono text-xs text-ink-muted tabular-nums">
-              {formatDurationMs(elapsedSeconds * 1000)}
-            </span>
+            <div className="flex items-center gap-2">
+              {transcription?.enable_diarization ? (
+                <Badge variant="neutral">
+                  <Users size={12} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Speakers</span>
+                </Badge>
+              ) : null}
+              {retryCount > 0 ? (
+                <Badge variant="neutral">
+                  Attempt {retryCount + 1} of {MAX_RETRIES + 1}
+                </Badge>
+              ) : null}
+              <span className="font-mono text-xs text-ink-muted tabular-nums">
+                {formatDurationMs(elapsedSeconds * 1000)}
+              </span>
+            </div>
           </div>
 
           {pollingStoppedByErrors || error ? (
@@ -547,16 +703,42 @@ export default function TranscriptionPanel({
               ) : null}
             </div>
 
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={Download}
-              loading={isExporting}
-              disabled={!hasTranscriptText}
-              onClick={handleExportTxt}
+            <div
+              role="group"
+              aria-label="Export transcript format"
+              className="flex flex-wrap items-center gap-1.5"
             >
-              Download Transcript
-            </Button>
+              {[
+                { format: 'txt', label: 'TXT', requiresSegments: false },
+                { format: 'srt', label: 'SRT', requiresSegments: true },
+                { format: 'vtt', label: 'VTT', requiresSegments: true },
+              ].map((item) => {
+                const key = `original:${item.format}`;
+                const isDisabled =
+                  !hasTranscriptText ||
+                  (item.requiresSegments && !hasSegments) ||
+                  (exportingKey !== null && exportingKey !== key);
+
+                return (
+                  <Button
+                    key={item.format}
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={Download}
+                    loading={exportingKey === key}
+                    disabled={isDisabled}
+                    title={
+                      item.requiresSegments && !hasSegments
+                        ? `${item.label} export requires timestamped segments`
+                        : `Download ${item.label}`
+                    }
+                    onClick={() => handleExport(item.format)}
+                  >
+                    {item.label}
+                  </Button>
+                );
+              })}
+            </div>
           </div>
 
           {lastSavedAiNote ? (
@@ -612,14 +794,54 @@ export default function TranscriptionPanel({
             )}
           </div>
 
+          {translationState.activeTranslation?.translated_text &&
+          translationDisplayMode !== 'original' ? (
+            <div className="space-y-2 rounded-xl border border-border bg-elevated/60 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  Translated transcript (
+                  {formatTranscriptLanguageLabel(
+                    translationState.selectedTargetLanguage
+                  )}
+                  )
+                </h3>
+                <span className="font-mono text-[11px] text-ink-muted">
+                  {translationState.selectedTargetLanguage}
+                </span>
+              </div>
+              <p className="text-sm sm:text-base leading-[1.7] text-ink whitespace-pre-wrap break-words">
+                {translationState.activeTranslation.translated_text}
+              </p>
+            </div>
+          ) : null}
+
+          <SegmentTranslationSection
+            selectedTargetLanguage={translationState.selectedTargetLanguage}
+            activeTranslation={translationState.activeTranslation}
+            isNotYetTranslated={translationState.isNotYetTranslated}
+            isLoadingCached={translationState.isLoadingCached}
+            isTranslating={translationState.isTranslating}
+            translationError={translationState.translationError}
+            displayMode={translationDisplayMode}
+            hasSegments={hasSegments}
+            exportingKey={exportingKey}
+            onSelectLanguage={translationState.selectTargetLanguage}
+            onTranslate={handleTranslateSegments}
+            onChangeDisplayMode={setTranslationDisplayMode}
+            onExportTranslated={handleExport}
+          />
+
           <TranscriptSegments
-            segments={transcription?.segments}
+            segments={segments}
             activeSegmentId={activeSegmentId}
             highlightedSegmentId={highlightedSegmentId}
             isPlaying={isPlaying}
             audioReady={audioReady}
             selectedIds={selectedIds}
             savingSegmentId={editingSegmentId}
+            translatedSegmentsById={translatedSegmentsById}
+            translationTargetLanguage={translationState.selectedTargetLanguage}
+            translationDisplayMode={translationDisplayMode}
             onToggleSelect={handleToggleSelect}
             onSeek={onSeekToTime}
             onSaveSegment={handleSaveSegment}
@@ -675,6 +897,15 @@ export default function TranscriptionPanel({
               Retries used: {retryCount} of {MAX_RETRIES} (
               {retriesRemaining}{' '}
               {retriesRemaining === 1 ? 'retry' : 'retries'} remaining)
+            </p>
+            <p className="text-xs text-ink-muted pl-7">
+              Language:{' '}
+              {requestedLang
+                ? formatTranscriptLanguageLabel(requestedLang)
+                : 'Auto-detect'}
+              {' · '}
+              Speaker diarization:{' '}
+              {transcription?.enable_diarization ? 'On' : 'Off'}
             </p>
           </div>
 
