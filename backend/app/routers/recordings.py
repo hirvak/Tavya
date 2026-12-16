@@ -13,14 +13,18 @@ from fastapi import (
     status,
 )
 from fastapi.responses import FileResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
 from app.db import get_db
 from app.dependencies import get_current_user
 from app.models.user import User
 from app.models.recording import Recording
-from app.schemas.recording import RecordingResponse, RecordingUpdate
+from app.schemas.recording import (
+    RecordingListItemResponse,
+    RecordingResponse,
+    RecordingUpdate,
+)
 from app.services.audio_processing import get_audio_metadata
 from app.services.storage_service import save_audio_file, delete_audio_file
 
@@ -136,16 +140,62 @@ async def upload_recording(
         )
 
 
-@router.get("/", response_model=list[RecordingResponse])
+TRANSCRIPT_PREVIEW_MAX_CHARS = 160
+
+
+def _build_transcript_preview(full_text: str | None) -> str | None:
+    if not isinstance(full_text, str):
+        return None
+    normalized = " ".join(full_text.split())
+    if not normalized:
+        return None
+    if len(normalized) <= TRANSCRIPT_PREVIEW_MAX_CHARS:
+        return normalized
+    return f"{normalized[:TRANSCRIPT_PREVIEW_MAX_CHARS - 1].rstrip()}…"
+
+
+def _serialize_recording_list_item(recording: Recording) -> RecordingListItemResponse:
+    transcription = recording.transcription
+    transcription_status = transcription.status if transcription else None
+    transcription_language = (
+        (transcription.language or transcription.requested_language)
+        if transcription
+        else None
+    )
+    enable_diarization = (
+        transcription.enable_diarization if transcription else None
+    )
+    transcript_preview = (
+        _build_transcript_preview(transcription.full_text)
+        if transcription and transcription.status == "completed"
+        else None
+    )
+    return RecordingListItemResponse(
+        id=recording.id,
+        title=recording.title,
+        duration=recording.duration,
+        source=recording.source,
+        created_at=recording.created_at,
+        transcription_status=transcription_status,
+        transcription_language=transcription_language,
+        enable_diarization=enable_diarization,
+        transcript_preview=transcript_preview,
+    )
+
+
+@router.get("/", response_model=list[RecordingListItemResponse])
 def get_recordings(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    return db.query(Recording).filter(
-        Recording.user_id == current_user.id
-    ).order_by(
-        Recording.created_at.desc()
-    ).all()
+    recordings = (
+        db.query(Recording)
+        .options(joinedload(Recording.transcription))
+        .filter(Recording.user_id == current_user.id)
+        .order_by(Recording.created_at.desc())
+        .all()
+    )
+    return [_serialize_recording_list_item(item) for item in recordings]
 
 
 @router.get("/{recording_id}/audio")

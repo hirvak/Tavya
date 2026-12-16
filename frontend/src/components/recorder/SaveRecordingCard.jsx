@@ -6,6 +6,7 @@ import {
   RotateCcw,
   Sparkles,
   UploadCloud,
+  X,
 } from 'lucide-react';
 import {
   MAX_RECORDING_SIZE_BYTES,
@@ -36,6 +37,7 @@ export default function SaveRecordingCard({
   transcriptionError,
   onSave,
   onSaveAndTranscribe,
+  onCancelUpload,
   onRetryTranscription,
   onOpenRecording,
   onOpenLibrary,
@@ -263,21 +265,36 @@ export default function SaveRecordingCard({
           ) : null}
 
           {isUploading ? (
-            <div className="space-y-1.5" aria-live="polite">
-              <div className="flex items-center justify-between text-xs text-ink-secondary">
+            <div className="space-y-2 rounded-xl border border-border bg-sunken/70 p-3.5" aria-live="polite">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
                 <span>
                   {saveAction === 'transcribe'
-                    ? 'Uploading recording and queuing transcription...'
-                    : 'Uploading recording to your library...'}
+                    ? uploadProgress >= 100
+                      ? 'Step 2/2: Queuing transcription…'
+                      : 'Step 1/2: Uploading recording…'
+                    : 'Uploading recording to your library…'}
                 </span>
                 <span className="font-mono tabular-nums">{uploadProgress}%</span>
               </div>
-              <div className="h-2 w-full bg-sunken border border-border rounded-full overflow-hidden">
+              <div className="h-2 w-full bg-surface border border-border rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-accent transition-[width] duration-150 ease-out"
+                  className="h-full bg-accent transition-[width] duration-150 ease-out motion-reduce:transition-none"
                   style={{ width: `${Math.max(4, uploadProgress)}%` }}
                 />
               </div>
+              {typeof onCancelUpload === 'function' ? (
+                <div className="flex justify-end pt-0.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    leftIcon={X}
+                    onClick={onCancelUpload}
+                  >
+                    Cancel Upload
+                  </Button>
+                </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -289,11 +306,12 @@ export default function SaveRecordingCard({
               leftIcon={UploadCloud}
               loading={saveAction === 'save'}
               disabled={!canUpload || isBusy}
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
             >
               {saveAction === 'save'
                 ? uploadProgress > 0
                   ? `Saving ${uploadProgress}%`
-                  : 'Saving...'
+                  : 'Saving…'
                 : 'Save to Library'}
             </Button>
 
@@ -305,11 +323,12 @@ export default function SaveRecordingCard({
               loading={saveAction === 'transcribe'}
               disabled={!canUpload || isBusy}
               onClick={onSaveAndTranscribe}
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
             >
               {saveAction === 'transcribe'
                 ? uploadProgress > 0 && uploadProgress < 100
                   ? `Uploading ${uploadProgress}%`
-                  : 'Starting Transcription...'
+                  : 'Starting Transcription…'
                 : 'Save & Transcribe'}
             </Button>
           </div>

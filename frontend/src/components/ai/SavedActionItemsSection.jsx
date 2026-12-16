@@ -5,7 +5,9 @@ import {
   Circle,
   ListTodo,
   RefreshCw,
+  Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   deleteActionItem,
@@ -14,8 +16,8 @@ import {
 import { extractAiApiError } from '../../api/aiWorkspace';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
+import ConfirmDialog from '../ui/ConfirmDialog';
 import EmptyState from '../ui/EmptyState';
-import Modal from '../ui/Modal';
 import Skeleton from '../ui/Skeleton';
 import { useToast } from '../ui/Toast';
 import { ActionItemMetadata } from './ActionItemMeta';
@@ -24,6 +26,13 @@ const FILTER_OPTIONS = [
   { value: 'all', label: 'All' },
   { value: 'pending', label: 'Pending' },
   { value: 'completed', label: 'Completed' },
+];
+
+const PRIORITY_FILTER_OPTIONS = [
+  { value: 'all', label: 'All priorities' },
+  { value: 'high', label: 'High' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'low', label: 'Low' },
 ];
 
 export default function SavedActionItemsSection({
@@ -39,6 +48,8 @@ export default function SavedActionItemsSection({
   const { showToast } = useToast();
 
   const [statusFilter, setStatusFilter] = useState('all');
+  const [priorityFilter, setPriorityFilter] = useState('all');
+  const [searchTerm, setSearchTerm] = useState('');
   const [togglingIds, setTogglingIds] = useState({});
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -57,9 +68,26 @@ export default function SavedActionItemsSection({
   }, [items]);
 
   const filteredItems = useMemo(() => {
-    if (statusFilter === 'all') return items;
-    return items.filter((item) => item.status === statusFilter);
-  }, [items, statusFilter]);
+    const needle = searchTerm.trim().toLowerCase();
+    return items.filter((item) => {
+      if (statusFilter !== 'all' && item.status !== statusFilter) {
+        return false;
+      }
+      if (priorityFilter !== 'all' && item.priority !== priorityFilter) {
+        return false;
+      }
+      if (needle) {
+        const taskMatch = (item.task || '').toLowerCase().includes(needle);
+        const assigneeMatch = (item.assignee || '').toLowerCase().includes(needle);
+        const quoteMatch = (item.source_quote || '').toLowerCase().includes(needle);
+        if (!taskMatch && !assigneeMatch && !quoteMatch) return false;
+      }
+      return true;
+    });
+  }, [items, priorityFilter, searchTerm, statusFilter]);
+
+  const hasLocalFilter =
+    statusFilter !== 'all' || priorityFilter !== 'all' || Boolean(searchTerm.trim());
 
   const handleToggleStatus = async (item) => {
     if (!item?.id || togglingRef.current.has(item.id)) return;
@@ -193,6 +221,50 @@ export default function SavedActionItemsSection({
         </div>
       </div>
 
+      {!loading && !error && items.length > 0 ? (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <div className="relative flex-1">
+            <Search
+              size={14}
+              strokeWidth={1.75}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Filter saved action items by task or assignee…"
+              aria-label="Filter saved action items"
+              className="w-full h-9 bg-sunken/70 text-xs sm:text-sm text-ink placeholder:text-ink-muted rounded-lg border border-border focus:border-accent pl-8 pr-8"
+            />
+            {searchTerm ? (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                aria-label="Clear action item filter"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-ink-muted hover:text-ink cursor-pointer"
+              >
+                <X size={13} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+
+          <select
+            aria-label="Filter saved action items by priority"
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value)}
+            className="h-9 bg-surface text-xs text-ink rounded-lg border border-border px-2.5 focus:border-accent cursor-pointer"
+          >
+            {PRIORITY_FILTER_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
+
       {loading ? (
         <div className="space-y-3" aria-busy="true" aria-label="Loading saved action items">
           <Skeleton className="h-20 w-full rounded-xl" />
@@ -228,12 +300,28 @@ export default function SavedActionItemsSection({
           title={
             items.length === 0
               ? 'No saved action items yet'
-              : `No ${statusFilter} action items`
+              : 'No matching action items'
           }
           description={
             items.length === 0
               ? 'Use the Action Items tool above to extract tasks from a note, recording, or pasted text and save the ones you want to track.'
-              : 'Switch the status filter above to view your other saved tasks.'
+              : 'Adjust your status, priority, or search filter above to view your other saved tasks.'
+          }
+          action={
+            hasLocalFilter ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setStatusFilter('all');
+                  setPriorityFilter('all');
+                  setSearchTerm('');
+                }}
+              >
+                Reset Filters
+              </Button>
+            ) : null
           }
         />
       ) : (
@@ -349,33 +437,20 @@ export default function SavedActionItemsSection({
         </ul>
       )}
 
-      <Modal
+      <ConfirmDialog
         isOpen={Boolean(deleteTarget)}
-        onClose={isDeleting ? undefined : () => setDeleteTarget(null)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
         title="Delete action item?"
         description={
           deleteTarget?.task
             ? `Permanently remove "${deleteTarget.task}" from your saved action items?`
             : 'This action cannot be undone.'
         }
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              onClick={() => setDeleteTarget(null)}
-              disabled={isDeleting}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              onClick={handleConfirmDelete}
-              loading={isDeleting}
-            >
-              Delete action item
-            </Button>
-          </>
-        }
+        cancelLabel="Cancel"
+        confirmLabel="Delete action item"
+        confirmVariant="danger"
+        isConfirming={isDeleting}
       />
     </section>
   );

@@ -3,12 +3,14 @@ export default function EmptyState({
   title,
   description,
   action = null,
+  compact = false,
   className = '',
 }) {
   return (
     <div
       className={[
-        'bg-surface border border-border rounded-2xl px-6 py-12 text-center',
+        'bg-surface border border-border rounded-2xl text-center',
+        compact ? 'px-5 py-8' : 'px-6 py-12',
         'shadow-[var(--shadow-card)] flex flex-col items-center justify-center animate-studio-fade',
         className,
       ]
@@ -16,13 +18,26 @@ export default function EmptyState({
         .join(' ')}
     >
       {Icon ? (
-        <div className="relative mb-4 flex items-center justify-center">
+        <div
+          className={[
+            'relative flex items-center justify-center',
+            compact ? 'mb-3' : 'mb-4',
+          ].join(' ')}
+        >
           <div
             aria-hidden="true"
-            className="w-14 h-14 rounded-2xl bg-sunken/80 border border-border flex items-center justify-center shadow-[var(--shadow-card)]"
+            className={[
+              'rounded-2xl bg-sunken/80 border border-border flex items-center justify-center shadow-[var(--shadow-card)]',
+              compact ? 'w-12 h-12' : 'w-14 h-14',
+            ].join(' ')}
           >
-            <div className="w-10 h-10 rounded-xl bg-surface border border-border/80 flex items-center justify-center text-accent">
-              <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
+            <div
+              className={[
+                'rounded-xl bg-surface border border-border/80 flex items-center justify-center text-accent',
+                compact ? 'w-8 h-8' : 'w-10 h-10',
+              ].join(' ')}
+            >
+              <Icon size={compact ? 16 : 18} strokeWidth={1.75} aria-hidden="true" />
             </div>
           </div>
           <span

@@ -12,7 +12,9 @@ import {
   Languages,
   Layers,
   Loader2,
+  MessageSquare,
   PenLine,
+  Search,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -43,14 +45,31 @@ import {
 import { fetchNotes } from '../api/notes';
 import { fetchRecordings } from '../api/recordings';
 import AiWorkspaceResult from '../components/ai/AiWorkspaceResult';
+import AskRecordingsPanel from '../components/ai/AskRecordingsPanel';
 import ExtractedActionItemsList from '../components/ai/ExtractedActionItemsList';
 import SavedActionItemsSection from '../components/ai/SavedActionItemsSection';
+import SemanticSearchPanel from '../components/ai/SemanticSearchPanel';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import Input, { Select, Textarea } from '../components/ui/Input';
 import { useToast } from '../components/ui/Toast';
 
-const ALL_WORKSPACE_TOOLS = [
+const DISCOVERY_TOOLS = [
+  {
+    value: 'ask',
+    label: 'Ask My Recordings',
+    description:
+      'Ask questions across your notes and transcripts with timestamp citations.',
+  },
+  {
+    value: 'semantic',
+    label: 'Semantic Search',
+    description:
+      'Search your notes and completed recordings by meaning and concepts.',
+  },
+];
+
+const GENERATOR_TOOLS = [
   ...WORKSPACE_TOOL_OPTIONS,
   {
     value: 'action_items',
@@ -59,7 +78,11 @@ const ALL_WORKSPACE_TOOLS = [
   },
 ];
 
+const ALL_WORKSPACE_TOOLS = [...DISCOVERY_TOOLS, ...GENERATOR_TOOLS];
+
 const TOOL_ICONS = {
+  ask: MessageSquare,
+  semantic: Search,
   notes: FileText,
   summary: ClipboardList,
   rewrite: PenLine,
@@ -137,6 +160,7 @@ export default function AiWorkspace() {
 
   const isGeneratingRef = useRef(false);
   const abortControllerRef = useRef(null);
+  const generationRequestIdRef = useRef(0);
   const prefillAppliedRef = useRef('');
 
   const abortInFlight = useCallback(() => {
@@ -347,6 +371,8 @@ export default function AiWorkspace() {
     abortInFlight();
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    const requestId = generationRequestIdRef.current + 1;
+    generationRequestIdRef.current = requestId;
 
     isGeneratingRef.current = true;
     setIsGenerating(true);
@@ -376,6 +402,12 @@ export default function AiWorkspace() {
           });
         }
 
+        if (
+          controller.signal.aborted ||
+          generationRequestIdRef.current !== requestId
+        ) {
+          return;
+        }
         setExtractedActionResult({ data, sourceLabel });
         return;
       }
@@ -398,6 +430,13 @@ export default function AiWorkspace() {
         { signal: controller.signal }
       );
 
+      if (
+        controller.signal.aborted ||
+        generationRequestIdRef.current !== requestId
+      ) {
+        return;
+      }
+
       setGeneratedOutput(data);
 
       if (!hasUsableWorkspaceResult(data)) {
@@ -408,7 +447,8 @@ export default function AiWorkspace() {
         });
       }
     } catch (err) {
-      if (isAiRequestCanceled(err)) return;
+      if (isAiRequestCanceled(err) || controller.signal.aborted) return;
+      if (generationRequestIdRef.current !== requestId) return;
       if (err?.response?.status === 401) return;
 
       const message = extractAiApiError(
@@ -430,8 +470,10 @@ export default function AiWorkspace() {
       if (abortControllerRef.current === controller) {
         abortControllerRef.current = null;
       }
-      isGeneratingRef.current = false;
-      setIsGenerating(false);
+      if (generationRequestIdRef.current === requestId) {
+        isGeneratingRef.current = false;
+        setIsGenerating(false);
+      }
     }
   };
 
@@ -441,6 +483,7 @@ export default function AiWorkspace() {
   };
 
   const handleCancelGeneration = () => {
+    generationRequestIdRef.current += 1;
     abortInFlight();
     isGeneratingRef.current = false;
     setIsGenerating(false);
@@ -470,8 +513,9 @@ export default function AiWorkspace() {
             AI Workspace
           </h1>
           <p className="text-sm text-ink-secondary max-w-2xl">
-            Generate structured notes, summaries, rewrites, translations,
-            quizzes, flashcards, and persistent action items from your content.
+            Ask questions across your audio library, search by meaning, or
+            generate structured notes, summaries, rewrites, translations,
+            quizzes, flashcards, and action items.
           </p>
         </div>
 
@@ -481,18 +525,17 @@ export default function AiWorkspace() {
         </Badge>
       </header>
 
-      <form
-        onSubmit={handleSubmit}
-        noValidate
-        className="bg-surface border border-border rounded-2xl p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-6"
+      {/* 1. Tool Selector (Knowledge Discovery + Content Generators) */}
+      <section
+        aria-label="AI Workspace tool selector"
+        className="bg-surface border border-border rounded-2xl p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-5"
       >
-        {/* 1. Tool Selector */}
         <fieldset disabled={isGenerating} className="space-y-3">
           <legend className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
-            Select AI tool
+            Knowledge Discovery
           </legend>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {ALL_WORKSPACE_TOOLS.map((toolOption) => {
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {DISCOVERY_TOOLS.map((toolOption) => {
               const Icon = TOOL_ICONS[toolOption.value] || BookOpen;
               const isSelected = selectedTool === toolOption.value;
               return (
@@ -533,9 +576,76 @@ export default function AiWorkspace() {
           </div>
         </fieldset>
 
+        <fieldset
+          disabled={isGenerating}
+          className="space-y-3 pt-4 border-t border-border"
+        >
+          <legend className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+            Generate &amp; Extract
+          </legend>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {GENERATOR_TOOLS.map((toolOption) => {
+              const Icon = TOOL_ICONS[toolOption.value] || BookOpen;
+              const isSelected = selectedTool === toolOption.value;
+              return (
+                <button
+                  key={toolOption.value}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => handleSelectTool(toolOption.value)}
+                  className={[
+                    'group text-left rounded-2xl border p-4 transition-[color,background-color,border-color,box-shadow] duration-150 ease-in-out cursor-pointer',
+                    'disabled:opacity-60 disabled:cursor-not-allowed',
+                    isSelected
+                      ? 'bg-accent-soft/80 border-accent text-ink shadow-[var(--shadow-card)]'
+                      : 'bg-surface border-border text-ink hover:bg-sunken/55 hover:border-ink-muted/65',
+                  ].join(' ')}
+                >
+                  <div className="flex items-center gap-2.5 mb-1.5">
+                    <span
+                      className={[
+                        'w-7 h-7 rounded-lg border flex items-center justify-center shrink-0',
+                        isSelected
+                          ? 'bg-surface border-accent/30 text-accent'
+                          : 'bg-sunken border-border text-ink-secondary',
+                      ].join(' ')}
+                    >
+                      <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
+                    </span>
+                    <span className="text-sm font-semibold text-ink">
+                      {toolOption.label}
+                    </span>
+                  </div>
+                  <p className="text-xs text-ink-secondary leading-relaxed">
+                    {toolOption.description}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      </section>
+
+      {selectedTool === 'ask' ? (
+        <AskRecordingsPanel
+          notesById={notesById}
+          recordingsById={recordingsById}
+        />
+      ) : selectedTool === 'semantic' ? (
+        <SemanticSearchPanel
+          notesById={notesById}
+          recordingsById={recordingsById}
+        />
+      ) : (
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="bg-surface border border-border rounded-2xl p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-6"
+        >
+
         {/* Action Items Source Selector */}
         {selectedTool === 'action_items' ? (
-          <div className="pt-2 border-t border-border space-y-4">
+          <div className="space-y-4">
             <fieldset disabled={isGenerating} className="space-y-2">
               <legend className="text-sm font-medium text-ink">
                 Extraction source
@@ -636,7 +746,7 @@ export default function AiWorkspace() {
 
         {/* 2. Source Text Input */}
         {showSourceTextarea ? (
-          <div className="space-y-2 pt-2 border-t border-border">
+          <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="ai-workspace-text-input"
@@ -997,7 +1107,8 @@ export default function AiWorkspace() {
               : TOOL_ACTION_LABELS[selectedTool] || 'Generate'}
           </Button>
         </div>
-      </form>
+        </form>
+      )}
 
       {/* Extracted Action Items (when Action Items tool is active) */}
       {selectedTool === 'action_items' && extractedActionResult ? (
@@ -1017,7 +1128,9 @@ export default function AiWorkspace() {
       ) : null}
 
       {/* Generated AI Workspace Output (for the 6 /ai-workspace/generate tools) */}
-      {selectedTool !== 'action_items' ? (
+      {selectedTool !== 'action_items' &&
+      selectedTool !== 'ask' &&
+      selectedTool !== 'semantic' ? (
         <AiWorkspaceResult output={generatedOutput} onRetry={runGeneration} />
       ) : null}
 

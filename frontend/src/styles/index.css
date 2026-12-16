@@ -112,6 +112,17 @@
   }
 }
 
+@keyframes studio-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 .animate-studio-fade {
   animation: studio-fade-in 150ms ease forwards;
 }
@@ -120,8 +131,14 @@
   animation: studio-slide-in 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+.animate-studio-scale {
+  animation: studio-scale-in 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-studio-slide {
+  .animate-studio-fade,
+  .animate-studio-slide,
+  .animate-studio-scale {
     animation: none;
   }
 }

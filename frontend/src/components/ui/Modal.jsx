@@ -1,5 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export default function Modal({
   isOpen,
@@ -10,24 +13,91 @@ export default function Modal({
   footer,
   maxWidthClass = 'max-w-md',
 }) {
+  const titleId = useId();
+  const dialogPanelRef = useRef(null);
+  const previousFocusRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+
   useEffect(() => {
-    if (!isOpen) return;
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+
+    previousFocusRef.current = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const focusTimer = window.requestAnimationFrame(() => {
+      const panel = dialogPanelRef.current;
+      if (!panel) return;
+      if (!panel.contains(document.activeElement)) {
+        const focusables = Array.from(
+          panel.querySelectorAll(FOCUSABLE_SELECTOR)
+        ).filter((el) => el instanceof HTMLElement && el.offsetParent !== null);
+        if (focusables.length > 0) {
+          focusables[0].focus();
+        } else {
+          panel.focus();
+        }
+      }
+    });
 
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
-        onClose?.();
+        onCloseRef.current?.();
+        return;
+      }
+
+      if (event.key === 'Tab' && dialogPanelRef.current) {
+        const panel = dialogPanelRef.current;
+        const focusables = Array.from(
+          panel.querySelectorAll(FOCUSABLE_SELECTOR)
+        ).filter((el) => el instanceof HTMLElement && el.offsetParent !== null);
+
+        if (focusables.length === 0) {
+          event.preventDefault();
+          panel.focus();
+          return;
+        }
+
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+
+        if (event.shiftKey) {
+          if (
+            document.activeElement === first ||
+            !panel.contains(document.activeElement)
+          ) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (
+          document.activeElement === last ||
+          !panel.contains(document.activeElement)
+        ) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
 
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
+      window.cancelAnimationFrame(focusTimer);
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
+
+      if (
+        previousFocusRef.current instanceof HTMLElement &&
+        previousFocusRef.current.isConnected
+      ) {
+        previousFocusRef.current.focus();
+      }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -36,7 +106,7 @@ export default function Modal({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim"
       role="dialog"
       aria-modal="true"
-      aria-labelledby={title ? 'modal-title' : undefined}
+      aria-labelledby={title ? titleId : undefined}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           onClose?.();
@@ -44,9 +114,11 @@ export default function Modal({
       }}
     >
       <div
+        ref={dialogPanelRef}
+        tabIndex={-1}
         className={[
-          'w-full max-h-[90vh] flex flex-col bg-surface border border-border rounded-2xl p-6',
-          'shadow-[var(--shadow-overlay)] animate-studio-fade',
+          'w-full max-h-[90vh] flex flex-col bg-surface border border-border rounded-2xl p-6 focus:outline-none',
+          'shadow-[var(--shadow-overlay)] animate-studio-scale',
           maxWidthClass,
         ].join(' ')}
       >
@@ -54,7 +126,7 @@ export default function Modal({
           <div className="space-y-1">
             {title ? (
               <h2
-                id="modal-title"
+                id={titleId}
                 className="font-serif text-xl font-semibold text-ink"
               >
                 {title}

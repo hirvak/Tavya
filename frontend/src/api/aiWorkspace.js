@@ -8,6 +8,9 @@ export const MIN_QUESTION_COUNT = 1;
 export const MAX_QUESTION_COUNT = 20;
 export const MIN_FLASHCARD_COUNT = 1;
 export const MAX_FLASHCARD_COUNT = 20;
+export const MAX_ASK_QUESTION_LENGTH = 2000;
+export const MIN_ASK_LIMIT = 1;
+export const MAX_ASK_LIMIT = 10;
 
 export const WORKSPACE_TOOL_OPTIONS = [
   {
@@ -214,6 +217,34 @@ export async function generateWorkspaceContent(
     signal,
     timeout: AI_REQUEST_TIMEOUT_MS,
   });
+
+  return response.data;
+}
+
+/**
+ * Sends a single-turn RAG query to `POST /ask` grounded in the user's saved notes and recordings.
+ */
+export async function askRecordings(
+  { question, limit = 5 },
+  { signal } = {}
+) {
+  const cleanedQuestion = typeof question === 'string' ? question.trim() : '';
+  const safeLimit = Math.min(
+    MAX_ASK_LIMIT,
+    Math.max(MIN_ASK_LIMIT, Number(limit) || 5)
+  );
+
+  const response = await apiClient.post(
+    '/ask',
+    {
+      question: cleanedQuestion.slice(0, MAX_ASK_QUESTION_LENGTH),
+      limit: safeLimit,
+    },
+    {
+      signal,
+      timeout: AI_REQUEST_TIMEOUT_MS,
+    }
+  );
 
   return response.data;
 }

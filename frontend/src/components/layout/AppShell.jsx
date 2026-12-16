@@ -1,16 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import CommandPalette from './CommandPalette';
+import MobileDrawer from './MobileDrawer';
+import ShortcutsModal from './ShortcutsModal';
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
-import MobileDrawer from './MobileDrawer';
-import { useAuth } from '../../context/AuthContext';
 
 export default function AppShell({ children }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const urlSearchQuery =
     location.pathname === '/notes'
@@ -22,8 +26,74 @@ export default function AppShell({ children }) {
     setSearchQuery(urlSearchQuery);
   }, [urlSearchQuery]);
 
+  // Global shortcuts: Ctrl/Cmd+K for Command Palette, ? for Shortcuts modal
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.defaultPrevented) return;
+
+      const isCommandPaletteCombo =
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'k';
+
+      if (isCommandPaletteCombo) {
+        if (commandPaletteOpen) {
+          event.preventDefault();
+          setCommandPaletteOpen(false);
+          return;
+        }
+        if (
+          shortcutsOpen ||
+          document.querySelector('[role="dialog"][aria-modal="true"]')
+        ) {
+          return;
+        }
+        event.preventDefault();
+        setMobileMenuOpen(false);
+        setCommandPaletteOpen(true);
+        return;
+      }
+
+      if (
+        event.key === '?' &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey
+      ) {
+        if (
+          commandPaletteOpen ||
+          shortcutsOpen ||
+          document.querySelector('[role="dialog"][aria-modal="true"]')
+        ) {
+          return;
+        }
+
+        const target = event.target;
+        if (
+          target instanceof Element &&
+          (target.isContentEditable ||
+            target.closest(
+              'input, textarea, select, [contenteditable="true"], [contenteditable=""], button, a, [role="button"], [role="dialog"]'
+            ))
+        ) {
+          return;
+        }
+
+        event.preventDefault();
+        setMobileMenuOpen(false);
+        setShortcutsOpen(true);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [commandPaletteOpen, shortcutsOpen]);
+
   const handleLogout = () => {
     setMobileMenuOpen(false);
+    setCommandPaletteOpen(false);
+    setShortcutsOpen(false);
     logout();
     navigate('/login', { replace: true });
   };
@@ -67,6 +137,16 @@ export default function AppShell({ children }) {
       <div className="flex-1 flex flex-col min-w-0">
         <Topbar
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          onOpenCommandPalette={() => {
+            setMobileMenuOpen(false);
+            setShortcutsOpen(false);
+            setCommandPaletteOpen(true);
+          }}
+          onOpenShortcuts={() => {
+            setMobileMenuOpen(false);
+            setCommandPaletteOpen(false);
+            setShortcutsOpen(true);
+          }}
           searchValue={searchQuery}
           onSearchChange={handleSearchChange}
           onSearchSubmit={handleSearchSubmit}
@@ -88,6 +168,20 @@ export default function AppShell({ children }) {
         <Plus size={18} strokeWidth={1.75} aria-hidden="true" />
         <span>New note</span>
       </button>
+
+      <CommandPalette
+        isOpen={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        onOpenShortcuts={() => {
+          setCommandPaletteOpen(false);
+          setShortcutsOpen(true);
+        }}
+      />
+
+      <ShortcutsModal
+        isOpen={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
     </div>
   );
 }

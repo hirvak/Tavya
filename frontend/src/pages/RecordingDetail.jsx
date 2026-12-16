@@ -9,6 +9,8 @@ import {
   Pencil,
   Play,
   RefreshCw,
+  RotateCcw,
+  RotateCw,
   Trash2,
 } from 'lucide-react';
 import {
@@ -17,17 +19,23 @@ import {
   fetchRecordings,
   renameRecording,
 } from '../api/recordings';
+import StickyAudioBar from '../components/transcription/StickyAudioBar';
 import TranscriptionPanel from '../components/transcription/TranscriptionPanel';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
 import Input from '../components/ui/Input';
 import Modal from '../components/ui/Modal';
 import Skeleton from '../components/ui/Skeleton';
+import Tooltip from '../components/ui/Tooltip';
 import { useToast } from '../components/ui/Toast';
 import { useTranscription } from '../hooks/useTranscription';
 import { formatDurationMs, getRecordingSourceMeta } from '../lib/audio';
 import { formatDetailedDate } from '../lib/formatDate';
+
+const PLAYBACK_SPEEDS = [1, 1.25, 1.5, 2];
+const SEEK_STEP_SECONDS = 5;
 
 function findActiveSegmentId(segments, currentTimeSec, fallbackSegmentId = null) {
   if (!Array.isArray(segments) || segments.length === 0) return null;
@@ -104,6 +112,7 @@ export default function RecordingDetail() {
 
   // Authenticated audio playback state
   const audioRef = useRef(null);
+  const playerCardRef = useRef(null);
   const audioObjectUrlRef = useRef(null);
   const [audioUrl, setAudioUrl] = useState('');
   const [audioLoading, setAudioLoading] = useState(false);
@@ -111,6 +120,8 @@ export default function RecordingDetail() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
   const [totalDurationMs, setTotalDurationMs] = useState(0);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [isPlayerVisible, setIsPlayerVisible] = useState(true);
 
   // Active segment synchronization (updated only when segment ID actually changes)
   const [activeSegmentId, setActiveSegmentId] = useState(null);
@@ -325,22 +336,136 @@ export default function RecordingDetail() {
     updateActiveSegment,
   ]);
 
-  const togglePlayback = async () => {
+  const togglePlayback = useCallback(async () => {
     const audio = audioRef.current;
     if (!audio || !audioUrl) return;
 
-    if (isPlaying) {
+    if (!audio.paused) {
       audio.pause();
       setIsPlaying(false);
     } else {
       try {
+        audio.playbackRate = playbackRate;
         await audio.play();
         setIsPlaying(true);
       } catch {
         setIsPlaying(false);
       }
     }
-  };
+  }, [audioUrl, playbackRate]);
+
+  const seekBySeconds = useCallback(
+    (deltaSec) => {
+      pendingSeekRef.current = null;
+      const audio = audioRef.current;
+      if (!audio || !audioUrl || !Number.isFinite(deltaSec)) return;
+
+      const rawDuration = audio.duration;
+      const maxSec =
+        Number.isFinite(rawDuration) && rawDuration > 0
+          ? rawDuration
+          : totalDurationMs > 0
+          ? totalDurationMs / 1000
+          : null;
+
+      let nextSec = Math.max(0, (audio.currentTime || 0) + deltaSec);
+      if (maxSec !== null) {
+        nextSec = Math.min(nextSec, maxSec);
+      }
+
+      audio.currentTime = nextSec;
+      setCurrentTimeMs(Math.round(nextSec * 1000));
+      updateActiveSegment(findActiveSegmentId(segmentsRef.current, nextSec));
+    },
+    [audioUrl, totalDurationMs, updateActiveSegment]
+  );
+
+  // Persist playback rate across rate changes, new audio sources, and recording switches
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.playbackRate = playbackRate;
+    }
+  }, [playbackRate, audioUrl, recording?.id]);
+
+  // Show mobile sticky mini-player when the primary player card scrolls out of view
+  useEffect(() => {
+    const el = playerCardRef.current;
+    if (!el || !audioUrl || typeof IntersectionObserver === 'undefined') {
+      setIsPlayerVisible(true);
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setIsPlayerVisible(entry.isIntersecting);
+        }
+      },
+      {
+        rootMargin: '-64px 0px 0px 0px',
+        threshold: 0,
+      }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [audioUrl]);
+
+  // Safe global playback keyboard shortcuts: Space (play/pause), J (-5s), K (+5s)
+  useEffect(() => {
+    if (!audioUrl) return undefined;
+
+    const handleKeyDown = (event) => {
+      if (
+        event.defaultPrevented ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey
+      ) {
+        return;
+      }
+
+      if (
+        renameOpen ||
+        deleteOpen ||
+        document.querySelector('[role="dialog"][aria-modal="true"]')
+      ) {
+        return;
+      }
+
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        (target.isContentEditable ||
+          target.closest(
+            'button, a, input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="button"], [role="dialog"]'
+          ))
+      ) {
+        return;
+      }
+
+      if (event.key === ' ' || event.code === 'Space') {
+        if (event.repeat) return;
+        event.preventDefault();
+        togglePlayback();
+      } else if (event.key === 'j' || event.key === 'J') {
+        event.preventDefault();
+        seekBySeconds(-SEEK_STEP_SECONDS);
+      } else if (event.key === 'k' || keyMatchesK(event.key)) {
+        event.preventDefault();
+        seekBySeconds(SEEK_STEP_SECONDS);
+      }
+    };
+
+    function keyMatchesK(key) {
+      return key === 'k' || key === 'K';
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [audioUrl, renameOpen, deleteOpen, togglePlayback, seekBySeconds]);
 
   const handleSeek = (event) => {
     pendingSeekRef.current = null;
@@ -359,9 +484,10 @@ export default function RecordingDetail() {
       pendingSeekRef.current = null;
       const audio = audioRef.current;
       if (!audio || !audioUrl || !Number.isFinite(startSec)) return;
+      audio.playbackRate = playbackRate;
       await applySeekOnAudio(audio, Math.max(0, startSec), null);
     },
-    [audioUrl, applySeekOnAudio]
+    [audioUrl, playbackRate, applySeekOnAudio]
   );
 
   const handleTimeUpdate = (event) => {
@@ -551,10 +677,29 @@ export default function RecordingDetail() {
         </div>
       </div>
 
+      {audioUrl && !isPlayerVisible ? (
+        <StickyAudioBar
+          recordingTitle={recording.title}
+          isPlaying={isPlaying}
+          currentTimeMs={currentTimeMs}
+          totalDurationMs={totalDurationMs}
+          maxSliderMs={maxSliderMs}
+          playbackRate={playbackRate}
+          speedOptions={PLAYBACK_SPEEDS}
+          onTogglePlayback={togglePlayback}
+          onSeek={handleSeek}
+          onSeekBySeconds={seekBySeconds}
+          onSelectPlaybackRate={setPlaybackRate}
+        />
+      ) : null}
+
       {/* Desktop two-column / Mobile single-column layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left column: Recording metadata & authenticated audio player */}
-        <section className="lg:col-span-5 lg:sticky lg:top-24 bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-5">
+        <section
+          ref={playerCardRef}
+          className="lg:col-span-5 lg:sticky lg:top-24 bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-5"
+        >
           <div className="space-y-2.5 border-b border-border pb-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="space-y-1 min-w-0">
@@ -604,6 +749,7 @@ export default function RecordingDetail() {
                 preload="metadata"
                 onLoadedMetadata={(e) => {
                   const audio = e.currentTarget;
+                  audio.playbackRate = playbackRate;
                   const d = audio.duration;
                   if (Number.isFinite(d) && d > 0) {
                     setTotalDurationMs(Math.round(d * 1000));
@@ -617,7 +763,10 @@ export default function RecordingDetail() {
                 }}
                 onTimeUpdate={handleTimeUpdate}
                 onPause={() => setIsPlaying(false)}
-                onPlay={() => setIsPlaying(true)}
+                onPlay={(e) => {
+                  e.currentTarget.playbackRate = playbackRate;
+                  setIsPlaying(true);
+                }}
                 onEnded={() => {
                   setIsPlaying(false);
                   setCurrentTimeMs(0);
@@ -625,17 +774,44 @@ export default function RecordingDetail() {
                 }}
               />
 
-              <div className="flex items-center gap-3">
-                <Button
-                  variant="primary"
-                  size="md"
-                  leftIcon={isPlaying ? Pause : Play}
-                  onClick={togglePlayback}
-                  aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
-                  className="shrink-0"
+              <div className="flex items-center gap-2.5">
+                <Tooltip
+                  content={isPlaying ? 'Pause audio' : 'Play audio'}
+                  shortcut="Space"
                 >
-                  {isPlaying ? 'Pause' : 'Play'}
-                </Button>
+                  <Button
+                    variant="primary"
+                    size="md"
+                    leftIcon={isPlaying ? Pause : Play}
+                    onClick={togglePlayback}
+                    aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
+                    className="shrink-0"
+                  >
+                    {isPlaying ? 'Pause' : 'Play'}
+                  </Button>
+                </Tooltip>
+
+                <Tooltip content="Rewind 5 seconds" shortcut="J">
+                  <button
+                    type="button"
+                    onClick={() => seekBySeconds(-SEEK_STEP_SECONDS)}
+                    aria-label="Rewind 5 seconds"
+                    className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-surface text-ink-secondary hover:text-ink hover:border-accent/40 transition-[color,border-color] duration-150 shrink-0 cursor-pointer"
+                  >
+                    <RotateCcw size={15} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+
+                <Tooltip content="Forward 5 seconds" shortcut="K">
+                  <button
+                    type="button"
+                    onClick={() => seekBySeconds(SEEK_STEP_SECONDS)}
+                    aria-label="Forward 5 seconds"
+                    className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-surface text-ink-secondary hover:text-ink hover:border-accent/40 transition-[color,border-color] duration-150 shrink-0 cursor-pointer"
+                  >
+                    <RotateCw size={15} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                </Tooltip>
 
                 <input
                   type="range"
@@ -648,11 +824,41 @@ export default function RecordingDetail() {
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-2 text-xs text-ink-muted">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
                 <span className="font-mono text-ink-secondary tabular-nums">
                   {formatDurationMs(currentTimeMs)} /{' '}
                   {formatDurationMs(totalDurationMs)}
                 </span>
+
+                <div
+                  role="group"
+                  aria-label="Playback speed"
+                  className="inline-flex items-center gap-1"
+                >
+                  {PLAYBACK_SPEEDS.map((speed) => {
+                    const isSelected = playbackRate === speed;
+                    return (
+                      <button
+                        key={speed}
+                        type="button"
+                        onClick={() => setPlaybackRate(speed)}
+                        aria-pressed={isSelected}
+                        aria-label={`Set playback speed to ${speed}x`}
+                        className={[
+                          'px-2 py-0.5 rounded-full font-mono text-[11px] font-medium border transition-[background-color,color,border-color] duration-150 cursor-pointer',
+                          isSelected
+                            ? 'bg-accent text-white border-accent'
+                            : 'bg-surface border-border text-ink-secondary hover:text-ink hover:border-accent/40',
+                        ].join(' ')}
+                      >
+                        {speed}x
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted pt-0.5">
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     aria-hidden="true"
@@ -661,6 +867,9 @@ export default function RecordingDetail() {
                     }`}
                   />
                   <span>Authenticated stream</span>
+                </span>
+                <span className="hidden sm:inline font-mono">
+                  Space play · J/K ±5s
                 </span>
               </div>
             </div>
@@ -719,29 +928,16 @@ export default function RecordingDetail() {
       </Modal>
 
       {/* Delete Modal */}
-      <Modal
+      <ConfirmDialog
         isOpen={deleteOpen}
-        onClose={isDeleting ? undefined : () => setDeleteOpen(false)}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={handleConfirmDelete}
         title={`Delete '${recording.title}'?`}
         description="This action is permanent and removes both the audio file and any saved transcription."
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              onClick={() => setDeleteOpen(false)}
-              disabled={isDeleting}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              onClick={handleConfirmDelete}
-              loading={isDeleting}
-            >
-              Delete Recording
-            </Button>
-          </>
-        }
+        cancelLabel="Cancel"
+        confirmLabel="Delete Recording"
+        confirmVariant="danger"
+        isConfirming={isDeleting}
       />
     </div>
   );

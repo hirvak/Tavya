@@ -1,30 +1,51 @@
-import { formatDurationMs } from '../../lib/audio';
+import { AlertTriangle, Volume2 } from 'lucide-react';
+import {
+  MAX_RECORDING_SIZE_MB,
+  formatDurationMs,
+  formatFileSize,
+} from '../../lib/audio';
 import Badge from '../ui/Badge';
+
+const WARNING_SIZE_BYTES = 45 * 1024 * 1024;
 
 const STATUS_META = {
   idle: { label: 'Ready', badgeVariant: 'neutral' },
+  requesting: { label: 'Connecting mic…', badgeVariant: 'warning' },
   recording: { label: 'Recording', badgeVariant: 'accent' },
   paused: { label: 'Paused', badgeVariant: 'warning' },
-  stopping: { label: 'Finalizing...', badgeVariant: 'warning' },
+  stopping: { label: 'Finalizing…', badgeVariant: 'warning' },
   stopped: { label: 'Recorded', badgeVariant: 'sage' },
 };
 
-export default function WaveformVisualizer({ status, durationMs, levels }) {
+export default function WaveformVisualizer({
+  status,
+  durationMs,
+  levels,
+  estimatedSizeBytes = 0,
+  hasAudioSignal = false,
+}) {
   const meta = STATUS_META[status] || STATUS_META.idle;
   const isRecording = status === 'recording';
   const isPaused = status === 'paused';
+  const showSizeInfo =
+    estimatedSizeBytes > 0 &&
+    (status === 'recording' ||
+      status === 'paused' ||
+      status === 'stopping' ||
+      status === 'stopped');
+  const isNearUploadLimit = estimatedSizeBytes >= WARNING_SIZE_BYTES;
 
   return (
     <div className="bg-sunken/80 border border-border rounded-2xl p-5 sm:p-6 space-y-5">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span
             aria-hidden="true"
             className={[
               'w-2.5 h-2.5 rounded-full shrink-0',
               isRecording
-                ? 'bg-accent animate-pulse'
-                : isPaused
+                ? 'bg-accent motion-safe:animate-pulse'
+                : isPaused || status === 'requesting'
                 ? 'bg-warning'
                 : status === 'stopped'
                 ? 'bg-sage'
@@ -32,6 +53,18 @@ export default function WaveformVisualizer({ status, durationMs, levels }) {
             ].join(' ')}
           />
           <Badge variant={meta.badgeVariant}>{meta.label}</Badge>
+
+          {isRecording ? (
+            <span className="inline-flex items-center gap-1 text-xs text-ink-muted">
+              <Volume2
+                size={13}
+                strokeWidth={1.75}
+                className={hasAudioSignal ? 'text-sage' : 'text-ink-muted'}
+                aria-hidden="true"
+              />
+              <span>{hasAudioSignal ? 'Voice detected' : 'Listening…'}</span>
+            </span>
+          ) : null}
         </div>
 
         <p
@@ -61,7 +94,7 @@ export default function WaveformVisualizer({ status, durationMs, levels }) {
                 key={index}
                 style={{ height: `${heightPct}%` }}
                 className={[
-                  'flex-1 max-w-2 rounded-full transition-[height,background-color] duration-100',
+                  'flex-1 max-w-2 rounded-full transition-[height,background-color] duration-100 motion-reduce:transition-none',
                   isRecording
                     ? 'bg-accent'
                     : isPaused
@@ -75,6 +108,29 @@ export default function WaveformVisualizer({ status, durationMs, levels }) {
           })}
         </div>
       </div>
+
+      {showSizeInfo ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/60 text-xs">
+          <span
+            className={[
+              'font-mono tabular-nums',
+              isNearUploadLimit ? 'text-warning font-medium' : 'text-ink-muted',
+            ].join(' ')}
+          >
+            Captured {formatFileSize(estimatedSizeBytes)} / {MAX_RECORDING_SIZE_MB}{' '}
+            MB upload limit
+          </span>
+
+          {isNearUploadLimit ? (
+            <span className="inline-flex items-center gap-1 text-warning">
+              <AlertTriangle size={13} strokeWidth={1.75} aria-hidden="true" />
+              <span>
+                Approaching upload cap — download locally for longer sessions.
+              </span>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

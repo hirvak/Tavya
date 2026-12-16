@@ -228,6 +228,19 @@ export function mapMicrophoneError(error) {
         'Could not access the microphone because it may be in use by another application.',
     };
   }
+  if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') {
+    return {
+      permission: 'unavailable',
+      message:
+        'The selected microphone is unavailable or does not match audio settings. Switching back to the default microphone may help.',
+    };
+  }
+  if (name === 'AbortError') {
+    return {
+      permission: 'error',
+      message: 'Microphone initialization was interrupted. Please try again.',
+    };
+  }
   if (name === 'SecurityError') {
     return {
       permission: 'denied',

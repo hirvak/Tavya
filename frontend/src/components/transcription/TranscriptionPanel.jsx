@@ -5,6 +5,8 @@ import {
   ArrowRight,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   Download,
   FilePlus2,
@@ -13,6 +15,7 @@ import {
   Loader2,
   RefreshCw,
   RotateCcw,
+  Search,
   Sparkles,
   Users,
   X,
@@ -98,6 +101,9 @@ export default function TranscriptionPanel({
   const [lastSavedAiNote, setLastSavedAiNote] = useState(null);
   const [exportingKey, setExportingKey] = useState(null);
   const [translationDisplayMode, setTranslationDisplayMode] = useState('both');
+  const [followAudio, setFollowAudio] = useState(true);
+  const [transcriptSearchQuery, setTranscriptSearchQuery] = useState('');
+  const [activeMatchIdx, setActiveMatchIdx] = useState(0);
   const isExportingRef = useRef(false);
 
   // Use lifted hook state from RecordingDetail when provided, or fallback safely
@@ -139,7 +145,7 @@ export default function TranscriptionPanel({
     return map;
   }, [translationState.activeTranslation]);
 
-  // Reset segment selection and modal when switching recordings
+  // Reset segment selection, search, and modals when switching recordings
   useEffect(() => {
     setEnableDiarization(false);
     setSelectedIds([]);
@@ -148,7 +154,84 @@ export default function TranscriptionPanel({
     setAiSummaryModalOpen(false);
     setLastSavedAiNote(null);
     setTranslationDisplayMode('both');
+    setFollowAudio(true);
+    setTranscriptSearchQuery('');
+    setActiveMatchIdx(0);
   }, [recordingId]);
+
+  const trimmedSearchQuery = transcriptSearchQuery.trim();
+
+  const matchingSegmentIds = useMemo(() => {
+    const segList = transcription?.segments;
+    if (!trimmedSearchQuery || !Array.isArray(segList) || segList.length === 0) {
+      return [];
+    }
+
+    const needle = trimmedSearchQuery.toLowerCase();
+    const hasTranslation = Boolean(
+      translatedSegmentsById &&
+        translationState.selectedTargetLanguage &&
+        translationDisplayMode !== 'original'
+    );
+
+    const ids = [];
+    for (const seg of segList) {
+      const originalText =
+        typeof seg?.text === 'string' ? seg.text.toLowerCase() : '';
+      const translatedText =
+        hasTranslation && typeof translatedSegmentsById?.[seg.id]?.translated_text === 'string'
+          ? translatedSegmentsById[seg.id].translated_text.toLowerCase()
+          : '';
+
+      const matches =
+        translationDisplayMode === 'translated' && hasTranslation
+          ? translatedText.includes(needle)
+          : translationDisplayMode === 'both' && hasTranslation
+          ? originalText.includes(needle) || translatedText.includes(needle)
+          : originalText.includes(needle);
+
+      if (matches) {
+        ids.push(seg.id);
+      }
+    }
+    return ids;
+  }, [
+    transcription?.segments,
+    trimmedSearchQuery,
+    translatedSegmentsById,
+    translationState.selectedTargetLanguage,
+    translationDisplayMode,
+  ]);
+
+  const safeMatchIdx =
+    matchingSegmentIds.length > 0
+      ? Math.min(activeMatchIdx, matchingSegmentIds.length - 1)
+      : 0;
+  const focusedMatchSegmentId =
+    matchingSegmentIds.length > 0 ? matchingSegmentIds[safeMatchIdx] : null;
+
+  const handleSearchChange = (event) => {
+    setTranscriptSearchQuery(event.target.value);
+    setActiveMatchIdx(0);
+  };
+
+  const handleClearSearch = () => {
+    setTranscriptSearchQuery('');
+    setActiveMatchIdx(0);
+  };
+
+  const handlePrevMatch = () => {
+    if (matchingSegmentIds.length === 0) return;
+    setActiveMatchIdx(
+      (safeMatchIdx - 1 + matchingSegmentIds.length) %
+        matchingSegmentIds.length
+    );
+  };
+
+  const handleNextMatch = () => {
+    if (matchingSegmentIds.length === 0) return;
+    setActiveMatchIdx((safeMatchIdx + 1) % matchingSegmentIds.length);
+  };
 
   const handleStart = async () => {
     try {
@@ -853,6 +936,83 @@ export default function TranscriptionPanel({
             onExportTranslated={handleExport}
           />
 
+          {hasSegments ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-paper/70 px-3 py-2">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search
+                  size={15}
+                  strokeWidth={1.75}
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={transcriptSearchQuery}
+                  onChange={handleSearchChange}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (e.shiftKey) {
+                        handlePrevMatch();
+                      } else {
+                        handleNextMatch();
+                      }
+                    } else if (e.key === 'Escape' && transcriptSearchQuery) {
+                      e.preventDefault();
+                      handleClearSearch();
+                    }
+                  }}
+                  placeholder="Find in transcript…"
+                  aria-label="Search within transcript"
+                  className="w-full bg-surface text-sm text-ink placeholder:text-ink-muted rounded-lg border border-border focus:border-accent pl-8 pr-8 py-1.5"
+                />
+                {transcriptSearchQuery ? (
+                  <button
+                    type="button"
+                    onClick={handleClearSearch}
+                    aria-label="Clear transcript search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-ink-muted hover:text-ink transition-[color] duration-150 cursor-pointer"
+                  >
+                    <X size={14} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
+
+              {trimmedSearchQuery ? (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    aria-live="polite"
+                    className="font-mono text-xs text-ink-secondary tabular-nums px-1.5"
+                  >
+                    {matchingSegmentIds.length > 0
+                      ? `${safeMatchIdx + 1} of ${matchingSegmentIds.length}`
+                      : '0 matches'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handlePrevMatch}
+                    disabled={matchingSegmentIds.length === 0}
+                    aria-label="Previous search match"
+                    title="Previous match (Shift+Enter)"
+                    className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-border bg-surface text-ink-secondary hover:text-ink hover:border-accent/40 disabled:opacity-40 transition-[color,border-color] duration-150 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <ChevronUp size={15} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleNextMatch}
+                    disabled={matchingSegmentIds.length === 0}
+                    aria-label="Next search match"
+                    title="Next match (Enter)"
+                    className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-border bg-surface text-ink-secondary hover:text-ink hover:border-accent/40 disabled:opacity-40 transition-[color,border-color] duration-150 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <ChevronDown size={15} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           <TranscriptSegments
             segments={segments}
             activeSegmentId={activeSegmentId}
@@ -864,6 +1024,11 @@ export default function TranscriptionPanel({
             translatedSegmentsById={translatedSegmentsById}
             translationTargetLanguage={translationState.selectedTargetLanguage}
             translationDisplayMode={translationDisplayMode}
+            followAudio={followAudio}
+            onToggleFollowAudio={() => setFollowAudio((prev) => !prev)}
+            searchQuery={trimmedSearchQuery}
+            matchingSegmentIds={matchingSegmentIds}
+            focusedMatchSegmentId={focusedMatchSegmentId}
             onToggleSelect={handleToggleSelect}
             onSeek={onSeekToTime}
             onSaveSegment={handleSaveSegment}

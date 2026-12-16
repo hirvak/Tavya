@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
-  ArrowRight,
   AudioLines,
+  LayoutGrid,
+  List,
   Mic,
-  Pencil,
   RefreshCw,
   Search,
-  Trash2,
   Upload,
+  UploadCloud,
   X,
 } from 'lucide-react';
 import {
@@ -23,19 +23,42 @@ import {
   MAX_SEARCH_QUERY_LENGTH,
   searchTranscriptSegments,
 } from '../api/search';
+import {
+  retryTranscription,
+  startTranscription,
+} from '../api/transcriptions';
+import RecordingCard from '../components/library/RecordingCard';
+import UploadTray from '../components/library/UploadTray';
 import TranscriptSearchResults from '../components/transcription/TranscriptSearchResults';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
-import Input from '../components/ui/Input';
+import Input, { Select } from '../components/ui/Input';
 import Modal from '../components/ui/Modal';
-import { SkeletonCard } from '../components/ui/Skeleton';
+import { SkeletonCard, SkeletonRow } from '../components/ui/Skeleton';
 import { useToast } from '../components/ui/Toast';
+import Tooltip from '../components/ui/Tooltip';
 import { useDebounce } from '../hooks/useDebounce';
-import { formatDurationMs, getRecordingSourceMeta } from '../lib/audio';
-import { formatNoteDate } from '../lib/formatDate';
+import { useInlineAudioPlayer } from '../hooks/useInlineAudioPlayer';
 
 const ACCEPTED_AUDIO_EXTENSIONS = ['.mp3', '.wav', '.m4a', '.webm'];
+const ACTIVE_JOB_POLL_MS = 5000;
+
+const FILTER_OPTIONS = [
+  { value: 'all', label: 'All' },
+  { value: 'recorded', label: 'Recorded' },
+  { value: 'uploaded', label: 'Uploaded' },
+  { value: 'tts', label: 'Generated' },
+  { value: 'ready', label: 'Ready' },
+];
+
+const SORT_OPTIONS = [
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'longest', label: 'Longest first' },
+  { value: 'title', label: 'Title A–Z' },
+];
 
 function hasAllowedExtension(filename = '') {
   const lower = filename.toLowerCase();
@@ -48,11 +71,37 @@ function parsePositiveInt(raw, fallback, max = Infinity) {
   return fallback;
 }
 
+function isJobActive(status) {
+  return status === 'pending' || status === 'processing';
+}
+
+function normalizeRecordingItem(item) {
+  return {
+    ...item,
+    transcription_status: item?.transcription_status ?? null,
+    transcription_language: item?.transcription_language ?? null,
+    enable_diarization: item?.enable_diarization ?? null,
+    transcript_preview: item?.transcript_preview ?? null,
+  };
+}
+
+function extractApiError(err, fallback) {
+  if (!err?.response) {
+    return "Can't reach the server, try again.";
+  }
+  const detail = err.response.data?.detail;
+  if (typeof detail === 'string' && detail.trim()) {
+    return detail;
+  }
+  return fallback;
+}
+
 export default function AudioLibrary() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { showToast } = useToast();
   const fileInputRef = useRef(null);
+  const player = useInlineAudioPlayer();
 
   const urlQuery = searchParams.get('q') || '';
   const urlPage = parsePositiveInt(searchParams.get('page'), 1);
@@ -73,12 +122,25 @@ export default function AudioLibrary() {
 
   const [recordings, setRecordings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState('');
 
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [uploadError, setUploadError] = useState('');
-  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState('all');
+  const [sortBy, setSortBy] = useState('newest');
+  const [viewMode, setViewMode] = useState('grid');
+
+  const [uploadItems, setUploadItems] = useState([]);
+  const [isDraggingPage, setIsDraggingPage] = useState(false);
+  const dragDepthRef = useRef(0);
+  const uploadControllersRef = useRef(new Map());
+  const isMountedRef = useRef(true);
+
+  const [actionLoadingIds, setActionLoadingIds] = useState({});
+  const actionInFlightRef = useRef(new Set());
+
+  const pollTimerRef = useRef(null);
+  const pollAbortRef = useRef(null);
+  const pollInFlightRef = useRef(false);
 
   const [recordingToRename, setRecordingToRename] = useState(null);
   const [renameValue, setRenameValue] = useState('');
@@ -88,32 +150,56 @@ export default function AudioLibrary() {
   const [recordingToDelete, setRecordingToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const loadRecordings = useCallback(async (signal) => {
-    setLoading(true);
-    setError('');
+  useEffect(() => {
+    isMountedRef.current = true;
+    const controllers = uploadControllersRef.current;
+
+    return () => {
+      isMountedRef.current = false;
+      controllers.forEach((controller) => controller.abort());
+      controllers.clear();
+      if (pollTimerRef.current !== null) {
+        window.clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+      if (pollAbortRef.current) {
+        pollAbortRef.current.abort();
+        pollAbortRef.current = null;
+      }
+    };
+  }, []);
+
+  const loadRecordings = useCallback(async (signal, { silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    } else {
+      setIsRefreshing(true);
+    }
 
     try {
       const data = await fetchRecordings({ signal });
-      if (!signal?.aborted) {
-        setRecordings(data);
+      if (!signal?.aborted && isMountedRef.current) {
+        setRecordings(data.map(normalizeRecordingItem));
       }
     } catch (err) {
-      if (signal?.aborted) return;
+      if (signal?.aborted || !isMountedRef.current) return;
       if (err?.response?.status === 401) return;
 
-      if (!err?.response) {
-        setError("Can't reach the server, try again.");
-      } else {
-        const detail = err.response.data?.detail;
+      if (!silent) {
         setError(
-          typeof detail === 'string'
-            ? detail
-            : 'Unable to load your audio library right now.'
+          extractApiError(
+            err,
+            'Unable to load your audio library right now.'
+          )
         );
       }
     } finally {
-      if (!signal?.aborted) {
-        setLoading(false);
+      if (!signal?.aborted && isMountedRef.current) {
+        if (!silent) {
+          setLoading(false);
+        }
+        setIsRefreshing(false);
       }
     }
   }, []);
@@ -123,6 +209,95 @@ export default function AudioLibrary() {
     loadRecordings(controller.signal);
     return () => controller.abort();
   }, [loadRecordings]);
+
+  const hasActiveJobs = useMemo(
+    () =>
+      recordings.some((rec) => isJobActive(rec.transcription_status)),
+    [recordings]
+  );
+
+  // Conditional 5-second background polling ONLY while active transcription jobs exist
+  useEffect(() => {
+    const clearPollSchedule = () => {
+      if (pollTimerRef.current !== null) {
+        window.clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+      if (pollAbortRef.current) {
+        pollAbortRef.current.abort();
+        pollAbortRef.current = null;
+      }
+      pollInFlightRef.current = false;
+    };
+
+    if (loading || !hasActiveJobs) {
+      clearPollSchedule();
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    const runPoll = async () => {
+      if (
+        cancelled ||
+        !isMountedRef.current ||
+        (typeof document !== 'undefined' && document.hidden) ||
+        pollInFlightRef.current
+      ) {
+        return;
+      }
+
+      pollInFlightRef.current = true;
+      const controller = new AbortController();
+      pollAbortRef.current = controller;
+
+      try {
+        const data = await fetchRecordings({ signal: controller.signal });
+        if (!cancelled && !controller.signal.aborted && isMountedRef.current) {
+          setRecordings(data.map(normalizeRecordingItem));
+        }
+      } catch {
+        // Silently preserve library state on transient poll errors
+      } finally {
+        if (pollAbortRef.current === controller) {
+          pollAbortRef.current = null;
+        }
+        pollInFlightRef.current = false;
+        if (
+          !cancelled &&
+          isMountedRef.current &&
+          !(typeof document !== 'undefined' && document.hidden)
+        ) {
+          pollTimerRef.current = window.setTimeout(runPoll, ACTIVE_JOB_POLL_MS);
+        }
+      }
+    };
+
+    const scheduleNext = () => {
+      if (pollTimerRef.current !== null) {
+        window.clearTimeout(pollTimerRef.current);
+      }
+      if (typeof document !== 'undefined' && document.hidden) return;
+      pollTimerRef.current = window.setTimeout(runPoll, ACTIVE_JOB_POLL_MS);
+    };
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        clearPollSchedule();
+      } else if (!cancelled && isMountedRef.current) {
+        runPoll();
+      }
+    };
+
+    scheduleNext();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      clearPollSchedule();
+    };
+  }, [loading, hasActiveJobs]);
 
   // Sync local input when URL query changes externally (e.g., Back/Forward)
   useEffect(() => {
@@ -243,67 +418,372 @@ export default function AudioLibrary() {
     setSearchParams(next);
   };
 
-  const processUploadFile = async (file) => {
-    if (!file || isUploading) return;
+  const startSingleFileUpload = useCallback(
+    async (uploadId, file) => {
+      const existingCtrl = uploadControllersRef.current.get(uploadId);
+      if (existingCtrl) {
+        existingCtrl.abort();
+      }
 
-    setUploadError('');
+      const controller = new AbortController();
+      uploadControllersRef.current.set(uploadId, controller);
 
-    if (!hasAllowedExtension(file.name)) {
-      setUploadError('Unsupported audio format. Use MP3, WAV, M4A or WebM.');
+      setUploadItems((prev) =>
+        prev.map((item) =>
+          item.id === uploadId
+            ? { ...item, status: 'uploading', progress: 0, error: '' }
+            : item
+        )
+      );
+
+      try {
+        const created = await uploadRecording(file, {
+          signal: controller.signal,
+          onUploadProgress: (progressEvent) => {
+            if (!isMountedRef.current || controller.signal.aborted) return;
+            if (progressEvent.total) {
+              const pct = Math.min(
+                100,
+                Math.round((progressEvent.loaded / progressEvent.total) * 100)
+              );
+              setUploadItems((prev) =>
+                prev.map((item) =>
+                  item.id === uploadId ? { ...item, progress: pct } : item
+                )
+              );
+            }
+          },
+        });
+
+        if (!isMountedRef.current || controller.signal.aborted) return;
+
+        const normalized = normalizeRecordingItem(created);
+        setRecordings((prev) => [
+          normalized,
+          ...prev.filter((rec) => rec.id !== normalized.id),
+        ]);
+        setUploadItems((prev) =>
+          prev.map((item) =>
+            item.id === uploadId
+              ? {
+                  ...item,
+                  status: 'completed',
+                  progress: 100,
+                  error: '',
+                  recording: normalized,
+                }
+              : item
+          )
+        );
+        showToast({
+          title: 'Audio uploaded',
+          message: `'${normalized.title}' was added to your library.`,
+          variant: 'success',
+        });
+      } catch (err) {
+        if (!isMountedRef.current) return;
+
+        const wasCanceled =
+          controller.signal.aborted ||
+          err?.code === 'ERR_CANCELED' ||
+          err?.name === 'CanceledError';
+
+        if (wasCanceled) {
+          setUploadItems((prev) =>
+            prev.map((item) =>
+              item.id === uploadId
+                ? { ...item, status: 'canceled', progress: 0, error: '' }
+                : item
+            )
+          );
+          return;
+        }
+
+        if (err?.response?.status === 401) return;
+
+        const message = extractApiError(err, 'Unable to upload recording.');
+        setUploadItems((prev) =>
+          prev.map((item) =>
+            item.id === uploadId
+              ? { ...item, status: 'error', error: message }
+              : item
+          )
+        );
+        showToast({
+          title: 'Upload failed',
+          message,
+          variant: 'error',
+        });
+      } finally {
+        if (uploadControllersRef.current.get(uploadId) === controller) {
+          uploadControllersRef.current.delete(uploadId);
+        }
+      }
+    },
+    [showToast]
+  );
+
+  const enqueueFilesForUpload = useCallback(
+    (fileList) => {
+      const files = Array.from(fileList || []).filter(Boolean);
+      if (files.length === 0) return;
+
+      const validEntries = [];
+      const invalidEntries = [];
+
+      files.forEach((file) => {
+        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        if (!hasAllowedExtension(file.name)) {
+          invalidEntries.push({
+            id,
+            file,
+            title: file.name,
+            sizeBytes: file.size || 0,
+            status: 'error',
+            progress: 0,
+            error: 'Unsupported format. Use MP3, WAV, M4A, or WebM.',
+          });
+        } else {
+          validEntries.push({
+            id,
+            file,
+            title: file.name,
+            sizeBytes: file.size || 0,
+            status: 'uploading',
+            progress: 0,
+            error: '',
+          });
+        }
+      });
+
+      setUploadItems((prev) => [...validEntries, ...invalidEntries, ...prev]);
+
+      if (invalidEntries.length > 0) {
+        showToast({
+          title: 'Unsupported audio format',
+          message: 'Only MP3, WAV, M4A, and WebM files can be uploaded.',
+          variant: 'error',
+        });
+      }
+
+      validEntries.forEach((entry) => {
+        startSingleFileUpload(entry.id, entry.file);
+      });
+    },
+    [showToast, startSingleFileUpload]
+  );
+
+  const handleFileSelected = (event) => {
+    const files = event.target.files;
+    if (files?.length) {
+      enqueueFilesForUpload(files);
+    }
+    event.target.value = '';
+  };
+
+  const handleCancelUpload = (uploadId) => {
+    const controller = uploadControllersRef.current.get(uploadId);
+    if (controller) {
+      controller.abort();
+    }
+  };
+
+  const handleRetryUpload = (uploadId) => {
+    const target = uploadItems.find((item) => item.id === uploadId);
+    if (!target?.file) return;
+    if (!hasAllowedExtension(target.file.name)) {
+      showToast({
+        title: 'Unsupported audio format',
+        message: 'Only MP3, WAV, M4A, and WebM files can be uploaded.',
+        variant: 'error',
+      });
       return;
     }
+    startSingleFileUpload(uploadId, target.file);
+  };
 
-    setIsUploading(true);
-    setUploadProgress(0);
+  const handleDismissUpload = (uploadId) => {
+    setUploadItems((prev) => prev.filter((item) => item.id !== uploadId));
+  };
+
+  const handleClearCompletedUploads = () => {
+    setUploadItems((prev) =>
+      prev.filter((item) => item.status !== 'completed')
+    );
+  };
+
+  // Page-wide drag-and-drop overlay handlers (file drags only)
+  const isFileDragEvent = (event) => {
+    const types = event.dataTransfer?.types;
+    if (!types) return false;
+    return Array.from(types).includes('Files');
+  };
+
+  const handlePageDragEnter = (event) => {
+    if (!isFileDragEvent(event)) return;
+    event.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDraggingPage(true);
+  };
+
+  const handlePageDragOver = (event) => {
+    if (!isFileDragEvent(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = 'copy';
+    }
+    if (!isDraggingPage) {
+      setIsDraggingPage(true);
+    }
+  };
+
+  const handlePageDragLeave = (event) => {
+    if (!isFileDragEvent(event)) return;
+    event.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDraggingPage(false);
+    }
+  };
+
+  const handlePageDrop = (event) => {
+    if (!isFileDragEvent(event)) return;
+    event.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDraggingPage(false);
+    if (event.dataTransfer?.files?.length) {
+      enqueueFilesForUpload(event.dataTransfer.files);
+    }
+  };
+
+  const handleStartCardTranscription = async (recording) => {
+    if (!recording?.id || actionInFlightRef.current.has(recording.id)) return;
+
+    const previousSnapshot = { ...recording };
+    actionInFlightRef.current.add(recording.id);
+    setActionLoadingIds((prev) => ({ ...prev, [recording.id]: true }));
 
     try {
-      const created = await uploadRecording(file, {
-        onUploadProgress: (progressEvent) => {
-          if (progressEvent.total) {
-            setUploadProgress(
-              Math.round((progressEvent.loaded / progressEvent.total) * 100)
-            );
-          }
+      const updatedJob = await startTranscription(recording.id, {
+        language: null,
+        enableDiarization: false,
+      });
+
+      if (!isMountedRef.current) return;
+
+      setRecordings((prev) =>
+        prev.map((item) =>
+          item.id === recording.id
+            ? {
+                ...item,
+                transcription_status: updatedJob?.status || 'pending',
+                transcription_language:
+                  updatedJob?.language || updatedJob?.requested_language || null,
+                enable_diarization: Boolean(updatedJob?.enable_diarization),
+              }
+            : item
+        )
+      );
+
+      showToast({
+        title: 'Transcription queued',
+        message: `'${recording.title}' is queued with automatic language detection.`,
+        variant: 'success',
+        action: {
+          label: 'Open',
+          onClick: () => navigate(`/recordings/${recording.id}`),
         },
       });
-      setRecordings((prev) => [created, ...prev]);
-      showToast({
-        title: 'Audio uploaded',
-        message: `'${created.title}' was added to your library.`,
-        variant: 'success',
-      });
     } catch (err) {
+      if (!isMountedRef.current) return;
       if (err?.response?.status === 401) return;
 
-      const message = !err?.response
-        ? "Can't reach the server, try again."
-        : typeof err.response.data?.detail === 'string'
-        ? err.response.data.detail
-        : 'Unable to upload recording.';
-      setUploadError(message);
+      // Restore previous snapshot on failure
+      setRecordings((prev) =>
+        prev.map((item) => (item.id === recording.id ? previousSnapshot : item))
+      );
+
+      if (err?.response?.status === 409) {
+        loadRecordings(undefined, { silent: true });
+      }
+
       showToast({
-        title: 'Upload failed',
-        message,
+        title: 'Could not start transcription',
+        message: extractApiError(err, 'Unable to start transcription right now.'),
         variant: 'error',
       });
     } finally {
-      setIsUploading(false);
-      setUploadProgress(0);
+      actionInFlightRef.current.delete(recording.id);
+      if (isMountedRef.current) {
+        setActionLoadingIds((prev) => {
+          const next = { ...prev };
+          delete next[recording.id];
+          return next;
+        });
+      }
     }
   };
 
-  const handleFileSelected = async (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    await processUploadFile(file);
-  };
+  const handleRetryCardTranscription = async (recording) => {
+    if (!recording?.id || actionInFlightRef.current.has(recording.id)) return;
 
-  const handleDropFile = async (event) => {
-    event.preventDefault();
-    setIsDraggingOver(false);
-    if (isUploading) return;
-    const file = event.dataTransfer?.files?.[0];
-    await processUploadFile(file);
+    const previousSnapshot = { ...recording };
+    actionInFlightRef.current.add(recording.id);
+    setActionLoadingIds((prev) => ({ ...prev, [recording.id]: true }));
+
+    try {
+      const updatedJob = await retryTranscription(recording.id);
+
+      if (!isMountedRef.current) return;
+
+      setRecordings((prev) =>
+        prev.map((item) =>
+          item.id === recording.id
+            ? {
+                ...item,
+                transcription_status: updatedJob?.status || 'pending',
+                transcription_language:
+                  updatedJob?.language || updatedJob?.requested_language || null,
+                enable_diarization: Boolean(updatedJob?.enable_diarization),
+                transcript_preview: null,
+              }
+            : item
+        )
+      );
+
+      showToast({
+        title: 'Retry queued',
+        message: `Retrying transcription for '${recording.title}'.`,
+        variant: 'success',
+        action: {
+          label: 'Open',
+          onClick: () => navigate(`/recordings/${recording.id}`),
+        },
+      });
+    } catch (err) {
+      if (!isMountedRef.current) return;
+      if (err?.response?.status === 401) return;
+
+      // Restore exact prior card state on retry failure
+      setRecordings((prev) =>
+        prev.map((item) => (item.id === recording.id ? previousSnapshot : item))
+      );
+
+      showToast({
+        title: 'Retry failed',
+        message: extractApiError(err, 'Could not retry transcription.'),
+        variant: 'error',
+      });
+    } finally {
+      actionInFlightRef.current.delete(recording.id);
+      if (isMountedRef.current) {
+        setActionLoadingIds((prev) => {
+          const next = { ...prev };
+          delete next[recording.id];
+          return next;
+        });
+      }
+    }
   };
 
   const openRenameModal = (recording) => {
@@ -331,7 +811,9 @@ export default function AudioLibrary() {
     try {
       const updated = await renameRecording(recordingToRename.id, trimmed);
       setRecordings((prev) =>
-        prev.map((item) => (item.id === updated.id ? updated : item))
+        prev.map((item) =>
+          item.id === updated.id ? { ...item, ...updated } : item
+        )
       );
       setRecordingToRename(null);
       showToast({
@@ -341,12 +823,7 @@ export default function AudioLibrary() {
       });
     } catch (err) {
       if (err?.response?.status === 401) return;
-      const message = !err?.response
-        ? "Can't reach the server, try again."
-        : typeof err.response.data?.detail === 'string'
-        ? err.response.data.detail
-        : 'Could not rename recording.';
-      setRenameError(message);
+      setRenameError(extractApiError(err, 'Could not rename recording.'));
     } finally {
       setIsRenaming(false);
     }
@@ -358,6 +835,7 @@ export default function AudioLibrary() {
     setIsDeleting(true);
     try {
       await deleteRecording(recordingToDelete.id);
+      player.stopRecording(recordingToDelete.id);
       setRecordings((prev) =>
         prev.filter((item) => item.id !== recordingToDelete.id)
       );
@@ -381,8 +859,76 @@ export default function AudioLibrary() {
     }
   };
 
+  const filterCounts = useMemo(() => {
+    const counts = {
+      all: recordings.length,
+      recorded: 0,
+      uploaded: 0,
+      tts: 0,
+      ready: 0,
+    };
+    for (const rec of recordings) {
+      if (rec.source === 'recorded') counts.recorded += 1;
+      else if (rec.source === 'uploaded') counts.uploaded += 1;
+      else if (rec.source === 'tts') counts.tts += 1;
+      if (rec.transcription_status === 'completed') counts.ready += 1;
+    }
+    return counts;
+  }, [recordings]);
+
+  const filteredAndSortedRecordings = useMemo(() => {
+    const filtered = recordings.filter((rec) => {
+      if (sourceFilter === 'all') return true;
+      if (sourceFilter === 'ready') return rec.transcription_status === 'completed';
+      return rec.source === sourceFilter;
+    });
+
+    const sorted = [...filtered];
+    sorted.sort((a, b) => {
+      if (sortBy === 'oldest') {
+        return new Date(a.created_at || 0) - new Date(b.created_at || 0);
+      }
+      if (sortBy === 'longest') {
+        return (b.duration || 0) - (a.duration || 0);
+      }
+      if (sortBy === 'title') {
+        return (a.title || '').localeCompare(b.title || '', undefined, {
+          sensitivity: 'base',
+        });
+      }
+      return new Date(b.created_at || 0) - new Date(a.created_at || 0);
+    });
+    return sorted;
+  }, [recordings, sourceFilter, sortBy]);
+
   return (
-    <div className="space-y-6">
+    <div
+      className="relative space-y-6"
+      onDragEnter={handlePageDragEnter}
+      onDragOver={handlePageDragOver}
+      onDragLeave={handlePageDragLeave}
+      onDrop={handlePageDrop}
+    >
+      {/* Page-wide drag-and-drop overlay */}
+      {isDraggingPage ? (
+        <div
+          aria-live="polite"
+          className="fixed inset-0 z-50 bg-scrim backdrop-blur-[2px] flex items-center justify-center p-6 pointer-events-none animate-studio-fade"
+        >
+          <div className="w-full max-w-md rounded-2xl border-2 border-dashed border-accent bg-surface p-8 text-center shadow-[var(--shadow-overlay)] space-y-3">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-accent-soft border border-accent/25 text-accent flex items-center justify-center">
+              <UploadCloud size={26} strokeWidth={1.75} aria-hidden="true" />
+            </div>
+            <h2 className="font-serif text-xl font-semibold text-ink">
+              Drop audio files to upload
+            </h2>
+            <p className="text-sm text-ink-secondary">
+              Release to add MP3, WAV, M4A, or WebM files to your Audio Library.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
       <header className="rounded-2xl bg-surface border border-border px-5 py-5 sm:px-7 sm:py-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -395,9 +941,18 @@ export default function AudioLibrary() {
                 {recordings.length === 1 ? 'recording' : 'recordings'}
               </Badge>
             ) : null}
+            {hasActiveJobs ? (
+              <Badge variant="accent">
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse"
+                />
+                <span>Live updates</span>
+              </Badge>
+            ) : null}
           </div>
           <p className="text-sm text-ink-secondary">
-            Upload audio files, search across transcripts, and manage your recordings.
+            Upload audio, play previews inline, and track or start transcriptions.
           </p>
         </div>
 
@@ -405,15 +960,29 @@ export default function AudioLibrary() {
           <input
             ref={fileInputRef}
             type="file"
+            multiple
             accept=".mp3,.wav,.m4a,.webm,audio/*"
             onChange={handleFileSelected}
             className="sr-only"
-            aria-label="Upload audio file"
+            aria-label="Upload audio files"
           />
+          <Tooltip content="Refresh recordings">
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              leftIcon={RefreshCw}
+              loading={isRefreshing}
+              disabled={loading}
+              aria-label="Refresh recordings"
+              onClick={() => loadRecordings(undefined, { silent: true })}
+            >
+              <span className="hidden sm:inline">Refresh</span>
+            </Button>
+          </Tooltip>
           <Button
             variant="secondary"
             leftIcon={Mic}
-            disabled={isUploading}
             onClick={() => navigate('/record')}
           >
             Record Audio
@@ -421,105 +990,146 @@ export default function AudioLibrary() {
           <Button
             variant="primary"
             leftIcon={Upload}
-            loading={isUploading}
             onClick={() => fileInputRef.current?.click()}
           >
-            {isUploading
-              ? uploadProgress > 0
-                ? `Uploading ${uploadProgress}%`
-                : 'Uploading...'
-              : 'Upload Audio'}
+            Upload Audio
           </Button>
         </div>
       </header>
 
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!isUploading) setIsDraggingOver(true);
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) {
-            setIsDraggingOver(false);
-          }
-        }}
-        onDrop={handleDropFile}
-        className={[
-          'rounded-2xl border border-dashed px-4 py-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-[border-color,background-color] duration-150 ease-in-out',
-          isDraggingOver
-            ? 'border-accent bg-accent-soft/45'
-            : 'border-border bg-sunken/55',
-        ].join(' ')}
-      >
-        <div className="flex-1 min-w-0 max-w-xl">
-          <Input
-            type="search"
-            aria-label="Search transcripts across recordings"
-            placeholder="Search transcripts across all recordings (English, Hindi, Gujarati)..."
-            leftIcon={Search}
-            maxLength={MAX_SEARCH_QUERY_LENGTH}
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            rightElement={
-              searchInput ? (
-                <button
-                  type="button"
-                  onClick={handleClearSearch}
-                  aria-label="Clear transcript search"
-                  className="p-1 rounded text-ink-muted hover:text-ink transition-[color] duration-150 ease-in-out cursor-pointer"
+      {/* Multi-file upload tray */}
+      <UploadTray
+        items={uploadItems}
+        onCancelItem={handleCancelUpload}
+        onRetryItem={handleRetryUpload}
+        onDismissItem={handleDismissUpload}
+        onClearCompleted={handleClearCompletedUploads}
+      />
+
+      {/* Compact sticky search + filter + sort + layout toolbar */}
+      <div className="sticky top-16 z-20 rounded-2xl border border-border bg-paper/95 backdrop-blur-sm p-3.5 sm:p-4 shadow-[var(--shadow-card)] space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex-1 min-w-0 max-w-xl">
+            <Input
+              type="search"
+              aria-label="Search transcripts across recordings"
+              placeholder="Search transcripts across all recordings (English, Hindi, Gujarati)..."
+              leftIcon={Search}
+              maxLength={MAX_SEARCH_QUERY_LENGTH}
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              rightElement={
+                searchInput ? (
+                  <Tooltip content="Clear search">
+                    <button
+                      type="button"
+                      onClick={handleClearSearch}
+                      aria-label="Clear transcript search"
+                      className="p-1 rounded text-ink-muted hover:text-ink transition-[color] duration-150 ease-in-out cursor-pointer"
+                    >
+                      <X size={16} strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                ) : null
+              }
+            />
+          </div>
+
+          {!isSearchActive ? (
+            <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2">
+              <div className="w-44">
+                <Select
+                  aria-label="Sort recordings"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
                 >
-                  <X size={16} strokeWidth={1.75} aria-hidden="true" />
-                </button>
-              ) : null
-            }
-          />
-        </div>
-
-        <div className="flex items-center justify-between sm:justify-end gap-3 text-xs text-ink-muted shrink-0">
-          {isUploading ? (
-            <div className="flex items-center gap-2.5 min-w-[180px]" aria-live="polite">
-              <div className="flex-1 h-1.5 bg-surface border border-border rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-accent transition-[width] duration-150"
-                  style={{ width: `${Math.max(6, uploadProgress)}%` }}
-                />
+                  {SORT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
               </div>
-              <span className="font-mono tabular-nums text-ink">
-                {uploadProgress}%
-              </span>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-2 text-xs text-ink-secondary hover:text-accent transition-[color] cursor-pointer"
-            >
-              <Upload size={14} strokeWidth={1.75} aria-hidden="true" />
-              <span>
-                Drop MP3, WAV, M4A, or WebM here, or{' '}
-                <span className="underline underline-offset-2 font-medium">
-                  browse
-                </span>
-              </span>
-            </button>
-          )}
-        </div>
-      </div>
 
-      {uploadError ? (
-        <div
-          role="alert"
-          className="bg-surface border border-danger/40 rounded-2xl p-4 flex items-start gap-3 shadow-[var(--shadow-card)]"
-        >
-          <AlertCircle
-            size={18}
-            strokeWidth={1.75}
-            className="text-danger shrink-0 mt-0.5"
-            aria-hidden="true"
-          />
-          <p className="text-sm text-danger">{uploadError}</p>
+              <div
+                role="group"
+                aria-label="Library layout view"
+                className="inline-flex items-center p-1 bg-surface border border-border rounded-xl gap-1"
+              >
+                <Tooltip content="Grid view">
+                  <button
+                    type="button"
+                    aria-label="Grid view"
+                    aria-pressed={viewMode === 'grid'}
+                    onClick={() => setViewMode('grid')}
+                    className={[
+                      'p-1.5 rounded-lg transition-[color,background-color] duration-150 ease-in-out cursor-pointer',
+                      viewMode === 'grid'
+                        ? 'bg-sunken text-ink border border-border'
+                        : 'text-ink-muted hover:text-ink border border-transparent',
+                    ].join(' ')}
+                  >
+                    <LayoutGrid size={18} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                <Tooltip content="List view">
+                  <button
+                    type="button"
+                    aria-label="List view"
+                    aria-pressed={viewMode === 'list'}
+                    onClick={() => setViewMode('list')}
+                    className={[
+                      'p-1.5 rounded-lg transition-[color,background-color] duration-150 ease-in-out cursor-pointer',
+                      viewMode === 'list'
+                        ? 'bg-sunken text-ink border border-border'
+                        : 'text-ink-muted hover:text-ink border border-transparent',
+                    ].join(' ')}
+                  >
+                    <List size={18} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              </div>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+
+        {!isSearchActive ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/60">
+            <div
+              role="group"
+              aria-label="Filter recordings"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {FILTER_OPTIONS.map((filter) => {
+                const isSelected = sourceFilter === filter.value;
+                return (
+                  <button
+                    key={filter.value}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSourceFilter(filter.value)}
+                    className={[
+                      'inline-flex items-center gap-1.5 px-3 h-8 rounded-full border text-xs font-medium transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
+                      isSelected
+                        ? 'bg-accent-soft border-accent text-accent-hover'
+                        : 'bg-surface border-border text-ink-secondary hover:text-ink hover:border-ink-muted',
+                    ].join(' ')}
+                  >
+                    <span>{filter.label}</span>
+                    <span className="font-mono text-[11px] opacity-75 tabular-nums">
+                      {filterCounts[filter.value]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <span className="hidden sm:inline text-xs text-ink-muted">
+              Drag &amp; drop MP3, WAV, M4A, or WebM anywhere
+            </span>
+          </div>
+        ) : null}
+      </div>
 
       {isSearchActive ? (
         <TranscriptSearchResults
@@ -541,19 +1151,31 @@ export default function AudioLibrary() {
           onClearSearch={handleClearSearch}
         />
       ) : loading ? (
-        <div
-          aria-busy="true"
-          aria-label="Loading audio library"
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
-        >
-          {[0, 1, 2].map((idx) => (
-            <SkeletonCard key={idx} />
-          ))}
-        </div>
+        viewMode === 'list' ? (
+          <div
+            aria-busy="true"
+            aria-label="Loading audio library"
+            className="bg-surface border border-border rounded-2xl divide-y divide-border overflow-hidden"
+          >
+            {[0, 1, 2, 3].map((idx) => (
+              <SkeletonRow key={idx} />
+            ))}
+          </div>
+        ) : (
+          <div
+            aria-busy="true"
+            aria-label="Loading audio library"
+            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+          >
+            {[0, 1, 2].map((idx) => (
+              <SkeletonCard key={idx} />
+            ))}
+          </div>
+        )
       ) : error ? (
         <div
           role="alert"
-          className="bg-surface border border-danger/40 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          className="bg-surface border border-danger/40 rounded-2xl p-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
         >
           <div className="flex items-start gap-3">
             <AlertCircle
@@ -581,13 +1203,12 @@ export default function AudioLibrary() {
         <EmptyState
           icon={AudioLines}
           title="No recordings uploaded yet"
-          description="Record in your browser or upload an MP3, WAV, M4A, or WebM audio file to listen and transcribe it."
+          description="Record in your browser or drag and drop an MP3, WAV, M4A, or WebM audio file to listen and transcribe it."
           action={
             <div className="flex flex-wrap items-center justify-center gap-3">
               <Button
                 variant="primary"
                 leftIcon={Upload}
-                loading={isUploading}
                 onClick={() => fileInputRef.current?.click()}
               >
                 Upload Audio
@@ -595,7 +1216,6 @@ export default function AudioLibrary() {
               <Button
                 variant="secondary"
                 leftIcon={Mic}
-                disabled={isUploading}
                 onClick={() => navigate('/record')}
               >
                 Record Audio
@@ -603,88 +1223,44 @@ export default function AudioLibrary() {
             </div>
           }
         />
+      ) : filteredAndSortedRecordings.length === 0 ? (
+        <EmptyState
+          compact
+          icon={AudioLines}
+          title={`No ${FILTER_OPTIONS.find((f) => f.value === sourceFilter)?.label.toLowerCase() || ''} recordings`}
+          description="Try selecting a different filter above or clear your filter to see all recordings."
+          action={
+            <Button
+              variant="secondary"
+              onClick={() => setSourceFilter('all')}
+            >
+              Show all recordings
+            </Button>
+          }
+        />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {recordings.map((recording) => {
-            const durationLabel = formatDurationMs(
-              Math.round((recording.duration || 0) * 1000)
-            );
-            const sourceMeta = getRecordingSourceMeta(recording.source);
-            const isTts = recording.source === 'tts';
-
-            return (
-              <article
-                key={recording.id}
-                className="group bg-surface border border-border hover:border-ink-muted/75 rounded-2xl p-5 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-card-hover)] flex flex-col justify-between gap-4 transition-[border-color,box-shadow] duration-150 ease-in-out"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <span
-                        className={[
-                          'w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5',
-                          isTts
-                            ? 'bg-accent-soft border-accent/25 text-accent'
-                            : 'bg-sage-soft border-sage-border text-sage',
-                        ].join(' ')}
-                        aria-hidden="true"
-                      >
-                        <AudioLines size={16} strokeWidth={1.75} />
-                      </span>
-                      <Link
-                        to={`/recordings/${recording.id}`}
-                        className="font-serif text-lg font-semibold text-ink hover:text-accent transition-[color] duration-150 ease-in-out line-clamp-2 leading-snug rounded"
-                      >
-                        {recording.title}
-                      </Link>
-                    </div>
-                    <Badge variant={sourceMeta.variant} className="shrink-0">
-                      {sourceMeta.label}
-                    </Badge>
-                  </div>
-
-                  <div className="flex items-center gap-2.5 text-xs text-ink-muted pl-12">
-                    <span className="font-mono tabular-nums px-2 py-0.5 rounded-md bg-sunken border border-border text-ink-secondary">
-                      {durationLabel}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>{formatNoteDate(recording.created_at)}</span>
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-border/70 flex items-center justify-between gap-2">
-                  <Link
-                    to={`/recordings/${recording.id}`}
-                    className="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:text-accent-hover transition-[color] duration-150 ease-in-out rounded"
-                  >
-                    <span>Open &amp; Transcribe</span>
-                    <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
-                  </Link>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => openRenameModal(recording)}
-                      aria-label={`Rename ${recording.title}`}
-                      title="Rename recording"
-                      className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-sunken transition-[color,background-color] duration-150 ease-in-out cursor-pointer"
-                    >
-                      <Pencil size={18} strokeWidth={1.75} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRecordingToDelete(recording)}
-                      aria-label={`Delete ${recording.title}`}
-                      title="Delete recording"
-                      className="p-1.5 rounded-lg text-ink-muted hover:text-danger hover:bg-danger/10 transition-[color,background-color] duration-150 ease-in-out cursor-pointer"
-                    >
-                      <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
+        <div
+          className={
+            viewMode === 'list'
+              ? 'space-y-3'
+              : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'
+          }
+        >
+          {filteredAndSortedRecordings.map((recording) => (
+            <RecordingCard
+              key={recording.id}
+              recording={recording}
+              viewMode={viewMode}
+              player={player}
+              isActionLoading={Boolean(actionLoadingIds[recording.id])}
+              onTogglePlay={player.togglePlay}
+              onSeek={player.seekTo}
+              onStartTranscription={handleStartCardTranscription}
+              onRetryTranscription={handleRetryCardTranscription}
+              onRequestRename={openRenameModal}
+              onRequestDelete={setRecordingToDelete}
+            />
+          ))}
         </div>
       )}
 
@@ -724,30 +1300,17 @@ export default function AudioLibrary() {
         </form>
       </Modal>
 
-      {/* Delete Confirmation Modal */}
-      <Modal
+      {/* Delete Confirmation Dialog */}
+      <ConfirmDialog
         isOpen={Boolean(recordingToDelete)}
-        onClose={isDeleting ? undefined : () => setRecordingToDelete(null)}
+        onClose={() => setRecordingToDelete(null)}
+        onConfirm={handleConfirmDelete}
         title={`Delete '${recordingToDelete?.title || 'recording'}'?`}
         description="This action is permanent and removes both the audio file and any saved transcription."
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              onClick={() => setRecordingToDelete(null)}
-              disabled={isDeleting}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              onClick={handleConfirmDelete}
-              loading={isDeleting}
-            >
-              Delete Recording
-            </Button>
-          </>
-        }
+        cancelLabel="Cancel"
+        confirmLabel="Delete Recording"
+        confirmVariant="danger"
+        isConfirming={isDeleting}
       />
     </div>
   );

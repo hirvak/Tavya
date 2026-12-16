@@ -2,10 +2,18 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
-import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Info,
+  X,
+} from 'lucide-react';
 
 const ToastContext = createContext(null);
 
@@ -20,6 +28,11 @@ const TOAST_STYLES = {
     accentClass: 'text-ink border-l-success',
     iconClass: 'text-success',
   },
+  warning: {
+    icon: AlertTriangle,
+    accentClass: 'text-ink border-l-warning',
+    iconClass: 'text-warning',
+  },
   error: {
     icon: AlertCircle,
     accentClass: 'text-ink border-l-danger',
@@ -31,6 +44,7 @@ export function ToastItem({
   title,
   message,
   variant = 'info',
+  action = null,
   onDismiss,
 }) {
   const style = TOAST_STYLES[variant] || TOAST_STYLES.info;
@@ -60,6 +74,18 @@ export function ToastItem({
             {message}
           </p>
         ) : null}
+        {action?.label ? (
+          <button
+            type="button"
+            onClick={() => {
+              action.onClick?.();
+              onDismiss?.();
+            }}
+            className="mt-2 inline-flex items-center text-xs font-medium text-accent hover:text-accent-hover underline underline-offset-2 cursor-pointer"
+          >
+            {action.label}
+          </button>
+        ) : null}
       </div>
       {onDismiss ? (
         <button
@@ -77,20 +103,36 @@ export function ToastItem({
 
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
+  const timersRef = useRef(new Map());
 
   const dismissToast = useCallback((id) => {
+    const timerId = timersRef.current.get(id);
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId);
+      timersRef.current.delete(id);
+    }
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
+  useEffect(() => {
+    const activeTimers = timersRef.current;
+    return () => {
+      activeTimers.forEach((timerId) => window.clearTimeout(timerId));
+      activeTimers.clear();
+    };
+  }, []);
+
   const showToast = useCallback(
-    ({ title, message, variant = 'info', duration = 4000 }) => {
+    ({ title, message, variant = 'info', duration = 4000, action = null }) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev, { id, title, message, variant }]);
+      setToasts((prev) => [...prev, { id, title, message, variant, action }]);
 
       if (duration > 0) {
-        window.setTimeout(() => {
+        const timerId = window.setTimeout(() => {
+          timersRef.current.delete(id);
           dismissToast(id);
         }, duration);
+        timersRef.current.set(id, timerId);
       }
 
       return id;
@@ -116,6 +158,7 @@ export function ToastProvider({ children }) {
               title={toast.title}
               message={toast.message}
               variant={toast.variant}
+              action={toast.action}
               onDismiss={() => dismissToast(toast.id)}
             />
           </div>

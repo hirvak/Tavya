@@ -1,5 +1,5 @@
 function renderInlineEmphasis(text) {
-  const parts = String(text || '').split(/(\*\*[^*]+\*\*)/g);
+  const parts = String(text || '').split(/(\*\*[^*]+\*\*|\*[^*\n]+\*|`[^`\n]+`)/g);
   return parts.map((part, index) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
@@ -8,11 +8,31 @@ function renderInlineEmphasis(text) {
         </strong>
       );
     }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return (
+        <em key={index} className="italic text-ink">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={index}
+          className="font-mono text-[12px] bg-sunken border border-border rounded px-1 py-0.5 text-ink"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
     return part;
   });
 }
 
-export default function FormattedAiText({ content, emptyMessage = 'No content available.' }) {
+export default function FormattedAiText({
+  content,
+  emptyMessage = 'No content available.',
+}) {
   const normalized = String(content || '').replace(/\r\n/g, '\n').trim();
 
   if (!normalized) {
@@ -38,6 +58,12 @@ export default function FormattedAiText({ content, emptyMessage = 'No content av
       return;
     }
 
+    if (/^-{3,}$/.test(trimmed)) {
+      flushList();
+      blocks.push({ type: 'divider', key: `hr-${index}` });
+      return;
+    }
+
     const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
     if (headingMatch) {
       flushList();
@@ -54,7 +80,12 @@ export default function FormattedAiText({ content, emptyMessage = 'No content av
     if (bulletMatch) {
       if (!listBuffer || listBuffer.ordered) {
         flushList();
-        listBuffer = { type: 'list', ordered: false, items: [], key: `ul-${index}` };
+        listBuffer = {
+          type: 'list',
+          ordered: false,
+          items: [],
+          key: `ul-${index}`,
+        };
       }
       listBuffer.items.push(bulletMatch[1]);
       return;
@@ -64,7 +95,12 @@ export default function FormattedAiText({ content, emptyMessage = 'No content av
     if (orderedMatch) {
       if (!listBuffer || !listBuffer.ordered) {
         flushList();
-        listBuffer = { type: 'list', ordered: true, items: [], key: `ol-${index}` };
+        listBuffer = {
+          type: 'list',
+          ordered: true,
+          items: [],
+          key: `ol-${index}`,
+        };
       }
       listBuffer.items.push(orderedMatch[1]);
       return;
@@ -83,6 +119,10 @@ export default function FormattedAiText({ content, emptyMessage = 'No content av
   return (
     <div className="space-y-3 text-sm leading-relaxed text-ink">
       {blocks.map((block) => {
+        if (block.type === 'divider') {
+          return <hr key={block.key} className="border-border my-2" />;
+        }
+
         if (block.type === 'heading') {
           const sizeClass =
             block.level === 1

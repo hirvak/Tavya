@@ -10,6 +10,7 @@ import pytest
 
 from app.core.config import settings
 from app.models.recording import Recording
+from app.models.transcription import Transcription
 from app.services.audio_processing import convert_to_wav
 
 
@@ -216,7 +217,21 @@ def test_r3_list_and_rename_recordings(
     assert list_resp.status_code == 200
     items = list_resp.json()
     assert [item["id"] for item in items] == [newer.id, older.id]
-    assert set(items[0].keys()) == {"id", "title", "duration", "source", "created_at"}
+    assert set(items[0].keys()) == {
+        "id",
+        "title",
+        "duration",
+        "source",
+        "created_at",
+        "transcription_status",
+        "transcription_language",
+        "enable_diarization",
+        "transcript_preview",
+    }
+    assert items[0]["transcription_status"] is None
+    assert items[0]["transcription_language"] is None
+    assert items[0]["enable_diarization"] is None
+    assert items[0]["transcript_preview"] is None
 
     # Rename with surrounding whitespace -> trimmed & persisted
     rename_resp = client.patch(
@@ -742,3 +757,155 @@ def test_r11_upload_ffprobe_non_object_json_returns_400(
     _assert_upload_cleaned_up(db_session, temp_audio_storage, user["id"])
     assert resp.status_code == 400
     assert resp.json() == {"detail": "Invalid audio metadata."}
+
+
+def test_r12_list_recordings_includes_transcription_summary_and_owner_isolation(
+    client,
+    db_session,
+    authenticated_user,
+    second_authenticated_user,
+    temp_audio_storage,
+):
+    user_a, headers_a = authenticated_user
+    user_b, headers_b = second_authenticated_user
+
+    user_a_dir = temp_audio_storage / str(user_a["id"])
+    user_b_dir = temp_audio_storage / str(user_b["id"])
+    user_a_dir.mkdir(parents=True, exist_ok=True)
+    user_b_dir.mkdir(parents=True, exist_ok=True)
+
+    t0 = datetime(2026, 3, 1, 10, 0, 0, tzinfo=timezone.utc)
+
+    rec_none = _seed_recording(
+        db_session,
+        user_id=user_a["id"],
+        title="No Transcription Yet",
+        file_path=user_a_dir / "none.wav",
+        duration=8.0,
+        source="recorded",
+        created_at=t0,
+    )
+    rec_pending = _seed_recording(
+        db_session,
+        user_id=user_a["id"],
+        title="Pending Code Mixed",
+        file_path=user_a_dir / "pending.wav",
+        duration=15.0,
+        source="uploaded",
+        created_at=t0 + timedelta(minutes=1),
+    )
+    rec_failed = _seed_recording(
+        db_session,
+        user_id=user_a["id"],
+        title="Failed Job",
+        file_path=user_a_dir / "failed.wav",
+        duration=10.0,
+        source="uploaded",
+        created_at=t0 + timedelta(minutes=2),
+    )
+    rec_completed = _seed_recording(
+        db_session,
+        user_id=user_a["id"],
+        title="Completed Long Transcript",
+        file_path=user_a_dir / "completed.mp3",
+        duration=45.0,
+        source="tts",
+        created_at=t0 + timedelta(minutes=3),
+    )
+    rec_other = _seed_recording(
+        db_session,
+        user_id=user_b["id"],
+        title="User B Completed",
+        file_path=user_b_dir / "other.wav",
+        duration=12.0,
+        source="recorded",
+        created_at=t0 + timedelta(minutes=4),
+    )
+
+    long_text = (
+        "Welcome   to   the   quarterly   VoiceNote   product   sync.\n"
+        "We finalized multilingual transcription support, speaker labels, "
+        "SRT subtitle exports, and action item tracking across recordings."
+    )
+    db_session.add_all(
+        [
+            Transcription(
+                recording_id=rec_pending.id,
+                requested_language="hi-en",
+                language=None,
+                enable_diarization=True,
+                status="pending",
+            ),
+            Transcription(
+                recording_id=rec_failed.id,
+                requested_language="en-IN",
+                language="en-IN",
+                enable_diarization=False,
+                status="failed",
+                full_text="Stale text should not be exposed",
+            ),
+            Transcription(
+                recording_id=rec_completed.id,
+                requested_language=None,
+                language="en-IN",
+                enable_diarization=False,
+                status="completed",
+                full_text=long_text,
+            ),
+            Transcription(
+                recording_id=rec_other.id,
+                requested_language="gu-IN",
+                language="gu-IN",
+                enable_diarization=True,
+                status="completed",
+                full_text="Private User B transcript text.",
+            ),
+        ]
+    )
+    db_session.commit()
+
+    resp_a = client.get("/recordings/", headers=headers_a)
+    assert resp_a.status_code == 200
+    items_a = resp_a.json()
+    assert [item["id"] for item in items_a] == [
+        rec_completed.id,
+        rec_failed.id,
+        rec_pending.id,
+        rec_none.id,
+    ]
+
+    by_id = {item["id"]: item for item in items_a}
+
+    assert by_id[rec_none.id]["transcription_status"] is None
+    assert by_id[rec_none.id]["transcription_language"] is None
+    assert by_id[rec_none.id]["enable_diarization"] is None
+    assert by_id[rec_none.id]["transcript_preview"] is None
+
+    assert by_id[rec_pending.id]["transcription_status"] == "pending"
+    assert by_id[rec_pending.id]["transcription_language"] == "hi-en"
+    assert by_id[rec_pending.id]["enable_diarization"] is True
+    assert by_id[rec_pending.id]["transcript_preview"] is None
+
+    assert by_id[rec_failed.id]["transcription_status"] == "failed"
+    assert by_id[rec_failed.id]["transcription_language"] == "en-IN"
+    assert by_id[rec_failed.id]["enable_diarization"] is False
+    assert by_id[rec_failed.id]["transcript_preview"] is None
+
+    completed_item = by_id[rec_completed.id]
+    assert completed_item["transcription_status"] == "completed"
+    assert completed_item["transcription_language"] == "en-IN"
+    assert completed_item["enable_diarization"] is False
+    preview = completed_item["transcript_preview"]
+    assert preview is not None
+    assert len(preview) <= 160
+    assert preview.endswith("…")
+    assert "  " not in preview
+    assert "\n" not in preview
+
+    # Owner isolation check for user B
+    resp_b = client.get("/recordings/", headers=headers_b)
+    assert resp_b.status_code == 200
+    items_b = resp_b.json()
+    assert [item["id"] for item in items_b] == [rec_other.id]
+    assert items_b[0]["transcription_language"] == "gu-IN"
+    assert items_b[0]["transcript_preview"] == "Private User B transcript text."

@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Check, Pencil, User, Volume2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  LocateFixed,
+  Pencil,
+  User,
+  Volume2,
+  X,
+} from 'lucide-react';
 import Button from '../ui/Button';
+import Tooltip from '../ui/Tooltip';
 
 const SPEAKER_BADGE_CLASSES = [
   'bg-sage-soft text-sage border-sage-border',
@@ -14,12 +23,60 @@ function getSpeakerBadgeClass(label, speakerIndexMap) {
   return SPEAKER_BADGE_CLASSES[idx % SPEAKER_BADGE_CLASSES.length];
 }
 
+function scrollElementIntoClearView(el) {
+  if (!el) return;
+  const topClearance = window.innerWidth < 1024 ? 172 : 92;
+  const rect = el.getBoundingClientRect();
+  const scrollBehavior = window.matchMedia?.(
+    '(prefers-reduced-motion: reduce)'
+  ).matches
+    ? 'auto'
+    : 'smooth';
+
+  if (rect.top < topClearance) {
+    el.scrollIntoView({ behavior: scrollBehavior, block: 'start' });
+  } else if (rect.bottom > window.innerHeight - 24) {
+    el.scrollIntoView({ behavior: scrollBehavior, block: 'nearest' });
+  }
+}
+
 export function formatTimestampMmSs(seconds = 0) {
   const safeSeconds =
     Number.isFinite(seconds) && seconds >= 0 ? Math.floor(seconds) : 0;
   const mins = Math.floor(safeSeconds / 60);
   const secs = safeSeconds % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function renderHighlightedText(text, trimmedQuery, isFocusedMatch) {
+  if (typeof text !== 'string' || !text) return text;
+  if (!trimmedQuery) return text;
+
+  const pattern = new RegExp(`(${escapeRegExp(trimmedQuery)})`, 'gi');
+  const parts = text.split(pattern);
+  const needle = trimmedQuery.toLowerCase();
+
+  return parts.map((part, idx) =>
+    part.toLowerCase() === needle ? (
+      <mark
+        key={idx}
+        className={[
+          'rounded px-0.5',
+          isFocusedMatch
+            ? 'bg-accent text-white font-medium'
+            : 'bg-warning/35 text-ink',
+        ].join(' ')}
+      >
+        {part}
+      </mark>
+    ) : (
+      part
+    )
+  );
 }
 
 export default function TranscriptSegments({
@@ -33,12 +90,18 @@ export default function TranscriptSegments({
   translatedSegmentsById = null,
   translationTargetLanguage = '',
   translationDisplayMode = 'both',
+  followAudio = true,
+  onToggleFollowAudio,
+  searchQuery = '',
+  matchingSegmentIds = [],
+  focusedMatchSegmentId = null,
   onToggleSelect,
   onSeek,
   onSaveSegment,
 }) {
   const itemRefs = useRef(new Map());
   const lastScrolledIdRef = useRef(null);
+  const prevFollowAudioRef = useRef(followAudio);
 
   const [editingId, setEditingId] = useState(null);
   const [draftText, setDraftText] = useState('');
@@ -53,11 +116,25 @@ export default function TranscriptSegments({
     }
   }, [segments, editingId]);
 
-  // Smoothly scroll newly active or deep-linked segment into view if outside visible area
+  // Smoothly scroll newly active or deep-linked segment into view when follow-audio is enabled
   useEffect(() => {
+    const wasFollowing = prevFollowAudioRef.current;
+    prevFollowAudioRef.current = followAudio;
+
+    if (!followAudio) {
+      lastScrolledIdRef.current = null;
+      return;
+    }
+
+    if (!wasFollowing) {
+      lastScrolledIdRef.current = null;
+    }
+
     const shouldScroll =
       activeSegmentId != null &&
-      (isPlaying || activeSegmentId === highlightedSegmentId);
+      (isPlaying ||
+        activeSegmentId === highlightedSegmentId ||
+        !wasFollowing);
 
     if (!shouldScroll) {
       if (!isPlaying) {
@@ -70,16 +147,15 @@ export default function TranscriptSegments({
     lastScrolledIdRef.current = activeSegmentId;
 
     const el = itemRefs.current.get(activeSegmentId);
-    if (!el) return;
+    scrollElementIntoClearView(el);
+  }, [activeSegmentId, highlightedSegmentId, isPlaying, followAudio]);
 
-    const rect = el.getBoundingClientRect();
-    const isOutsideViewport =
-      rect.top < 88 || rect.bottom > window.innerHeight - 24;
-
-    if (isOutsideViewport) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  }, [activeSegmentId, highlightedSegmentId, isPlaying]);
+  // Smoothly scroll focused search match into view when navigating matches
+  useEffect(() => {
+    if (focusedMatchSegmentId == null) return;
+    const el = itemRefs.current.get(focusedMatchSegmentId);
+    scrollElementIntoClearView(el);
+  }, [focusedMatchSegmentId]);
 
   const speakerIndexMap = useMemo(() => {
     const map = new Map();
@@ -99,6 +175,8 @@ export default function TranscriptSegments({
   }
 
   const selectedSet = new Set(selectedIds);
+  const matchingSet = new Set(matchingSegmentIds);
+  const trimmedSearchQuery = typeof searchQuery === 'string' ? searchQuery.trim() : '';
   const hasActiveTranslation = Boolean(
     translatedSegmentsById &&
       translationTargetLanguage &&
@@ -153,17 +231,48 @@ export default function TranscriptSegments({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
-          Timestamped segments
-        </h3>
-        <span className="text-xs text-ink-muted">
-          Click any segment to jump audio
-        </span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+            Timestamped segments
+          </h3>
+          <span className="text-xs text-ink-muted">
+            Click timestamp to jump audio
+          </span>
+        </div>
+
+        {typeof onToggleFollowAudio === 'function' ? (
+          <Tooltip
+            align="end"
+            content={
+              followAudio
+                ? 'Pause automatic scrolling during playback'
+                : 'Resume automatic scrolling to active segment'
+            }
+          >
+            <button
+              type="button"
+              onClick={onToggleFollowAudio}
+              aria-pressed={followAudio}
+              className={[
+                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium transition-[background-color,border-color,color] duration-150 cursor-pointer',
+                followAudio
+                  ? 'bg-sage-soft border-sage-border text-sage'
+                  : 'bg-surface border-border text-ink-secondary hover:text-ink hover:border-accent/40',
+              ].join(' ')}
+            >
+              <LocateFixed size={13} strokeWidth={1.75} aria-hidden="true" />
+              <span>Follow audio: {followAudio ? 'On' : 'Off'}</span>
+            </button>
+          </Tooltip>
+        ) : null}
       </div>
 
       <ul className="bg-surface border border-border rounded-2xl divide-y divide-border overflow-hidden shadow-[var(--shadow-card)]">
         {segments.map((segment) => {
           const isActive = segment.id === activeSegmentId;
+          const isActivePlaying = isActive && isPlaying;
+          const isFocusedMatch = segment.id === focusedMatchSegmentId;
+          const isSearchMatch = matchingSet.has(segment.id);
           const isSelected = selectedSet.has(segment.id);
           const isEditing = editingId === segment.id;
           const isSavingThis = savingSegmentId === segment.id;
@@ -196,9 +305,15 @@ export default function TranscriptSegments({
               data-active={isActive ? 'true' : 'false'}
               data-selected={isSelected ? 'true' : 'false'}
               className={[
-                'relative px-4 py-3.5 transition-[background-color,border-color] duration-150 ease-in-out',
-                isActive
-                  ? 'bg-accent-soft/75 border-l-[3px] border-l-accent'
+                'relative scroll-mt-44 lg:scroll-mt-24 px-4 py-3.5 transition-[background-color,border-color] duration-150 ease-in-out',
+                isActivePlaying
+                  ? 'bg-accent-soft/90 border-l-[3px] border-l-accent'
+                  : isActive
+                  ? 'bg-accent-soft/55 border-l-[3px] border-l-accent/65'
+                  : isFocusedMatch
+                  ? 'bg-warning/15 ring-1 ring-inset ring-warning/50'
+                  : isSearchMatch
+                  ? 'bg-warning/5'
                   : isSelected
                   ? 'bg-elevated/80'
                   : 'hover:bg-sunken/55',
@@ -304,20 +419,25 @@ export default function TranscriptSegments({
                           ? `Play from ${timestampLabel}`
                           : 'Audio is still loading'
                       }
-                      className="flex-1 min-w-0 flex items-start gap-3 text-left rounded-lg cursor-pointer disabled:cursor-default"
+                      className="group flex-1 min-w-0 flex items-start gap-3 text-left rounded-lg cursor-pointer disabled:cursor-default"
                     >
                       <span
                         className={[
-                          'font-mono text-xs tabular-nums shrink-0 inline-flex items-center gap-1 pt-1',
-                          isActive
-                            ? 'text-accent-hover font-semibold'
-                            : 'text-ink-muted',
+                          'font-mono text-xs tabular-nums shrink-0 inline-flex items-center gap-1 px-2 py-0.5 mt-0.5 rounded-md border transition-[background-color,border-color,color] duration-150',
+                          isActivePlaying
+                            ? 'bg-accent text-white border-accent font-semibold shadow-xs'
+                            : isActive
+                            ? 'bg-surface border-accent/45 text-accent-hover font-semibold'
+                            : 'bg-sunken/80 border-border text-ink-muted group-hover:border-accent/40 group-hover:text-ink',
                         ].join(' ')}
                       >
                         {isActive ? (
                           <Volume2
-                            size={13}
+                            size={12}
                             strokeWidth={2}
+                            className={
+                              isActivePlaying ? 'motion-safe:animate-pulse' : ''
+                            }
                             aria-hidden="true"
                           />
                         ) : null}
@@ -325,24 +445,31 @@ export default function TranscriptSegments({
                       </span>
 
                       <div className="flex-1 min-w-0 space-y-1.5">
-                        {speakerLabel ? (
-                          <div>
-                            <span
-                              className={[
-                                'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium leading-tight',
-                                getSpeakerBadgeClass(
-                                  speakerLabel,
-                                  speakerIndexMap
-                                ),
-                              ].join(' ')}
-                            >
-                              <User
-                                size={11}
-                                strokeWidth={1.75}
-                                aria-hidden="true"
-                              />
-                              <span>{speakerLabel}</span>
-                            </span>
+                        {speakerLabel || isActive ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {speakerLabel ? (
+                              <span
+                                className={[
+                                  'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium leading-tight',
+                                  getSpeakerBadgeClass(
+                                    speakerLabel,
+                                    speakerIndexMap
+                                  ),
+                                ].join(' ')}
+                              >
+                                <User
+                                  size={11}
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                                <span>{speakerLabel}</span>
+                              </span>
+                            ) : null}
+                            {isActive ? (
+                              <span className="font-mono text-[10px] uppercase tracking-wider text-accent-hover font-semibold">
+                                {isActivePlaying ? 'Playing' : 'Paused here'}
+                              </span>
+                            ) : null}
                           </div>
                         ) : null}
 
@@ -350,7 +477,11 @@ export default function TranscriptSegments({
                         hasActiveTranslation ? (
                           translatedText ? (
                             <p className="text-sm sm:text-base leading-[1.7] text-ink break-words">
-                              {translatedText}
+                              {renderHighlightedText(
+                                translatedText,
+                                trimmedSearchQuery,
+                                isFocusedMatch
+                              )}
                             </p>
                           ) : (
                             <p className="text-xs italic text-ink-muted">
@@ -360,7 +491,11 @@ export default function TranscriptSegments({
                         ) : (
                           <>
                             <p className="text-sm sm:text-base leading-[1.7] text-ink break-words">
-                              {segment.text}
+                              {renderHighlightedText(
+                                segment.text,
+                                trimmedSearchQuery,
+                                isFocusedMatch
+                              )}
                             </p>
                             {hasActiveTranslation &&
                             translationDisplayMode === 'both' ? (
@@ -370,7 +505,11 @@ export default function TranscriptSegments({
                                     <span className="font-mono text-[10px] uppercase tracking-wider text-sage mr-1.5">
                                       {translationTargetLanguage}
                                     </span>
-                                    {translatedText}
+                                    {renderHighlightedText(
+                                      translatedText,
+                                      trimmedSearchQuery,
+                                      isFocusedMatch
+                                    )}
                                   </p>
                                 ) : (
                                   <p className="text-xs italic text-ink-muted">

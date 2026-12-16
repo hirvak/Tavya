@@ -33,9 +33,8 @@ export function ActionItemMetadata({
 
   const recordingHref = item?.recording_id
     ? hasStartSec
-      ? `/recordings/${item.recording_id}?t=${Math.max(
-          0,
-          Math.floor(item.start_sec * 1000)
+      ? `/recordings/${item.recording_id}?t=${encodeURIComponent(
+          Math.max(0, item.start_sec)
         )}`
       : `/recordings/${item.recording_id}`
     : null;

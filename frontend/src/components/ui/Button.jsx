@@ -38,8 +38,8 @@ export default function Button({
       disabled={isDisabled}
       className={[
         'inline-flex items-center justify-center font-medium rounded-lg',
-        'transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer select-none',
-        'disabled:opacity-50 disabled:cursor-not-allowed',
+        'transition-[color,background-color,border-color,transform] duration-150 ease-in-out cursor-pointer select-none',
+        'active:scale-[0.98] disabled:active:scale-100 disabled:opacity-50 disabled:cursor-not-allowed',
         VARIANT_CLASSES[variant] || VARIANT_CLASSES.primary,
         SIZE_CLASSES[size] || SIZE_CLASSES.md,
         fullWidth ? 'w-full' : '',

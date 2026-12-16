@@ -1,5 +1,4 @@
-import Button from '../ui/Button';
-import Modal from '../ui/Modal';
+import ConfirmDialog from '../ui/ConfirmDialog';
 
 export default function DeleteNoteModal({
   isOpen,
@@ -11,29 +10,16 @@ export default function DeleteNoteModal({
   const displayTitle = noteTitle?.trim() || 'Untitled note';
 
   return (
-    <Modal
+    <ConfirmDialog
       isOpen={isOpen}
-      onClose={isDeleting ? undefined : onCancel}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
       title={`Delete '${displayTitle}'?`}
       description="This action is permanent and cannot be undone. This note will be removed from your account."
-      footer={
-        <>
-          <Button
-            variant="secondary"
-            onClick={onCancel}
-            disabled={isDeleting}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="danger"
-            onClick={onConfirm}
-            loading={isDeleting}
-          >
-            Delete note
-          </Button>
-        </>
-      }
+      cancelLabel="Cancel"
+      confirmLabel="Delete note"
+      confirmVariant="danger"
+      isConfirming={isDeleting}
     />
   );
 }
