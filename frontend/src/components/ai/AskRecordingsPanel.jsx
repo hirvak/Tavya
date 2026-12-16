@@ -22,6 +22,7 @@ import {
 } from '../../api/aiWorkspace';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
+import Card from '../ui/Card';
 import EmptyState from '../ui/EmptyState';
 import { formatTimestampMmSs } from '../transcription/TranscriptSegments';
 
@@ -143,16 +144,18 @@ function renderAnswerWithCitations(answer, sources, notesById, recordingsById) {
                 ? `Jump to ${title} at ${formatTimestampMmSs(source.start_sec)}`
                 : `Open ${title}`
             }
-            className="inline-flex items-center gap-1 mx-0.5 px-1.5 py-0.5 rounded-md border border-accent/35 bg-accent-soft/80 text-accent-hover font-mono text-[11px] font-medium hover:bg-accent hover:text-white transition-[background-color,color,border-color] duration-150 align-baseline"
+            className="group/pin inline-flex items-center gap-1 mx-0.5 pl-0.5 pr-2 py-0.5 rounded-full border border-ai/35 bg-ai-soft text-ink type-pill hover:bg-ai hover:border-ai hover:text-on-ai transition-[background-color,color,border-color] duration-150 align-baseline"
           >
+            <span className="inline-flex items-center justify-center min-w-4 min-h-4 px-1 rounded-full bg-ai text-on-ai group-hover/pin:bg-surface group-hover/pin:text-ai type-count-badge shrink-0">
+              {sourceNum}
+            </span>
             {isRecording ? (
-              <AudioLines size={11} strokeWidth={2} aria-hidden="true" />
+              <AudioLines size={10} strokeWidth={2} aria-hidden="true" />
             ) : (
-              <FileText size={11} strokeWidth={2} aria-hidden="true" />
+              <FileText size={10} strokeWidth={2} aria-hidden="true" />
             )}
-            <span>
-              Source {sourceNum}
-              {hasStart ? ` · ${formatTimestampMmSs(source.start_sec)}` : ''}
+            <span className={hasStart ? 'type-mono' : 'type-pill tabular-nums'}>
+              {hasStart ? formatTimestampMmSs(source.start_sec) : `Src ${sourceNum}`}
             </span>
           </Link>
         );
@@ -173,7 +176,7 @@ function renderAnswerWithCitations(answer, sources, notesById, recordingsById) {
   };
 
   return (
-    <div className="space-y-2.5 text-sm sm:text-[15px] leading-[1.7] text-ink">
+    <div className="space-y-2.5 type-body text-ink">
       {lines.map((rawLine, idx) => {
         const trimmed = rawLine.trim();
         if (!trimmed) return null;
@@ -184,7 +187,7 @@ function renderAnswerWithCitations(answer, sources, notesById, recordingsById) {
             <div key={idx} className="flex items-start gap-2 pl-2">
               <span
                 aria-hidden="true"
-                className="mt-2 w-1.5 h-1.5 rounded-full bg-accent shrink-0"
+                className="mt-2 w-1.5 h-1.5 rounded-full bg-ai shrink-0"
               />
               <span className="break-words">{renderLineTokens(bulletMatch[1])}</span>
             </div>
@@ -329,179 +332,37 @@ export default function AskRecordingsPanel({
 
   return (
     <div className="space-y-6">
-      {/* Header & Question Input */}
-      <form
-        onSubmit={handleSubmit}
-        noValidate
-        className="bg-surface border border-border rounded-2xl p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-4"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-serif text-xl font-semibold text-ink">
-                Ask My Recordings
-              </h2>
-              <Badge variant="accent">Grounded RAG Q&amp;A</Badge>
-            </div>
-            <p className="text-xs sm:text-sm text-ink-secondary">
-              Ask a question across your notes and completed transcripts. Each
-              question runs an independent lookup grounded strictly in retrieved
-              excerpts.
-            </p>
+      {/* Header Bar */}
+      <Card variant="ai" padding="md" className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-sans text-xl font-semibold text-ink">
+              Ask My Recordings
+            </h2>
+            <Badge variant="ai" dot>
+              Grounded RAG Q&amp;A
+            </Badge>
           </div>
-
-          {turns.length > 0 ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              leftIcon={Eraser}
-              disabled={isAsking}
-              onClick={handleClearSession}
-              title="Clears only this session view; saved notes and recordings are untouched"
-            >
-              Clear session
-            </Button>
-          ) : null}
-        </div>
-
-        <div className="space-y-2">
-          <textarea
-            rows={3}
-            value={question}
-            maxLength={MAX_ASK_QUESTION_LENGTH}
-            disabled={isAsking}
-            onChange={(e) => {
-              setQuestion(e.target.value);
-              if (validationError) setValidationError('');
-              if (apiError) setApiError('');
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                submitQuestion(question);
-              }
-            }}
-            placeholder="Ask a question about your notes or recordings (e.g., What decisions were agreed on?)…"
-            aria-label="Question for Ask My Recordings"
-            className="w-full bg-surface text-sm text-ink placeholder:text-ink-muted rounded-xl border border-border focus:border-accent p-3 resize-y min-h-[88px] disabled:opacity-60"
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex items-center gap-2 text-ink-secondary">
-                <span>Sources per answer</span>
-                <select
-                  aria-label="Maximum sources per answer"
-                  value={limit}
-                  disabled={isAsking}
-                  onChange={(e) => setLimit(Number(e.target.value))}
-                  className="h-8 bg-sunken text-ink font-mono text-xs rounded-lg border border-border px-2 focus:border-accent cursor-pointer disabled:opacity-60"
-                >
-                  {SOURCE_DEPTH_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      Up to {opt}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <span className="hidden sm:inline font-mono text-[11px] text-ink-muted">
-                Ctrl/Cmd + Enter to ask
-              </span>
-            </div>
-
-            <span className="font-mono tabular-nums text-ink-muted">
-              {question.length.toLocaleString()} /{' '}
-              {MAX_ASK_QUESTION_LENGTH.toLocaleString()}
-            </span>
-          </div>
-        </div>
-
-        {validationError ? (
-          <p
-            role="alert"
-            className="inline-flex items-center gap-1.5 text-xs text-danger"
-          >
-            <AlertCircle size={14} strokeWidth={1.75} aria-hidden="true" />
-            <span>{validationError}</span>
+          <p className="text-xs sm:text-sm text-ink-secondary">
+            Ask a question across your notes and completed transcripts. Answers
+            are grounded strictly in retrieved excerpts with timestamp citations.
           </p>
-        ) : null}
+        </div>
 
-        {apiError ? (
-          <div
-            role="alert"
-            className="rounded-xl border border-danger/35 bg-danger/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        {turns.length > 0 ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            leftIcon={Eraser}
+            disabled={isAsking}
+            onClick={handleClearSession}
+            title="Clears only this session view; saved notes and recordings are untouched"
           >
-            <div className="flex items-start gap-2 text-xs text-danger">
-              <AlertCircle
-                size={16}
-                strokeWidth={1.75}
-                className="shrink-0 mt-0.5"
-                aria-hidden="true"
-              />
-              <span>{apiError}</span>
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => submitQuestion(question)}
-            >
-              Retry
-            </Button>
-          </div>
+            Clear session
+          </Button>
         ) : null}
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border">
-          <span className="text-[11px] text-ink-muted">
-            Session history clears when you leave or click Clear session.
-          </span>
-
-          <div className="flex items-center gap-2">
-            {isAsking ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={handleCancel}
-              >
-                Cancel
-              </Button>
-            ) : null}
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              leftIcon={Send}
-              loading={isAsking}
-              className="min-h-[44px] sm:min-h-0"
-            >
-              {isAsking ? 'Searching & Answering…' : 'Ask Recordings'}
-            </Button>
-          </div>
-        </div>
-      </form>
-
-      {/* Active loading card */}
-      {isAsking ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="bg-surface border border-border rounded-2xl p-5 shadow-[var(--shadow-card)] flex items-center gap-3 text-sm text-ink-secondary"
-        >
-          <Loader2
-            size={18}
-            strokeWidth={1.75}
-            className="animate-spin text-accent shrink-0"
-            aria-hidden="true"
-          />
-          <span>
-            Retrieving relevant transcript &amp; note sources and composing an
-            answer…
-          </span>
-        </div>
-      ) : null}
+      </Card>
 
       {/* Conversation session turns or Empty Starter State */}
       {turns.length === 0 && !isAsking ? (
@@ -512,8 +373,8 @@ export default function AskRecordingsPanel({
             description="Get answers grounded directly in your recordings and notes, complete with clickable timestamp citations."
           />
 
-          <div className="bg-surface border border-border rounded-2xl p-4 sm:p-5 space-y-2.5">
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+          <Card padding="md" className="space-y-2.5">
+            <p className="type-eyebrow text-ink-muted">
               Example questions
             </p>
             <div className="flex flex-wrap gap-2">
@@ -525,13 +386,13 @@ export default function AskRecordingsPanel({
                     setQuestion(sample);
                     submitQuestion(sample);
                   }}
-                  className="text-left px-3 py-2 rounded-xl border border-border bg-sunken/70 text-xs text-ink-secondary hover:text-ink hover:border-accent/40 transition-[color,border-color] duration-150 cursor-pointer"
+                  className="text-left px-3 py-2 rounded-xl border border-border bg-sunken/70 text-xs text-ink-secondary hover:text-ink hover:border-ai/45 transition-[color,border-color] duration-150 cursor-pointer"
                 >
                   {sample}
                 </button>
               ))}
             </div>
-          </div>
+          </Card>
         </div>
       ) : null}
 
@@ -541,9 +402,12 @@ export default function AskRecordingsPanel({
             const sourcesExpanded = expandedSourcesByTurn[turn.id] ?? true;
 
             return (
-              <article
+              <Card
+                as="article"
+                variant="ai"
+                padding="none"
                 key={turn.id}
-                className="bg-surface border border-border rounded-2xl shadow-[var(--shadow-card)] overflow-hidden animate-studio-fade"
+                className="overflow-hidden animate-studio-fade"
               >
                 {/* User question */}
                 <div className="bg-sunken/75 border-b border-border px-5 py-3.5 flex items-start gap-2.5">
@@ -561,11 +425,11 @@ export default function AskRecordingsPanel({
                 {/* Generated AI Answer */}
                 <div className="p-5 space-y-3 border-b border-border/70">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Badge variant="accent">
+                    <Badge variant="ai" dot>
                       <Sparkles size={12} strokeWidth={1.75} aria-hidden="true" />
                       <span>AI-Generated Answer</span>
                     </Badge>
-                    <span className="text-[11px] text-ink-muted">
+                    <span className="type-caption">
                       {turn.totalSources > 0
                         ? `Based strictly on ${turn.totalSources} retrieved ${
                             turn.totalSources === 1 ? 'source' : 'sources'
@@ -596,7 +460,7 @@ export default function AskRecordingsPanel({
                       type="button"
                       onClick={() => toggleSourcesExpanded(turn.id)}
                       aria-expanded={sourcesExpanded}
-                      className="w-full flex items-center justify-between gap-2 text-left text-xs font-semibold uppercase tracking-wider text-ink-muted hover:text-ink transition-[color] duration-150 cursor-pointer"
+                      className="w-full flex items-center justify-between gap-2 text-left type-eyebrow text-ink-muted hover:text-ink transition-[color] duration-150 cursor-pointer"
                     >
                       <span>
                         Retrieved Source Excerpts ({turn.sources.length})
@@ -647,40 +511,37 @@ export default function AskRecordingsPanel({
                               className="rounded-xl border border-border bg-surface p-3.5 space-y-2"
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                                  <Badge variant="neutral">
-                                    Source {srcNum}
-                                  </Badge>
-                                  <Badge variant={isNote ? 'neutral' : 'sage'}>
-                                    {isNote ? 'Note' : 'Transcript'}
-                                  </Badge>
-                                  <Badge variant="neutral">
-                                    {similarityPct}% match
-                                  </Badge>
+                                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                  <span className="inline-flex items-center justify-center min-w-5 min-h-5 px-1.5 rounded-full bg-ai text-on-ai type-count-badge shrink-0">
+                                    {srcNum}
+                                  </span>
+                                  <span className="type-label text-ink truncate max-w-[240px]">
+                                    {title}
+                                  </span>
+                                  <span className="type-caption tabular-nums">
+                                    {isNote ? 'Note' : 'Transcript'} · {similarityPct}%
+                                  </span>
                                   {hasStart ? (
-                                    <Badge variant="accent">
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-highlight-soft text-ink type-mono">
                                       <Clock
-                                        size={11}
+                                        size={10}
                                         strokeWidth={1.75}
                                         aria-hidden="true"
                                       />
-                                      <span className="font-mono tabular-nums">
+                                      <span>
                                         {formatTimestampMmSs(src.start_sec)}
                                         {hasEnd
                                           ? ` – ${formatTimestampMmSs(src.end_sec)}`
                                           : ''}
                                       </span>
-                                    </Badge>
+                                    </span>
                                   ) : null}
-                                  <span className="text-xs font-medium text-ink truncate max-w-[240px]">
-                                    {title}
-                                  </span>
                                 </div>
 
                                 {href ? (
                                   <Link
                                     to={href}
-                                    className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:text-accent-hover transition-[color] duration-150 shrink-0"
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-accent-hover hover:text-accent transition-[color] duration-150 shrink-0"
                                   >
                                     <span>
                                       {isNote
@@ -710,11 +571,159 @@ export default function AskRecordingsPanel({
                     ) : null}
                   </div>
                 ) : null}
-              </article>
+              </Card>
             );
           })}
         </div>
       ) : null}
+
+      {/* Active loading card */}
+      {isAsking ? (
+        <Card
+          variant="ai"
+          padding="md"
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-3 text-sm text-ink-secondary"
+        >
+          <Loader2
+            size={18}
+            strokeWidth={1.75}
+            className="animate-spin text-ai shrink-0"
+            aria-hidden="true"
+          />
+          <span>
+            Retrieving relevant transcript &amp; note sources and composing an
+            answer…
+          </span>
+        </Card>
+      ) : null}
+
+      {/* Question Composer Docked Below Conversation */}
+      <Card
+        as="form"
+        padding="md"
+        onSubmit={handleSubmit}
+        noValidate
+        className="space-y-4"
+      >
+        <div className="space-y-2">
+          <textarea
+            rows={2}
+            value={question}
+            maxLength={MAX_ASK_QUESTION_LENGTH}
+            disabled={isAsking}
+            onChange={(e) => {
+              setQuestion(e.target.value);
+              if (validationError) setValidationError('');
+              if (apiError) setApiError('');
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                submitQuestion(question);
+              }
+            }}
+            placeholder="Ask a question about your notes or recordings (e.g., What decisions were agreed on?)…"
+            aria-label="Question for Ask My Recordings"
+            className="w-full bg-surface text-sm text-ink placeholder:text-ink-muted rounded-xl border border-border focus:border-ai p-3 resize-y min-h-[76px] disabled:opacity-60"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-2 text-ink-secondary">
+                <span>Sources per answer</span>
+                <select
+                  aria-label="Maximum sources per answer"
+                  value={limit}
+                  disabled={isAsking}
+                  onChange={(e) => setLimit(Number(e.target.value))}
+                  className="min-h-8 py-1 bg-sunken text-ink type-input rounded-lg border border-border px-2 focus:border-ai cursor-pointer disabled:opacity-60"
+                >
+                  {SOURCE_DEPTH_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      Up to {opt}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <span className="hidden sm:inline type-mono text-ink-muted">
+                Ctrl/Cmd + Enter to ask
+              </span>
+            </div>
+
+            <span className="type-caption tabular-nums">
+              {question.length.toLocaleString()} /{' '}
+              {MAX_ASK_QUESTION_LENGTH.toLocaleString()}
+            </span>
+          </div>
+        </div>
+
+        {validationError ? (
+          <p
+            role="alert"
+            className="inline-flex items-center gap-1.5 text-xs text-danger-ink"
+          >
+            <AlertCircle size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>{validationError}</span>
+          </p>
+        ) : null}
+
+        {apiError ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-danger/35 bg-danger/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-2 text-xs text-danger-ink">
+              <AlertCircle
+                size={16}
+                strokeWidth={1.75}
+                className="shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <span>{apiError}</span>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => submitQuestion(question)}
+            >
+              Retry
+            </Button>
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
+          <span className="type-caption">
+            Session history clears when you leave or click Clear session.
+          </span>
+
+          <div className="flex items-center gap-2">
+            {isAsking ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleCancel}
+              >
+                Cancel
+              </Button>
+            ) : null}
+            <Button
+              type="submit"
+              variant="ai"
+              size="md"
+              leftIcon={Send}
+              loading={isAsking}
+              className="min-h-[44px] sm:min-h-0"
+            >
+              {isAsking ? 'Searching & Answering…' : 'Ask Recordings'}
+            </Button>
+          </div>
+        </div>
+      </Card>
     </div>
   );
 }

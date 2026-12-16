@@ -17,12 +17,12 @@ function renderInlineEmphasis(text) {
     }
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
       return (
-        <code
+        <span
           key={index}
-          className="font-mono text-[12px] bg-sunken border border-border rounded px-1 py-0.5 text-ink"
+          className="type-label bg-sunken border border-border rounded px-1.5 py-0.5 text-ink"
         >
           {part.slice(1, -1)}
-        </code>
+        </span>
       );
     }
     return part;
@@ -126,10 +126,10 @@ export default function FormattedAiText({
         if (block.type === 'heading') {
           const sizeClass =
             block.level === 1
-              ? 'font-serif text-lg font-semibold text-ink pt-1'
+              ? 'type-section-title text-ink pt-1'
               : block.level === 2
-              ? 'font-serif text-base font-semibold text-ink pt-1'
-              : 'text-sm font-semibold text-ink pt-0.5';
+              ? 'type-card-title text-ink pt-1'
+              : 'type-label text-ink pt-0.5';
           return (
             <h4 key={block.key} className={sizeClass}>
               {renderInlineEmphasis(block.text)}

@@ -1,8 +1,20 @@
 const TONE_CLASSES = {
-  neutral: 'bg-sunken border-border text-ink-secondary',
-  accent: 'bg-accent-soft border-accent/25 text-accent',
-  sage: 'bg-sage-soft border-sage-border text-sage',
-  warning: 'bg-warning/15 border-warning/30 text-warning',
+  neutral: {
+    topBorder: 'border-t-border',
+    icon: 'text-ink-muted',
+  },
+  accent: {
+    topBorder: 'border-t-accent',
+    icon: 'text-accent',
+  },
+  sage: {
+    topBorder: 'border-t-sage',
+    icon: 'text-sage',
+  },
+  warning: {
+    topBorder: 'border-t-highlighter',
+    icon: 'text-ink-secondary',
+  },
 };
 
 export default function StatsCard({
@@ -12,31 +24,31 @@ export default function StatsCard({
   helper,
   tone = 'neutral',
 }) {
-  const iconToneClass = TONE_CLASSES[tone] || TONE_CLASSES.neutral;
+  const toneMeta = TONE_CLASSES[tone] || TONE_CLASSES.neutral;
 
   return (
-    <div className="bg-surface border border-border rounded-2xl p-4 sm:p-5 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-card-hover)] transition-shadow duration-150 ease-in-out flex items-start justify-between gap-3">
+    <div
+      className={[
+        'bg-surface border border-border border-t-2 rounded-[16px] p-4 sm:p-5 shadow-[var(--shadow-card)] flex items-start justify-between gap-3',
+        toneMeta.topBorder,
+      ].join(' ')}
+    >
       <div className="space-y-1.5 min-w-0">
-        <p className="font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-ink-muted truncate">
+        <p className="type-label text-ink-secondary truncate">
           {label}
         </p>
-        <p className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink leading-none tabular-nums">
+        <p className="type-stat text-ink">
           {value}
         </p>
         {helper ? (
-          <p className="text-xs text-ink-secondary pt-1 truncate">{helper}</p>
+          <p className="type-caption pt-0.5 truncate">{helper}</p>
         ) : null}
       </div>
 
       {Icon ? (
-        <div
-          className={[
-            'w-10 h-10 rounded-xl border flex items-center justify-center shrink-0',
-            iconToneClass,
-          ].join(' ')}
-        >
-          <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
-        </div>
+        <span className={`pt-0.5 shrink-0 ${toneMeta.icon}`}>
+          <Icon size={17} strokeWidth={1.75} aria-hidden="true" />
+        </span>
       ) : null}
     </div>
   );

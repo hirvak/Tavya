@@ -84,7 +84,7 @@ export function ActionItemMetadata({
               {resolvedRecordingLabel}
             </span>
             {hasStartSec ? (
-              <span className="inline-flex items-center gap-1 font-mono text-[11px] text-accent pl-1 border-l border-border">
+              <span className="inline-flex items-center gap-1 type-mono text-accent pl-1 border-l border-border">
                 <Clock size={11} strokeWidth={1.75} aria-hidden="true" />
                 <span>
                   {formatDurationMs(item.start_sec * 1000)}

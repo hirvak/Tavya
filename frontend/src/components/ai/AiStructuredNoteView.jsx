@@ -109,10 +109,10 @@ export default function AiStructuredNoteView({ note }) {
         >
           {showOriginalRewrite ? (
             <div className="rounded-xl border border-border bg-sunken/50 p-4 space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              <p className="type-eyebrow text-ink-muted">
                 Original Text
               </p>
-              <p className="text-sm leading-[1.7] text-ink-secondary whitespace-pre-wrap break-words">
+              <p className="type-body-sm text-ink-secondary whitespace-pre-wrap break-words">
                 {data.original_text}
               </p>
             </div>
@@ -126,7 +126,7 @@ export default function AiStructuredNoteView({ note }) {
             }
           >
             {showOriginalRewrite ? (
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">
+              <p className="type-eyebrow text-accent">
                 Rewritten Text
               </p>
             ) : null}
@@ -156,7 +156,7 @@ export default function AiStructuredNoteView({ note }) {
         <div className="grid grid-cols-1 gap-4">
           {data.original_text ? (
             <section className="rounded-xl border border-border bg-sunken/40 p-4 space-y-2">
-              <div className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+              <div className="flex items-center justify-between gap-2 type-eyebrow text-ink-muted">
                 <span>Original Text</span>
                 <span>
                   {data.source_language
@@ -164,18 +164,18 @@ export default function AiStructuredNoteView({ note }) {
                     : 'Auto-detected'}
                 </span>
               </div>
-              <p className="text-sm leading-[1.7] text-ink-secondary whitespace-pre-wrap break-words">
+              <p className="type-body-sm text-ink-secondary whitespace-pre-wrap break-words">
                 {data.original_text}
               </p>
             </section>
           ) : null}
 
           <section className="rounded-2xl border border-sage-border bg-sage-soft/45 p-4 sm:p-5 space-y-2">
-            <div className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-sage">
+            <div className="flex items-center justify-between gap-2 type-eyebrow text-sage">
               <span>Translated Text</span>
               <span>{getAiLanguageLabel(data.target_language)}</span>
             </div>
-            <p className="text-base leading-[1.75] text-ink whitespace-pre-wrap break-words">
+            <p className="type-body text-ink whitespace-pre-wrap break-words">
               {data.translated_text}
             </p>
           </section>
@@ -189,8 +189,8 @@ export default function AiStructuredNoteView({ note }) {
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
           {data.question_type ? (
-            <Badge variant="neutral" className="uppercase">
-              {String(data.question_type).replace('_', ' ')}
+            <Badge variant="neutral">
+              {String(data.question_type).replace('_', ' ').toUpperCase()}
             </Badge>
           ) : null}
           {data.difficulty ? (

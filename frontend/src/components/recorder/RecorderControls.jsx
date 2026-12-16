@@ -11,6 +11,9 @@ import {
 import Button from '../ui/Button';
 import Tooltip from '../ui/Tooltip';
 
+const STAGE_GHOST_CLASS =
+  '!text-studio-ink hover:!bg-studio-hover border border-studio-border bg-surface/80';
+
 export default function RecorderControls({
   status,
   isSupported,
@@ -27,15 +30,15 @@ export default function RecorderControls({
 }) {
   if (status === 'idle') {
     return (
-      <div className="flex flex-wrap items-center justify-center gap-3">
+      <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
         <Tooltip content="Start microphone capture" shortcut="Space">
           <Button
-            variant="primary"
+            variant="record"
             size="lg"
             leftIcon={Mic}
             onClick={onStart}
             disabled={!isSupported || isBusy}
-            className="w-full sm:w-auto min-h-[44px] rounded-full px-6"
+            className="w-full sm:w-auto min-h-12 rounded-full px-8 shadow-[var(--shadow-card-hover)]"
           >
             Start Recording
           </Button>
@@ -46,13 +49,13 @@ export default function RecorderControls({
 
   if (status === 'requesting') {
     return (
-      <div className="flex flex-wrap items-center justify-center gap-3">
+      <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
         <Button
           variant="secondary"
           size="lg"
           loading
           disabled
-          className="w-full sm:w-auto min-h-[44px] rounded-full px-6"
+          className="w-full sm:w-auto min-h-[48px] rounded-full px-7"
         >
           Requesting microphone…
         </Button>
@@ -62,7 +65,7 @@ export default function RecorderControls({
 
   if (status === 'recording') {
     return (
-      <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
+      <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 pt-1">
         {supportsPause ? (
           <Tooltip content="Pause recording" shortcut="Space">
             <Button
@@ -70,19 +73,19 @@ export default function RecorderControls({
               size="lg"
               leftIcon={Pause}
               onClick={onPause}
-              className="flex-1 sm:flex-none min-h-[44px] rounded-full px-5"
+              className="flex-1 sm:flex-none min-h-[48px] rounded-full px-6"
             >
               Pause
             </Button>
           </Tooltip>
         ) : null}
-        <Tooltip content="Stop & preview" shortcut="S">
+        <Tooltip content="Stop & review" shortcut="S">
           <Button
-            variant="danger"
+            variant="record"
             size="lg"
             leftIcon={Square}
             onClick={onStop}
-            className="flex-1 sm:flex-none min-h-[44px] rounded-full px-6"
+            className="flex-1 sm:flex-none min-h-12 rounded-full px-7"
           >
             Stop Recording
           </Button>
@@ -93,7 +96,7 @@ export default function RecorderControls({
             size="lg"
             leftIcon={X}
             onClick={onCancel}
-            className="w-full sm:w-auto min-h-[44px] rounded-full px-4"
+            className={`w-full sm:w-auto min-h-[48px] rounded-full px-5 ${STAGE_GHOST_CLASS}`}
           >
             Cancel
           </Button>
@@ -104,25 +107,25 @@ export default function RecorderControls({
 
   if (status === 'paused') {
     return (
-      <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
+      <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 pt-1">
         <Tooltip content="Resume recording" shortcut="Space">
           <Button
-            variant="primary"
+            variant="record"
             size="lg"
             leftIcon={Play}
             onClick={onResume}
-            className="flex-1 sm:flex-none min-h-[44px] rounded-full px-6"
+            className="flex-1 sm:flex-none min-h-12 rounded-full px-7"
           >
             Resume
           </Button>
         </Tooltip>
-        <Tooltip content="Stop & preview" shortcut="S">
+        <Tooltip content="Stop & review" shortcut="S">
           <Button
-            variant="danger"
+            variant="secondary"
             size="lg"
             leftIcon={Square}
             onClick={onStop}
-            className="flex-1 sm:flex-none min-h-[44px] rounded-full px-6"
+            className="flex-1 sm:flex-none min-h-[48px] rounded-full px-6"
           >
             Stop Recording
           </Button>
@@ -133,7 +136,7 @@ export default function RecorderControls({
             size="lg"
             leftIcon={X}
             onClick={onCancel}
-            className="w-full sm:w-auto min-h-[44px] rounded-full px-4"
+            className={`w-full sm:w-auto min-h-[48px] rounded-full px-5 ${STAGE_GHOST_CLASS}`}
           >
             Cancel
           </Button>
@@ -144,13 +147,13 @@ export default function RecorderControls({
 
   if (status === 'stopping') {
     return (
-      <div className="flex flex-wrap items-center justify-center gap-3">
+      <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
         <Button
           variant="secondary"
           size="lg"
           loading
           disabled
-          className="w-full sm:w-auto min-h-[44px] rounded-full px-6"
+          className="w-full sm:w-auto min-h-[48px] rounded-full px-7"
         >
           Finalizing recording…
         </Button>
@@ -159,14 +162,14 @@ export default function RecorderControls({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
+    <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 pt-1">
       <Button
-        variant="secondary"
+        variant="record"
         size="md"
         leftIcon={RotateCcw}
         onClick={onStart}
         disabled={!isSupported || isBusy}
-        className="min-h-[44px] sm:min-h-0"
+        className="min-h-[44px] sm:min-h-[40px] rounded-full px-5"
       >
         Re-record
       </Button>
@@ -176,17 +179,17 @@ export default function RecorderControls({
         leftIcon={Download}
         onClick={onDownload}
         disabled={!hasRecording || isBusy}
-        className="min-h-[44px] sm:min-h-0"
+        className="min-h-[44px] sm:min-h-[40px] rounded-full px-5"
       >
         Download Recording
       </Button>
       <Button
-        variant="danger"
+        variant="ghost"
         size="md"
         leftIcon={Trash2}
         onClick={onDelete}
         disabled={!hasRecording || isBusy}
-        className="min-h-[44px] sm:min-h-0"
+        className={`min-h-[44px] sm:min-h-[40px] rounded-full px-4 ${STAGE_GHOST_CLASS}`}
       >
         Delete
       </Button>

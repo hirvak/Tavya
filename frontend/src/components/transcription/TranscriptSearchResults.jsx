@@ -91,7 +91,7 @@ export default function TranscriptSearchResults({
           <AlertCircle
             size={18}
             strokeWidth={1.75}
-            className="text-danger shrink-0 mt-0.5"
+            className="text-danger-ink shrink-0 mt-0.5"
             aria-hidden="true"
           />
           <div className="space-y-1">
@@ -129,11 +129,11 @@ export default function TranscriptSearchResults({
 
   return (
     <section aria-label="Transcript search results" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-ink-secondary">
+      <div className="flex flex-wrap items-center justify-between gap-3 type-caption text-ink-secondary">
         <p>
-          Showing <span className="font-mono text-ink">{startIndex}</span>–
-          <span className="font-mono text-ink">{endIndex}</span> of{' '}
-          <span className="font-mono text-ink">{total}</span> matching{' '}
+          Showing <span className="tabular-nums type-label text-ink">{startIndex}</span>–
+          <span className="tabular-nums type-label text-ink">{endIndex}</span> of{' '}
+          <span className="tabular-nums type-label text-ink">{total}</span> matching{' '}
           {total === 1 ? 'segment' : 'segments'}
         </p>
 
@@ -143,7 +143,7 @@ export default function TranscriptSearchResults({
             aria-label="Results per page"
             value={pageSize}
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className="h-8 bg-surface text-ink text-xs rounded-lg border border-border px-2 focus:border-accent"
+            className="min-h-8 py-1 bg-surface text-ink type-label rounded-lg border border-border px-2 focus:border-accent"
           >
             <option value={10}>10</option>
             <option value={20}>20</option>
@@ -164,10 +164,10 @@ export default function TranscriptSearchResults({
             <li key={`${item.recording_id}-${item.segment_id}`}>
               <Link
                 to={targetUrl}
-                className="block bg-surface border border-border hover:border-accent rounded-2xl p-5 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-card-hover)] space-y-3 transition-[border-color,box-shadow] duration-150 ease-in-out group"
+                className="block bg-surface border border-border hover:border-accent rounded-[16px] p-5 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-card-hover)] space-y-3 transition-[border-color,box-shadow] duration-150 ease-in-out group"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2.5">
-                  <h2 className="font-serif text-lg font-semibold text-ink group-hover:text-accent transition-[color] duration-150 ease-in-out break-words">
+                  <h2 className="type-section-title text-ink group-hover:text-accent transition-[color] duration-150 ease-in-out break-words">
                     {item.recording_title}
                   </h2>
 
@@ -186,21 +186,21 @@ export default function TranscriptSearchResults({
                         strokeWidth={1.75}
                         aria-hidden="true"
                       />
-                      <span className="font-mono tabular-nums">
+                      <span className="type-mono">
                         {startLabel} – {endLabel}
                       </span>
                     </Badge>
                   </div>
                 </div>
 
-                <p className="text-sm sm:text-base leading-[1.65] text-ink break-words">
+                <p className="type-body text-ink break-words">
                   <HighlightedMatch text={item.text} query={query} />
                 </p>
 
-                <div className="pt-1 flex items-center justify-end gap-1.5 text-xs font-medium text-accent group-hover:text-accent-hover">
+                <div className="pt-1 flex items-center justify-end gap-1.5 type-link text-accent group-hover:text-accent-hover">
                   <span>Open at {startLabel}</span>
                   <ArrowRight
-                    size={15}
+                    size={14}
                     strokeWidth={1.75}
                     aria-hidden="true"
                   />
@@ -226,7 +226,7 @@ export default function TranscriptSearchResults({
             Previous
           </Button>
 
-          <span className="text-xs text-ink-secondary font-mono tabular-nums">
+          <span className="type-caption text-ink-secondary tabular-nums">
             Page {page} of {totalPages}
           </span>
 

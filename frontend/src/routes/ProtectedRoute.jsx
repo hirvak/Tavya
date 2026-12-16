@@ -13,7 +13,7 @@ export default function ProtectedRoute() {
         aria-busy="true"
         aria-label="Checking authentication"
       >
-        <div className="w-full max-w-sm bg-surface border border-border rounded-xl p-6 space-y-4">
+        <div className="w-full max-w-sm bg-surface border border-border rounded-[16px] p-6 shadow-[var(--shadow-card)] space-y-4">
           <Skeleton className="h-6 w-36" />
           <Skeleton className="h-4 w-full" />
           <Skeleton className="h-4 w-2/3" />

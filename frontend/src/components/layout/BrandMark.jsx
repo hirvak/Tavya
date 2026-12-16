@@ -1,15 +1,25 @@
 /**
- * Signature waveform-bar logo mark in the primary Accent token.
+ * Signature waveform emblem tile paired with VoiceNote Fraunces wordmark.
  */
-export default function BrandMark({ showLabel = true, size = 'md' }) {
-  const iconSize = size === 'lg' ? 'w-8 h-8' : 'w-7 h-7';
-  const textSize = size === 'lg' ? 'text-xl' : 'text-[19px]';
+export default function BrandMark({
+  showLabel = true,
+  size = 'md',
+  tone = 'surface',
+}) {
+  const iconSize = size === 'lg' ? 'w-9 h-9' : 'w-8 h-8';
+  const isShell = tone === 'shell';
+  const isStage = tone === 'stage';
 
   return (
     <div className="inline-flex items-center gap-2.5 select-none">
       <span
         className={[
-          'inline-flex items-center justify-center rounded-xl bg-accent-soft text-accent border border-accent/25 p-1.5 shadow-[var(--shadow-card)]',
+          'relative inline-flex items-center justify-center rounded-xl border p-1.5 shrink-0 transition-[background-color,border-color,color] duration-150',
+          isShell
+            ? 'bg-shell-active border-shell-border text-shell-indicator'
+            : isStage
+            ? 'bg-stage-active border-stage-border text-mint'
+            : 'bg-accent border-accent text-on-accent shadow-[var(--shadow-card)]',
           iconSize,
         ].join(' ')}
         aria-hidden="true"
@@ -27,12 +37,22 @@ export default function BrandMark({ showLabel = true, size = 'md' }) {
           <line x1="14" y1="7.5" x2="14" y2="16.5" />
           <line x1="19" y1="10" x2="19" y2="14" />
         </svg>
+        <span
+          className={[
+            'absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full border',
+            isShell
+              ? 'bg-shell-indicator border-shell'
+              : isStage
+              ? 'bg-mint border-stage'
+              : 'bg-mint border-surface',
+          ].join(' ')}
+        />
       </span>
       {showLabel ? (
         <span
           className={[
-            'font-serif font-semibold tracking-tight text-ink',
-            textSize,
+            'type-brand',
+            isShell ? 'text-shell-ink' : isStage ? 'text-stage-ink' : 'text-ink',
           ].join(' ')}
         >
           VoiceNote

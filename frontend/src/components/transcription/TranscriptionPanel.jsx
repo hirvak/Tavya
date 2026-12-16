@@ -10,13 +10,17 @@ import {
   ClipboardList,
   Download,
   FilePlus2,
+  FileText,
+  Info,
   Languages,
   ListChecks,
   Loader2,
+  Pencil,
   RefreshCw,
   RotateCcw,
   Search,
   Sparkles,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -27,11 +31,15 @@ import {
   TRANSCRIPTION_LANGUAGE_OPTIONS,
   formatDurationMs,
   formatTranscriptLanguageLabel,
+  getRecordingSourceMeta,
 } from '../../lib/audio';
+import { formatDetailedDate } from '../../lib/formatDate';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
+import Card from '../ui/Card';
 import { Select } from '../ui/Input';
 import Skeleton from '../ui/Skeleton';
+import Tabs from '../ui/Tabs';
 import { useToast } from '../ui/Toast';
 import AiNotesModal from './AiNotesModal';
 import AiSummaryModal from './AiSummaryModal';
@@ -80,7 +88,16 @@ async function extractBlobApiError(err, fallback) {
   return fallback;
 }
 
+function readDefaultLanguagePref() {
+  try {
+    return localStorage.getItem('voicenote_default_language') || '';
+  } catch {
+    return '';
+  }
+}
+
 export default function TranscriptionPanel({
+  recording = null,
   recordingId,
   recordingTitle = '',
   transcriptionState = null,
@@ -89,11 +106,14 @@ export default function TranscriptionPanel({
   isPlaying = false,
   audioReady = false,
   onSeekToTime,
+  onOpenRename,
+  onOpenDelete,
 }) {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const [selectedLanguage, setSelectedLanguage] = useState('');
+  const [selectedLanguage, setSelectedLanguage] = useState(readDefaultLanguagePref);
   const [enableDiarization, setEnableDiarization] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState('notes');
   const [selectedIds, setSelectedIds] = useState([]);
   const [noteModalMode, setNoteModalMode] = useState(null); // 'full' | 'selected' | null
   const [aiNotesModalOpen, setAiNotesModalOpen] = useState(false);
@@ -432,221 +452,185 @@ export default function TranscriptionPanel({
     return primary;
   })();
 
-  return (
-    <section
-      aria-labelledby="transcription-heading"
-      aria-live="polite"
-      className="bg-surface border border-border rounded-2xl p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-6"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-        <div className="space-y-1">
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
-            Speech Workspace
-          </p>
-          <h2
-            id="transcription-heading"
-            className="font-serif text-xl font-semibold text-ink"
-          >
-            Transcription
-          </h2>
-          <p className="text-xs text-ink-muted">
-            Automatic speech-to-text powered by the background transcription worker.
-          </p>
-        </div>
+  const wordCount = hasTranscriptText
+    ? transcription.full_text.trim().split(/\s+/).filter(Boolean).length
+    : 0;
+  const sourceMeta = recording ? getRecordingSourceMeta(recording.source) : null;
+  const hasCompleteTranslation = Boolean(
+    translationState.activeTranslation &&
+      translationState.activeTranslation.total_segment_count > 0 &&
+      translationState.activeTranslation.translated_segment_count >=
+        translationState.activeTranslation.total_segment_count
+  );
+  const inspectorTabs = [
+    {
+      value: 'notes',
+      label: 'Notes',
+      icon: FileText,
+      badge: selectedIds.length > 0 ? selectedIds.length : null,
+    },
+    { value: 'ai', label: 'AI', icon: Sparkles },
+    { value: 'details', label: 'Details', icon: Info },
+    { value: 'export', label: 'Export', icon: Download },
+  ];
 
-        <div className="flex flex-wrap items-center gap-2">
-          {status === 'completed' ? (
-            <>
-              <Badge variant="neutral">
-                <Languages size={14} strokeWidth={1.75} aria-hidden="true" />
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Main Transcript Column (7 cols) */}
+      <Card
+        as="section"
+        padding="lg"
+        aria-labelledby="transcription-heading"
+        aria-live="polite"
+        className="lg:col-span-7 space-y-5"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+          <div className="space-y-1">
+            <p className="type-eyebrow text-ink-muted">
+              Transcript
+            </p>
+            <h2
+              id="transcription-heading"
+              className="type-section-title text-ink"
+            >
+              Transcription
+            </h2>
+            {status === 'completed' ? (
+              <p className="type-caption text-ink-secondary flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span>{languageSummaryLabel}</span>
-              </Badge>
-              {transcription?.enable_diarization ? (
-                <Badge variant="sage">
-                  <Users size={14} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Speakers</span>
-                </Badge>
-              ) : null}
-              <Badge variant="success">
-                <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                {transcription?.enable_diarization ? (
+                  <>
+                    <span aria-hidden="true" className="text-ink-muted">·</span>
+                    <span className="inline-flex items-center gap-1 text-sage type-label">
+                      <Users size={12} strokeWidth={1.75} aria-hidden="true" />
+                      <span>Speaker threads active</span>
+                    </span>
+                  </>
+                ) : null}
+                {hasSegments ? (
+                  <>
+                    <span aria-hidden="true" className="text-ink-muted">·</span>
+                    <span className="tabular-nums">
+                      {segments.length} segments
+                    </span>
+                  </>
+                ) : null}
+              </p>
+            ) : (
+              <p className="type-caption">
+                Automatic speech-to-text powered by the background transcription worker.
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {status === 'completed' ? (
+              <Badge variant="success" dot>
                 <span>Completed</span>
               </Badge>
-            </>
-          ) : status === 'pending' ? (
-            <Badge variant="neutral">Pending</Badge>
-          ) : status === 'processing' ? (
-            <Badge variant="accent">Processing</Badge>
-          ) : status === 'failed' ? (
-            <Badge variant="danger">Failed</Badge>
-          ) : null}
-        </div>
-      </div>
-
-      {/* Initial loading skeleton */}
-      {isLoading ? (
-        <div className="space-y-3" aria-busy="true" aria-label="Loading transcription">
-          <Skeleton className="h-5 w-44" />
-          <Skeleton className="h-20 w-full" />
-        </div>
-      ) : status === null ? (
-        /* State 1: No transcription yet */
-        <div className="space-y-4">
-          {error ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-danger/30 bg-danger/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-            >
-              <div className="flex items-start gap-2.5 text-sm text-danger">
-                <AlertCircle
-                  size={18}
-                  strokeWidth={1.75}
-                  className="shrink-0 mt-0.5"
-                  aria-hidden="true"
-                />
-                <span>{error}</span>
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={RefreshCw}
-                onClick={refresh}
-              >
-                Refresh
-              </Button>
-            </div>
-          ) : null}
-
-          <div className="bg-sunken/70 border border-border rounded-2xl p-4 sm:p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-              <Select
-                id="transcription-language"
-                label="Spoken language"
-                value={selectedLanguage}
-                onChange={(e) => setSelectedLanguage(e.target.value)}
-                disabled={isSubmitting}
-                className="flex-1 max-w-xs"
-              >
-                {TRANSCRIPTION_LANGUAGE_OPTIONS.map((opt) => (
-                  <option key={opt.value || 'auto'} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </Select>
-
-              <Button
-                variant="primary"
-                leftIcon={Sparkles}
-                loading={isSubmitting}
-                onClick={handleStart}
-              >
-                Transcribe
-              </Button>
-            </div>
-
-            <label
-              htmlFor="transcription-enable-diarization"
-              className="inline-flex items-start gap-2.5 cursor-pointer select-none"
-            >
-              <input
-                id="transcription-enable-diarization"
-                type="checkbox"
-                checked={enableDiarization}
-                disabled={isSubmitting}
-                onChange={(e) => setEnableDiarization(e.target.checked)}
-                className="mt-0.5 w-4 h-4 rounded border-border accent-accent cursor-pointer disabled:cursor-not-allowed"
-              />
-              <span className="text-xs text-ink-secondary leading-relaxed">
-                <strong className="font-medium text-ink">
-                  Identify speakers (diarization)
-                </strong>
-                {' — '}
-                Separate speaker turns with chunk-scoped labels (optional).
-              </span>
-            </label>
+            ) : status === 'pending' ? (
+              <Badge variant="warning" dot>
+                Pending
+              </Badge>
+            ) : status === 'processing' ? (
+              <Badge variant="accent" dot>
+                Processing
+              </Badge>
+            ) : status === 'failed' ? (
+              <Badge variant="danger" dot>
+                Failed
+              </Badge>
+            ) : null}
           </div>
         </div>
-      ) : status === 'pending' ? (
-        /* State 2: Pending */
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-sunken/75 border border-border rounded-2xl p-4 sm:p-5">
-            <div className="flex items-center gap-3">
-              <Loader2
-                size={18}
-                strokeWidth={1.75}
-                className="animate-spin text-accent shrink-0"
-                aria-hidden="true"
-              />
-              <div>
-                <p className="text-sm font-medium text-ink">Waiting to start</p>
-                <p className="text-xs text-ink-secondary">
-                  Queued for the background worker
-                  {transcription?.enable_diarization
-                    ? ' with speaker diarization'
-                    : ''}
-                  …
-                </p>
+
+        {/* Initial loading skeleton */}
+        {isLoading ? (
+          <div className="space-y-3" aria-busy="true" aria-label="Loading transcription">
+            <Skeleton className="h-5 w-44" />
+            <Skeleton className="h-24 w-full" />
+          </div>
+        ) : status === null ? (
+          /* State 1: No transcription yet */
+          <div className="space-y-4">
+            {error ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-danger/30 bg-danger/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-2.5 text-sm text-danger-ink">
+                  <AlertCircle
+                    size={18}
+                    strokeWidth={1.75}
+                    className="shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span>{error}</span>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={RefreshCw}
+                  onClick={refresh}
+                >
+                  Refresh
+                </Button>
               </div>
-            </div>
-            <div className="flex items-center gap-2">
-              {transcription?.requested_language ? (
-                <Badge variant="neutral">
-                  {formatTranscriptLanguageLabel(transcription.requested_language)}
-                </Badge>
-              ) : null}
-              <span className="font-mono text-xs text-ink-muted tabular-nums">
-                {formatDurationMs(elapsedSeconds * 1000)}
-              </span>
+            ) : null}
+
+            <div className="bg-sunken/70 border border-border rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                <Select
+                  id="transcription-language"
+                  label="Spoken language"
+                  value={selectedLanguage}
+                  onChange={(e) => setSelectedLanguage(e.target.value)}
+                  disabled={isSubmitting}
+                  className="flex-1 max-w-xs"
+                >
+                  {TRANSCRIPTION_LANGUAGE_OPTIONS.map((opt) => (
+                    <option key={opt.value || 'auto'} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+
+                <Button
+                  variant="primary"
+                  leftIcon={Sparkles}
+                  loading={isSubmitting}
+                  onClick={handleStart}
+                >
+                  Transcribe
+                </Button>
+              </div>
+
+              <label
+                htmlFor="transcription-enable-diarization"
+                className="inline-flex items-start gap-2.5 cursor-pointer select-none"
+              >
+                <input
+                  id="transcription-enable-diarization"
+                  type="checkbox"
+                  checked={enableDiarization}
+                  disabled={isSubmitting}
+                  onChange={(e) => setEnableDiarization(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded border-border accent-accent cursor-pointer disabled:cursor-not-allowed"
+                />
+                <span className="text-xs text-ink-secondary leading-relaxed">
+                  <strong className="font-medium text-ink">
+                    Identify speakers (diarization)
+                  </strong>
+                  {' — '}
+                  Separate speaker turns with chunk-scoped labels (optional).
+                </span>
+              </label>
             </div>
           </div>
-
-          {isPendingTooLong ? (
-            <div
-              role="status"
-              className="rounded-lg border border-warning/35 bg-warning/15 p-3.5 flex items-start gap-2.5 text-xs text-ink"
-            >
-              <AlertCircle
-                size={16}
-                strokeWidth={1.75}
-                className="shrink-0 mt-0.5 text-ink"
-                aria-hidden="true"
-              />
-              <span>
-                This job has been waiting for over 60 seconds. Check that the
-                background transcription worker is running.
-              </span>
-            </div>
-          ) : null}
-
-          {pollingStoppedByErrors || error ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-danger/30 bg-danger/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-            >
-              <div className="flex items-start gap-2.5 text-xs text-danger">
-                <AlertCircle
-                  size={16}
-                  strokeWidth={1.75}
-                  className="shrink-0 mt-0.5"
-                  aria-hidden="true"
-                />
-                <span>{error}</span>
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={RefreshCw}
-                onClick={refresh}
-              >
-                Refresh
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      ) : status === 'processing' ? (
-        /* State 3: Processing */
-        <div className="space-y-4">
-          <div className="bg-sunken/75 border border-border rounded-2xl p-4 sm:p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+        ) : status === 'pending' ? (
+          /* State 2: Pending */
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-sunken/75 border border-border rounded-2xl p-4 sm:p-5">
               <div className="flex items-center gap-3">
                 <Loader2
                   size={18}
@@ -655,472 +639,784 @@ export default function TranscriptionPanel({
                   aria-hidden="true"
                 />
                 <div>
-                  <p className="text-sm font-medium text-ink">Transcribing</p>
+                  <p className="text-sm font-medium text-ink">Waiting to start</p>
                   <p className="text-xs text-ink-secondary">
-                    {hasChunkProgress
-                      ? `Processed ${transcription.completed_chunks} of ${transcription.total_chunks} chunks…`
-                      : 'Converting audio and recognizing speech. Longer recordings run asynchronously in chunks.'}
+                    Queued for the background worker
+                    {transcription?.enable_diarization
+                      ? ' with speaker diarization'
+                      : ''}
+                    …
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                {transcription?.enable_diarization ? (
-                  <Badge variant="sage">
-                    <Users size={12} strokeWidth={1.75} aria-hidden="true" />
-                    <span>Speakers</span>
-                  </Badge>
-                ) : null}
-                {retryCount > 0 ? (
+                {transcription?.requested_language ? (
                   <Badge variant="neutral">
-                    Attempt {retryCount + 1} of {MAX_RETRIES + 1}
+                    {formatTranscriptLanguageLabel(transcription.requested_language)}
                   </Badge>
                 ) : null}
-                <span className="font-mono text-xs text-ink-muted tabular-nums">
+                <span className="type-mono text-ink-muted">
                   {formatDurationMs(elapsedSeconds * 1000)}
                 </span>
               </div>
             </div>
 
-            {hasChunkProgress ? (
-              <div className="h-1.5 w-full bg-surface border border-border rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-accent transition-[width] duration-300 ease-out"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      Math.max(
-                        6,
-                        Math.round(
-                          (transcription.completed_chunks /
-                            transcription.total_chunks) *
-                            100
-                        )
-                      )
-                    )}%`,
-                  }}
-                />
-              </div>
-            ) : null}
-          </div>
-
-          {pollingStoppedByErrors || error ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-danger/30 bg-danger/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-            >
-              <div className="flex items-start gap-2.5 text-xs text-danger">
+            {isPendingTooLong ? (
+              <div
+                role="status"
+                className="rounded-xl border border-warning/35 bg-warning-soft p-3.5 flex items-start gap-2.5 type-caption text-warning-ink"
+              >
                 <AlertCircle
                   size={16}
                   strokeWidth={1.75}
                   className="shrink-0 mt-0.5"
                   aria-hidden="true"
                 />
-                <span>{error}</span>
+                <span>
+                  This job has been waiting for over 60 seconds. Check that the
+                  background transcription worker is running.
+                </span>
               </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={RefreshCw}
-                onClick={refresh}
-              >
-                Refresh
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      ) : status === 'completed' ? (
-        /* State 4: Completed */
-        <div className="space-y-6">
-          {/* Transcript Actions Bar */}
-          <div className="bg-sunken/60 border border-border rounded-2xl p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="primary"
-                size="sm"
-                leftIcon={FilePlus2}
-                disabled={!hasTranscriptText}
-                onClick={() => setNoteModalMode('full')}
-              >
-                Save Full Transcript as Note
-              </Button>
+            ) : null}
 
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={Sparkles}
-                disabled={!hasTranscriptText}
-                onClick={() => setAiNotesModalOpen(true)}
-                className="border-accent/40 text-accent-hover hover:bg-accent-soft/60"
+            {pollingStoppedByErrors || error ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-danger/30 bg-danger/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
-                Generate AI Notes
-              </Button>
-
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={ClipboardList}
-                disabled={!hasTranscriptText}
-                onClick={() => setAiSummaryModalOpen(true)}
-              >
-                Summarize
-              </Button>
-
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={CheckSquare}
-                disabled={!hasTranscriptText}
-                onClick={() =>
-                  navigate('/ai-workspace?tool=action_items', {
-                    state: {
-                      prefillTool: 'action_items',
-                      prefillSourceType: 'recording',
-                      prefillSourceId: recordingId,
-                    },
-                  })
-                }
-              >
-                Action Items
-              </Button>
-
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={ListChecks}
-                disabled={selectedIds.length === 0}
-                onClick={() => setNoteModalMode('selected')}
-              >
-                Save Selected as Note
-                {selectedIds.length > 0 ? ` (${selectedIds.length})` : ''}
-              </Button>
-
-              {selectedIds.length > 0 ? (
+                <div className="flex items-start gap-2.5 text-xs text-danger-ink">
+                  <AlertCircle
+                    size={16}
+                    strokeWidth={1.75}
+                    className="shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span>{error}</span>
+                </div>
                 <Button
-                  variant="ghost"
+                  variant="secondary"
                   size="sm"
-                  leftIcon={X}
-                  onClick={() => setSelectedIds([])}
+                  leftIcon={RefreshCw}
+                  onClick={refresh}
                 >
-                  Clear ({selectedIds.length})
+                  Refresh
                 </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : status === 'processing' ? (
+          /* State 3: Processing */
+          <div className="space-y-4">
+            <div className="bg-sunken/75 border border-border rounded-2xl p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <Loader2
+                    size={18}
+                    strokeWidth={1.75}
+                    className="animate-spin text-accent shrink-0"
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <p className="text-sm font-medium text-ink">Transcribing</p>
+                    <p className="text-xs text-ink-secondary">
+                      {hasChunkProgress
+                        ? `Processed ${transcription.completed_chunks} of ${transcription.total_chunks} chunks…`
+                        : 'Converting audio and recognizing speech. Longer recordings run asynchronously in chunks.'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {transcription?.enable_diarization ? (
+                    <Badge variant="sage">
+                      <Users size={12} strokeWidth={1.75} aria-hidden="true" />
+                      <span>Speakers</span>
+                    </Badge>
+                  ) : null}
+                  {retryCount > 0 ? (
+                    <Badge variant="neutral">
+                      Attempt {retryCount + 1} of {MAX_RETRIES + 1}
+                    </Badge>
+                  ) : null}
+                  <span className="type-mono text-ink-muted">
+                    {formatDurationMs(elapsedSeconds * 1000)}
+                  </span>
+                </div>
+              </div>
+
+              {hasChunkProgress ? (
+                <div className="h-2 w-full bg-surface border border-border rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-accent transition-[width] duration-300 ease-out"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.max(
+                          6,
+                          Math.round(
+                            (transcription.completed_chunks /
+                              transcription.total_chunks) *
+                              100
+                          )
+                        )
+                      )}%`,
+                    }}
+                  />
+                </div>
               ) : null}
             </div>
 
-            <div
-              role="group"
-              aria-label="Export transcript format"
-              className="flex flex-wrap items-center gap-1.5"
-            >
-              {[
-                { format: 'txt', label: 'TXT', requiresSegments: false },
-                { format: 'srt', label: 'SRT', requiresSegments: true },
-                { format: 'vtt', label: 'VTT', requiresSegments: true },
-              ].map((item) => {
-                const key = `original:${item.format}`;
-                const isDisabled =
-                  !hasTranscriptText ||
-                  (item.requiresSegments && !hasSegments) ||
-                  (exportingKey !== null && exportingKey !== key);
-
-                return (
-                  <Button
-                    key={item.format}
-                    variant="secondary"
-                    size="sm"
-                    leftIcon={Download}
-                    loading={exportingKey === key}
-                    disabled={isDisabled}
-                    title={
-                      item.requiresSegments && !hasSegments
-                        ? `${item.label} export requires timestamped segments`
-                        : `Download ${item.label}`
-                    }
-                    onClick={() => handleExport(item.format)}
+            {pollingStoppedByErrors || error ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-danger/30 bg-danger/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-2.5 text-xs text-danger-ink">
+                  <AlertCircle
+                    size={16}
+                    strokeWidth={1.75}
+                    className="shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span>{error}</span>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={RefreshCw}
+                  onClick={refresh}
+                >
+                  Refresh
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : status === 'completed' ? (
+          /* State 4: Completed Transcript Reading Surface */
+          <div className="space-y-6">
+            {lastSavedAiNote ? (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success/30 bg-success-soft px-3.5 py-2.5 text-xs"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <CheckCircle2
+                    size={15}
+                    strokeWidth={1.75}
+                    className="text-success-ink shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="text-ink truncate">
+                    Saved{' '}
+                    <strong className="font-medium">{lastSavedAiNote.title}</strong>{' '}
+                    to My Notes.
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Link
+                    to={`/notes/${lastSavedAiNote.id}`}
+                    className="inline-flex items-center gap-1 font-medium text-accent-hover hover:text-accent transition-[color] duration-150"
                   >
-                    {item.label}
-                  </Button>
-                );
-              })}
-            </div>
-          </div>
-
-          {lastSavedAiNote ? (
-            <div
-              role="status"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-success/30 bg-success/10 px-3.5 py-2.5 text-xs"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <CheckCircle2
-                  size={15}
-                  strokeWidth={1.75}
-                  className="text-success shrink-0"
-                  aria-hidden="true"
-                />
-                <span className="text-ink truncate">
-                  Saved{' '}
-                  <strong className="font-medium">{lastSavedAiNote.title}</strong>{' '}
-                  to My Notes.
-                </span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <Link
-                  to={`/notes/${lastSavedAiNote.id}`}
-                  className="inline-flex items-center gap-1 font-medium text-accent hover:text-accent-hover transition-[color] duration-150"
-                >
-                  <span>Open note</span>
-                  <ArrowRight size={13} strokeWidth={1.75} aria-hidden="true" />
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setLastSavedAiNote(null)}
-                  aria-label="Dismiss saved note banner"
-                  className="p-0.5 rounded text-ink-muted hover:text-ink transition-[color] duration-150 cursor-pointer"
-                >
-                  <X size={14} strokeWidth={1.75} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          <div className="space-y-2">
-            <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
-              Full transcript
-            </h3>
-            {hasTranscriptText ? (
-              <div className="bg-paper/70 border border-border rounded-2xl p-4 sm:p-5">
-                <p className="text-base leading-[1.75] text-ink whitespace-pre-wrap break-words">
-                  {transcription.full_text}
-                </p>
-              </div>
-            ) : (
-              <p className="text-sm text-ink-muted italic">
-                No speech was recognized in this recording.
-              </p>
-            )}
-          </div>
-
-          {translationState.activeTranslation?.translated_text &&
-          translationDisplayMode !== 'original' ? (
-            <div className="space-y-2 rounded-2xl border border-sage-border bg-sage-soft/55 p-4 sm:p-5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-sage">
-                  Translated transcript (
-                  {formatTranscriptLanguageLabel(
-                    translationState.selectedTargetLanguage
-                  )}
-                  )
-                </h3>
-                <Badge variant="sage">
-                  {translationState.selectedTargetLanguage}
-                </Badge>
-              </div>
-              <p className="text-sm sm:text-base leading-[1.75] text-ink whitespace-pre-wrap break-words">
-                {translationState.activeTranslation.translated_text}
-              </p>
-            </div>
-          ) : null}
-
-          <SegmentTranslationSection
-            selectedTargetLanguage={translationState.selectedTargetLanguage}
-            activeTranslation={translationState.activeTranslation}
-            isNotYetTranslated={translationState.isNotYetTranslated}
-            isLoadingCached={translationState.isLoadingCached}
-            isTranslating={translationState.isTranslating}
-            translationError={translationState.translationError}
-            displayMode={translationDisplayMode}
-            hasSegments={hasSegments}
-            exportingKey={exportingKey}
-            onSelectLanguage={translationState.selectTargetLanguage}
-            onTranslate={handleTranslateSegments}
-            onChangeDisplayMode={setTranslationDisplayMode}
-            onExportTranslated={handleExport}
-          />
-
-          {hasSegments ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-paper/70 px-3 py-2">
-              <div className="relative flex-1 min-w-[200px]">
-                <Search
-                  size={15}
-                  strokeWidth={1.75}
-                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={transcriptSearchQuery}
-                  onChange={handleSearchChange}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      if (e.shiftKey) {
-                        handlePrevMatch();
-                      } else {
-                        handleNextMatch();
-                      }
-                    } else if (e.key === 'Escape' && transcriptSearchQuery) {
-                      e.preventDefault();
-                      handleClearSearch();
-                    }
-                  }}
-                  placeholder="Find in transcript…"
-                  aria-label="Search within transcript"
-                  className="w-full bg-surface text-sm text-ink placeholder:text-ink-muted rounded-lg border border-border focus:border-accent pl-8 pr-8 py-1.5"
-                />
-                {transcriptSearchQuery ? (
+                    <span>Open note</span>
+                    <ArrowRight size={13} strokeWidth={1.75} aria-hidden="true" />
+                  </Link>
                   <button
                     type="button"
-                    onClick={handleClearSearch}
-                    aria-label="Clear transcript search"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-ink-muted hover:text-ink transition-[color] duration-150 cursor-pointer"
+                    onClick={() => setLastSavedAiNote(null)}
+                    aria-label="Dismiss saved note banner"
+                    className="p-0.5 rounded text-ink-muted hover:text-ink transition-[color] duration-150 cursor-pointer"
                   >
                     <X size={14} strokeWidth={1.75} aria-hidden="true" />
                   </button>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="space-y-2.5">
+              <h3 className="type-eyebrow text-ink-muted">
+                Full transcript
+              </h3>
+              {hasTranscriptText ? (
+                <div className="bg-paper/75 border border-border rounded-2xl p-4 sm:p-5">
+                  <p className="type-transcript text-ink whitespace-pre-wrap break-words max-w-[68ch]">
+                    {transcription.full_text}
+                  </p>
+                </div>
+              ) : (
+                <p className="type-body-sm text-ink-muted italic">
+                  No speech was recognized in this recording.
+                </p>
+              )}
+            </div>
+
+            {translationState.activeTranslation?.translated_text &&
+            translationDisplayMode !== 'original' ? (
+              <div className="space-y-2 rounded-2xl border border-sage-border bg-sage-soft/55 p-4 sm:p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="type-eyebrow text-sage">
+                    Translated transcript (
+                    {formatTranscriptLanguageLabel(
+                      translationState.selectedTargetLanguage
+                    )}
+                    )
+                  </h3>
+                  <Badge variant="sage">
+                    {translationState.selectedTargetLanguage}
+                  </Badge>
+                </div>
+                <p className="type-transcript text-ink whitespace-pre-wrap break-words max-w-[68ch]">
+                  {translationState.activeTranslation.translated_text}
+                </p>
+              </div>
+            ) : null}
+
+            {hasSegments ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-paper/75 px-3 py-2">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search
+                    size={15}
+                    strokeWidth={1.75}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={transcriptSearchQuery}
+                    onChange={handleSearchChange}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (e.shiftKey) {
+                          handlePrevMatch();
+                        } else {
+                          handleNextMatch();
+                        }
+                      } else if (e.key === 'Escape' && transcriptSearchQuery) {
+                        e.preventDefault();
+                        handleClearSearch();
+                      }
+                    }}
+                    placeholder="Find in transcript…"
+                    aria-label="Search within transcript"
+                    className="w-full min-h-10 py-1.5 bg-surface type-input text-ink placeholder:text-ink-muted rounded-xl border border-border focus:border-accent pl-9 pr-8"
+                  />
+                  {transcriptSearchQuery ? (
+                    <button
+                      type="button"
+                      onClick={handleClearSearch}
+                      aria-label="Clear transcript search"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-ink-muted hover:text-ink transition-[color] duration-150 cursor-pointer"
+                    >
+                      <X size={14} strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
+
+                {trimmedSearchQuery ? (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      aria-live="polite"
+                      className="type-caption tabular-nums text-ink-secondary px-1.5"
+                    >
+                      {matchingSegmentIds.length > 0
+                        ? `${safeMatchIdx + 1} of ${matchingSegmentIds.length}`
+                        : '0 matches'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handlePrevMatch}
+                      disabled={matchingSegmentIds.length === 0}
+                      aria-label="Previous search match"
+                      title="Previous match (Shift+Enter)"
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-surface text-ink-secondary hover:text-ink hover:border-accent/40 disabled:opacity-40 transition-[color,border-color] duration-150 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <ChevronUp size={15} strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleNextMatch}
+                      disabled={matchingSegmentIds.length === 0}
+                      aria-label="Next search match"
+                      title="Next match (Enter)"
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-surface text-ink-secondary hover:text-ink hover:border-accent/40 disabled:opacity-40 transition-[color,border-color] duration-150 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <ChevronDown size={15} strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  </div>
                 ) : null}
               </div>
+            ) : null}
 
-              {trimmedSearchQuery ? (
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span
-                    aria-live="polite"
-                    className="font-mono text-xs text-ink-secondary tabular-nums px-1.5"
+            <TranscriptSegments
+              segments={segments}
+              activeSegmentId={activeSegmentId}
+              highlightedSegmentId={highlightedSegmentId}
+              isPlaying={isPlaying}
+              audioReady={audioReady}
+              selectedIds={selectedIds}
+              savingSegmentId={editingSegmentId}
+              translatedSegmentsById={translatedSegmentsById}
+              translationTargetLanguage={translationState.selectedTargetLanguage}
+              translationDisplayMode={translationDisplayMode}
+              followAudio={followAudio}
+              onToggleFollowAudio={() => setFollowAudio((prev) => !prev)}
+              searchQuery={trimmedSearchQuery}
+              matchingSegmentIds={matchingSegmentIds}
+              focusedMatchSegmentId={focusedMatchSegmentId}
+              onToggleSelect={handleToggleSelect}
+              onSeek={onSeekToTime}
+              onSaveSegment={handleSaveSegment}
+            />
+          </div>
+        ) : status === 'failed' ? (
+          /* State 5: Failed */
+          <div className="space-y-4">
+            <div
+              role="alert"
+              className="rounded-xl border border-danger/35 bg-danger/10 p-4 space-y-2"
+            >
+              <div className="flex items-start gap-2.5 text-sm font-medium text-danger-ink">
+                <AlertCircle
+                  size={18}
+                  strokeWidth={1.75}
+                  className="shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <span>
+                  {transcription?.error_message || 'Transcription failed.'}
+                </span>
+              </div>
+              <p className="text-xs text-ink-secondary pl-7">
+                Retries used: {retryCount} of {MAX_RETRIES} (
+                {retriesRemaining}{' '}
+                {retriesRemaining === 1 ? 'retry' : 'retries'} remaining)
+              </p>
+              <p className="text-xs text-ink-muted pl-7">
+                Language:{' '}
+                {requestedLang
+                  ? formatTranscriptLanguageLabel(requestedLang)
+                  : 'Auto-detect'}
+                {' · '}
+                Speaker diarization:{' '}
+                {transcription?.enable_diarization ? 'On' : 'Off'}
+              </p>
+            </div>
+
+            {error ? (
+              <p className="text-xs text-danger-ink" role="alert">
+                {error}
+              </p>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="primary"
+                leftIcon={RotateCcw}
+                loading={isSubmitting}
+                disabled={retryLimitReached}
+                onClick={handleRetry}
+              >
+                Retry Transcription
+              </Button>
+
+              {retryLimitReached ? (
+                <p className="text-xs text-ink-muted">
+                  Maximum retry limit ({MAX_RETRIES} retries) reached.
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </Card>
+
+      {/* Right Tabbed Studio Panel (5 cols): Notes / AI / Details / Export */}
+      <aside className="lg:col-span-5 lg:sticky lg:top-24 space-y-4" aria-label="Recording workspace tools">
+        <Card padding="md" className="space-y-4">
+          <Tabs
+            items={inspectorTabs}
+            value={inspectorTab}
+            onChange={setInspectorTab}
+            ariaLabel="Recording tools"
+            variant="pill"
+            className="w-full justify-between sm:justify-start"
+          />
+
+          {inspectorTab === 'notes' ? (
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <h3 className="font-sans text-sm font-semibold text-ink">
+                  Save to My Notes
+                </h3>
+                <p className="text-xs text-ink-secondary leading-relaxed">
+                  Turn the full transcript or hand-picked segments into an editable note.
+                </p>
+              </div>
+
+              {status !== 'completed' ? (
+                <div className="rounded-xl border border-border bg-sunken/60 p-4 text-xs text-ink-secondary leading-relaxed">
+                  Complete transcription to save transcript notes or capture selected segments.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <Button
+                    variant="primary"
+                    leftIcon={FilePlus2}
+                    disabled={!hasTranscriptText}
+                    onClick={() => setNoteModalMode('full')}
+                    className="w-full justify-start"
                   >
-                    {matchingSegmentIds.length > 0
-                      ? `${safeMatchIdx + 1} of ${matchingSegmentIds.length}`
-                      : '0 matches'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handlePrevMatch}
-                    disabled={matchingSegmentIds.length === 0}
-                    aria-label="Previous search match"
-                    title="Previous match (Shift+Enter)"
-                    className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-border bg-surface text-ink-secondary hover:text-ink hover:border-accent/40 disabled:opacity-40 transition-[color,border-color] duration-150 cursor-pointer disabled:cursor-not-allowed"
+                    Save Full Transcript as Note
+                  </Button>
+
+                  <Button
+                    variant="secondary"
+                    leftIcon={ListChecks}
+                    disabled={selectedIds.length === 0}
+                    onClick={() => setNoteModalMode('selected')}
+                    className="w-full justify-start"
                   >
-                    <ChevronUp size={15} strokeWidth={1.75} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleNextMatch}
-                    disabled={matchingSegmentIds.length === 0}
-                    aria-label="Next search match"
-                    title="Next match (Enter)"
-                    className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-border bg-surface text-ink-secondary hover:text-ink hover:border-accent/40 disabled:opacity-40 transition-[color,border-color] duration-150 cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <ChevronDown size={15} strokeWidth={1.75} aria-hidden="true" />
-                  </button>
+                    Save Selected as Note
+                    {selectedIds.length > 0 ? ` (${selectedIds.length})` : ''}
+                  </Button>
+
+                  {selectedIds.length > 0 ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      leftIcon={X}
+                      onClick={() => setSelectedIds([])}
+                      className="w-full justify-start"
+                    >
+                      Clear selection ({selectedIds.length})
+                    </Button>
+                  ) : (
+                    <p className="type-caption pt-1">
+                      Tip: Check segments on the left to build a focused quote or topic note.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {inspectorTab === 'ai' ? (
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <h3 className="font-sans text-sm font-semibold text-ink">
+                  AI Notes, Summary &amp; Translation
+                </h3>
+                <p className="text-xs text-ink-secondary leading-relaxed">
+                  Generate structured study/meeting notes, extract action items, or translate timestamped segments.
+                </p>
+              </div>
+
+              {status !== 'completed' ? (
+                <div className="rounded-xl border border-border bg-sunken/60 p-4 text-xs text-ink-secondary leading-relaxed">
+                  AI tools and segment-aligned translations become available once transcription completes.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <Card variant="ai" padding="sm" className="space-y-2.5">
+                    <Button
+                      variant="ai"
+                      leftIcon={Sparkles}
+                      disabled={!hasTranscriptText}
+                      onClick={() => setAiNotesModalOpen(true)}
+                      className="w-full justify-start"
+                    >
+                      Generate AI Notes
+                    </Button>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={ClipboardList}
+                        disabled={!hasTranscriptText}
+                        onClick={() => setAiSummaryModalOpen(true)}
+                        className="justify-start"
+                      >
+                        Summarize
+                      </Button>
+
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={CheckSquare}
+                        disabled={!hasTranscriptText}
+                        onClick={() =>
+                          navigate('/ai-workspace?tool=action_items', {
+                            state: {
+                              prefillTool: 'action_items',
+                              prefillSourceType: 'recording',
+                              prefillSourceId: recordingId,
+                            },
+                          })
+                        }
+                        className="justify-start"
+                      >
+                        Action Items
+                      </Button>
+                    </div>
+                  </Card>
+
+                  <SegmentTranslationSection
+                    selectedTargetLanguage={translationState.selectedTargetLanguage}
+                    activeTranslation={translationState.activeTranslation}
+                    isNotYetTranslated={translationState.isNotYetTranslated}
+                    isLoadingCached={translationState.isLoadingCached}
+                    isTranslating={translationState.isTranslating}
+                    translationError={translationState.translationError}
+                    displayMode={translationDisplayMode}
+                    hasSegments={hasSegments}
+                    exportingKey={exportingKey}
+                    onSelectLanguage={translationState.selectTargetLanguage}
+                    onTranslate={handleTranslateSegments}
+                    onChangeDisplayMode={setTranslationDisplayMode}
+                    onExportTranslated={handleExport}
+                  />
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {inspectorTab === 'details' ? (
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <h3 className="font-sans text-sm font-semibold text-ink">
+                  Recording Details
+                </h3>
+                <p className="text-xs text-ink-secondary">
+                  Audio metadata and transcription job telemetry.
+                </p>
+              </div>
+
+              <dl className="divide-y divide-border/75 text-xs">
+                {sourceMeta ? (
+                  <div className="py-2.5 flex items-center justify-between gap-3">
+                    <dt className="text-ink-muted">Source</dt>
+                    <dd>
+                      <Badge variant={sourceMeta.variant} dot>
+                        {sourceMeta.label}
+                      </Badge>
+                    </dd>
+                  </div>
+                ) : null}
+                {recording ? (
+                  <>
+                    <div className="py-2.5 flex items-center justify-between gap-3">
+                      <dt className="text-ink-muted">Created</dt>
+                      <dd className="type-label text-ink text-right tabular-nums">
+                        {formatDetailedDate(recording.created_at)}
+                      </dd>
+                    </div>
+                    <div className="py-2.5 flex items-center justify-between gap-3">
+                      <dt className="text-ink-muted">Duration</dt>
+                      <dd className="type-mono text-ink">
+                        {formatDurationMs((recording.duration || 0) * 1000)}
+                      </dd>
+                    </div>
+                  </>
+                ) : null}
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <dt className="text-ink-muted">Language</dt>
+                  <dd className="type-label text-ink text-right">
+                    {displayLanguageCode
+                      ? languageSummaryLabel
+                      : 'Auto-detect on start'}
+                  </dd>
+                </div>
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <dt className="text-ink-muted">Speaker diarization</dt>
+                  <dd className="type-label text-ink">
+                    {transcription?.enable_diarization ? 'Enabled' : 'Disabled'}
+                  </dd>
+                </div>
+                {status === 'completed' ? (
+                  <>
+                    <div className="py-2.5 flex items-center justify-between gap-3">
+                      <dt className="text-ink-muted">Segments</dt>
+                      <dd className="type-label text-ink tabular-nums">
+                        {segments.length}
+                      </dd>
+                    </div>
+                    <div className="py-2.5 flex items-center justify-between gap-3">
+                      <dt className="text-ink-muted">Words</dt>
+                      <dd className="type-label text-ink tabular-nums">
+                        {wordCount.toLocaleString()}
+                      </dd>
+                    </div>
+                  </>
+                ) : null}
+              </dl>
+
+              {onOpenRename || onOpenDelete ? (
+                <div className="pt-2 border-t border-border flex flex-wrap items-center gap-2">
+                  {onOpenRename ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={Pencil}
+                      onClick={onOpenRename}
+                    >
+                      Rename
+                    </Button>
+                  ) : null}
+                  {onOpenDelete ? (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      leftIcon={Trash2}
+                      onClick={onOpenDelete}
+                    >
+                      Delete
+                    </Button>
+                  ) : null}
                 </div>
               ) : null}
             </div>
           ) : null}
 
-          <TranscriptSegments
-            segments={segments}
-            activeSegmentId={activeSegmentId}
-            highlightedSegmentId={highlightedSegmentId}
-            isPlaying={isPlaying}
-            audioReady={audioReady}
-            selectedIds={selectedIds}
-            savingSegmentId={editingSegmentId}
-            translatedSegmentsById={translatedSegmentsById}
-            translationTargetLanguage={translationState.selectedTargetLanguage}
-            translationDisplayMode={translationDisplayMode}
-            followAudio={followAudio}
-            onToggleFollowAudio={() => setFollowAudio((prev) => !prev)}
-            searchQuery={trimmedSearchQuery}
-            matchingSegmentIds={matchingSegmentIds}
-            focusedMatchSegmentId={focusedMatchSegmentId}
-            onToggleSelect={handleToggleSelect}
-            onSeek={onSeekToTime}
-            onSaveSegment={handleSaveSegment}
-          />
+          {inspectorTab === 'export' ? (
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <h3 className="font-sans text-sm font-semibold text-ink">
+                  Export Transcript &amp; Subtitles
+                </h3>
+                <p className="text-xs text-ink-secondary leading-relaxed">
+                  Download plain text transcripts or timecoded SRT and VTT subtitle files.
+                </p>
+              </div>
 
-          <SaveTranscriptNoteModal
-            isOpen={Boolean(noteModalMode)}
-            mode={noteModalMode || 'full'}
-            recordingId={recordingId}
-            recordingTitle={recordingTitle}
-            segmentIds={selectedIds}
-            onClose={() => setNoteModalMode(null)}
-            onSuccess={handleNoteSaved}
-          />
+              {status !== 'completed' ? (
+                <div className="rounded-xl border border-border bg-sunken/60 p-4 text-xs text-ink-secondary leading-relaxed">
+                  Exports unlock after transcription finishes.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <p className="type-eyebrow text-ink-muted">
+                      Original transcript
+                    </p>
+                    <div
+                      role="group"
+                      aria-label="Export transcript format"
+                      className="grid grid-cols-3 gap-2"
+                    >
+                      {[
+                        { format: 'txt', label: 'TXT', requiresSegments: false },
+                        { format: 'srt', label: 'SRT', requiresSegments: true },
+                        { format: 'vtt', label: 'VTT', requiresSegments: true },
+                      ].map((item) => {
+                        const key = `original:${item.format}`;
+                        const isDisabled =
+                          !hasTranscriptText ||
+                          (item.requiresSegments && !hasSegments) ||
+                          (exportingKey !== null && exportingKey !== key);
 
-          <AiNotesModal
-            isOpen={aiNotesModalOpen}
-            recordingId={recordingId}
-            recordingTitle={recordingTitle}
-            transcriptionLanguage={transcription?.language || ''}
-            onClose={() => setAiNotesModalOpen(false)}
-            onSaved={handleAiNoteSaved}
-          />
+                        return (
+                          <Button
+                            key={item.format}
+                            variant="secondary"
+                            size="sm"
+                            leftIcon={Download}
+                            loading={exportingKey === key}
+                            disabled={isDisabled}
+                            title={
+                              item.requiresSegments && !hasSegments
+                                ? `${item.label} export requires timestamped segments`
+                                : `Download ${item.label}`
+                            }
+                            onClick={() => handleExport(item.format)}
+                          >
+                            {item.label}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-          <AiSummaryModal
-            isOpen={aiSummaryModalOpen}
-            recordingId={recordingId}
-            recordingTitle={recordingTitle}
-            transcriptionLanguage={transcription?.language || ''}
-            onClose={() => setAiSummaryModalOpen(false)}
-            onSaved={handleAiSummarySaved}
-          />
-        </div>
-      ) : status === 'failed' ? (
-        /* State 5: Failed */
-        <div className="space-y-4">
-          <div
-            role="alert"
-            className="rounded-xl border border-danger/35 bg-danger/10 p-4 space-y-2"
-          >
-            <div className="flex items-start gap-2.5 text-sm font-medium text-danger">
-              <AlertCircle
-                size={18}
-                strokeWidth={1.75}
-                className="shrink-0 mt-0.5"
-                aria-hidden="true"
-              />
-              <span>
-                {transcription?.error_message || 'Transcription failed.'}
-              </span>
+                  {translationState.selectedTargetLanguage ? (
+                    <div className="space-y-2 pt-3 border-t border-border/75">
+                      <p className="type-eyebrow text-sage">
+                        Translated ({formatTranscriptLanguageLabel(translationState.selectedTargetLanguage)})
+                      </p>
+                      <div className="grid grid-cols-3 gap-2">
+                        {['txt', 'srt', 'vtt'].map((fmt) => {
+                          const key = `${translationState.selectedTargetLanguage}:${fmt}`;
+                          return (
+                            <Button
+                              key={fmt}
+                              variant="secondary"
+                              size="sm"
+                              leftIcon={Download}
+                              loading={exportingKey === key}
+                              disabled={
+                                !hasCompleteTranslation ||
+                                (exportingKey !== null && exportingKey !== key)
+                              }
+                              title={
+                                hasCompleteTranslation
+                                  ? `Download translated ${fmt.toUpperCase()}`
+                                  : 'Translate all segments in the AI tab first'
+                              }
+                              onClick={() =>
+                                handleExport(
+                                  fmt,
+                                  translationState.selectedTargetLanguage
+                                )
+                              }
+                            >
+                              {fmt.toUpperCase()}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                      {!hasCompleteTranslation ? (
+                        <p className="type-caption">
+                          Complete segment translation in the AI tab to export translated files.
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="type-caption pt-1">
+                      Select a translation target in the AI tab to export translated TXT, SRT, or VTT subtitles.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
-            <p className="text-xs text-ink-secondary pl-7">
-              Retries used: {retryCount} of {MAX_RETRIES} (
-              {retriesRemaining}{' '}
-              {retriesRemaining === 1 ? 'retry' : 'retries'} remaining)
-            </p>
-            <p className="text-xs text-ink-muted pl-7">
-              Language:{' '}
-              {requestedLang
-                ? formatTranscriptLanguageLabel(requestedLang)
-                : 'Auto-detect'}
-              {' · '}
-              Speaker diarization:{' '}
-              {transcription?.enable_diarization ? 'On' : 'Off'}
-            </p>
-          </div>
-
-          {error ? (
-            <p className="text-xs text-danger" role="alert">
-              {error}
-            </p>
           ) : null}
+        </Card>
+      </aside>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant="primary"
-              leftIcon={RotateCcw}
-              loading={isSubmitting}
-              disabled={retryLimitReached}
-              onClick={handleRetry}
-            >
-              Retry Transcription
-            </Button>
+      {/* Modals kept mounted cleanly across tab switches */}
+      <SaveTranscriptNoteModal
+        isOpen={Boolean(noteModalMode)}
+        mode={noteModalMode || 'full'}
+        recordingId={recordingId}
+        recordingTitle={recordingTitle}
+        segmentIds={selectedIds}
+        onClose={() => setNoteModalMode(null)}
+        onSuccess={handleNoteSaved}
+      />
 
-            {retryLimitReached ? (
-              <p className="text-xs text-ink-muted">
-                Maximum retry limit ({MAX_RETRIES} retries) reached.
-              </p>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-    </section>
+      <AiNotesModal
+        isOpen={aiNotesModalOpen}
+        recordingId={recordingId}
+        recordingTitle={recordingTitle}
+        transcriptionLanguage={transcription?.language || ''}
+        onClose={() => setAiNotesModalOpen(false)}
+        onSaved={handleAiNoteSaved}
+      />
+
+      <AiSummaryModal
+        isOpen={aiSummaryModalOpen}
+        recordingId={recordingId}
+        recordingTitle={recordingTitle}
+        transcriptionLanguage={transcription?.language || ''}
+        onClose={() => setAiSummaryModalOpen(false)}
+        onSaved={handleAiSummarySaved}
+      />
+    </div>
   );
 }

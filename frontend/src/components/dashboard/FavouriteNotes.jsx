@@ -2,7 +2,8 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, Star } from 'lucide-react';
 import { getNoteContentTypeLabel, isValidStructuredNote } from '../../lib/aiFormatting';
 import { formatNoteDate, getContentPreview } from '../../lib/formatDate';
-import Badge from '../ui/Badge';
+import Card from '../ui/Card';
+import { CountBadge, Pill } from '../ui/Badge';
 import EmptyState from '../ui/EmptyState';
 
 export default function FavouriteNotes({ notes = [] }) {
@@ -12,23 +13,21 @@ export default function FavouriteNotes({ notes = [] }) {
   return (
     <section aria-labelledby="favourites-heading" className="space-y-3">
       <div className="flex items-center justify-between gap-4">
-        <div className="flex items-baseline gap-2.5">
+        <div className="flex items-center gap-2.5">
           <h2
             id="favourites-heading"
-            className="font-serif text-xl font-semibold text-ink"
+            className="type-section-title text-ink"
           >
             Favourites
           </h2>
           {favourites.length > 0 ? (
-            <span className="font-mono text-[11px] text-ink-muted tabular-nums">
-              {favourites.length}
-            </span>
+            <CountBadge>{favourites.length}</CountBadge>
           ) : null}
         </div>
         {favourites.length > 0 ? (
           <Link
             to="/notes?favourite=true"
-            className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:text-accent-hover transition-[color] duration-150 ease-in-out rounded"
+            className="inline-flex items-center gap-1 type-link text-accent hover:text-accent-hover transition-[color] duration-150 rounded"
           >
             <span>View all</span>
             <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -38,6 +37,7 @@ export default function FavouriteNotes({ notes = [] }) {
 
       {previewFavourites.length === 0 ? (
         <EmptyState
+          compact
           icon={Star}
           title="No favourite notes yet"
           description="Star a note to keep your most important thoughts close."
@@ -54,35 +54,41 @@ export default function FavouriteNotes({ notes = [] }) {
               <Link
                 key={note.id}
                 to={`/notes/${note.id}`}
-                className="group bg-surface border border-border hover:border-ink-muted/70 rounded-2xl p-4 shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-card-hover)] flex flex-col justify-between gap-3 transition-[border-color,box-shadow] duration-150 ease-in-out"
+                className="group block h-full"
               >
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-serif text-base font-semibold text-ink group-hover:text-accent transition-[color] duration-150 line-clamp-1">
-                      {title}
-                    </h3>
-                    <Star
-                      size={16}
-                      strokeWidth={1.75}
-                      className="fill-warning text-warning shrink-0 mt-0.5"
-                      aria-label="Favourite note"
-                    />
+                <Card
+                  variant="standard"
+                  interactive
+                  className="h-full !p-4 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="type-card-title text-ink group-hover:text-accent transition-[color] duration-150 line-clamp-1">
+                        {title}
+                      </h3>
+                      <Star
+                        size={15}
+                        strokeWidth={1.75}
+                        className="fill-accent text-accent shrink-0 mt-0.5"
+                        aria-label="Favourite note"
+                      />
+                    </div>
+                    <p className="type-body-sm text-ink-secondary line-clamp-2">
+                      {preview}
+                    </p>
                   </div>
-                  <p className="text-sm text-ink-secondary line-clamp-2 leading-relaxed">
-                    {preview}
-                  </p>
-                </div>
 
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/70">
-                  <span className="font-mono text-[11px] text-ink-muted">
-                    {dateLabel}
-                  </span>
-                  {isStructured ? (
-                    <Badge variant="sage" className="shrink-0">
-                      {getNoteContentTypeLabel(note.content_type)}
-                    </Badge>
-                  ) : null}
-                </div>
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/70">
+                    <span className="type-caption tabular-nums">
+                      {dateLabel}
+                    </span>
+                    {isStructured ? (
+                      <Pill variant="ai" className="shrink-0">
+                        {getNoteContentTypeLabel(note.content_type)}
+                      </Pill>
+                    ) : null}
+                  </div>
+                </Card>
               </Link>
             );
           })}

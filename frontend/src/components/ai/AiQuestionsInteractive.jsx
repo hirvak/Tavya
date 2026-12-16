@@ -120,7 +120,7 @@ export default function AiQuestionsInteractive({ data }) {
               className="rounded-2xl border border-border bg-paper/55 p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <span className="text-xs font-mono font-medium text-ink-muted">
+                <span className="type-caption tabular-nums">
                   Question {idx + 1} of {questions.length}
                 </span>
                 <Badge variant="neutral">
@@ -168,7 +168,7 @@ export default function AiQuestionsInteractive({ data }) {
                         ].join(' ')}
                       >
                         <span className="flex items-start gap-2.5 min-w-0">
-                          <span className="font-mono text-xs text-ink-muted mt-0.5 shrink-0">
+                          <span className="type-label text-ink-muted mt-0.5 shrink-0">
                             {String.fromCharCode(65 + optIdx)}.
                           </span>
                           <span className="break-words">{option}</span>

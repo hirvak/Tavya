@@ -8,8 +8,9 @@ import {
   X,
 } from 'lucide-react';
 import { formatFileSize } from '../../lib/audio';
-import Badge from '../ui/Badge';
+import Badge, { Pill } from '../ui/Badge';
 import Button from '../ui/Button';
+import Card from '../ui/Card';
 import Tooltip from '../ui/Tooltip';
 
 export default function UploadTray({
@@ -28,10 +29,12 @@ export default function UploadTray({
   ).length;
 
   return (
-    <section
+    <Card
+      as="section"
+      variant="standard"
       aria-label="Audio upload queue"
       aria-live="polite"
-      className="bg-surface border border-border rounded-2xl p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3 animate-studio-fade"
+      className="!p-4 sm:!p-5 space-y-3 animate-studio-fade"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -41,12 +44,12 @@ export default function UploadTray({
             className="text-accent shrink-0"
             aria-hidden="true"
           />
-          <h2 className="text-sm font-semibold text-ink">Uploads</h2>
+          <h2 className="font-sans text-sm font-semibold text-ink">Uploads</h2>
           {uploadingCount > 0 ? (
-            <Badge variant="accent">{uploadingCount} uploading</Badge>
+            <Pill variant="accent">{uploadingCount} uploading</Pill>
           ) : null}
           {completedCount > 0 ? (
-            <Badge variant="sage">{completedCount} completed</Badge>
+            <Pill variant="success">{completedCount} completed</Pill>
           ) : null}
           {failedCount > 0 ? (
             <Badge variant="danger">{failedCount} incomplete</Badge>
@@ -90,7 +93,7 @@ export default function UploadTray({
                     <CheckCircle2
                       size={16}
                       strokeWidth={1.75}
-                      className="text-sage shrink-0"
+                      className="text-success-ink shrink-0"
                       aria-hidden="true"
                     />
                   ) : isCanceled ? (
@@ -104,17 +107,19 @@ export default function UploadTray({
                     <AlertCircle
                       size={16}
                       strokeWidth={1.75}
-                      className="text-danger shrink-0"
+                      className="text-danger-ink shrink-0"
                       aria-hidden="true"
                     />
                   )}
 
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-ink truncate">
+                    <p className="type-label text-ink truncate">
                       {item.title || item.file?.name || 'Audio file'}
                     </p>
-                    <p className="text-xs text-ink-muted">
-                      {formatFileSize(item.sizeBytes)}
+                    <p className="type-caption">
+                      <span className="type-mono text-ink-secondary">
+                        {formatFileSize(item.sizeBytes)}
+                      </span>
                       {isCompleted ? ' · Added to library' : ''}
                       {isCanceled ? ' · Canceled' : ''}
                       {isError && item.error ? ` · ${item.error}` : ''}
@@ -122,13 +127,13 @@ export default function UploadTray({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                   {isUploading ? (
                     <>
-                      <span className="font-mono text-xs tabular-nums text-ink-secondary mr-1">
+                      <span className="type-caption tabular-nums text-ink-secondary mr-1">
                         {item.progress}%
                       </span>
-                      <Tooltip content="Cancel upload">
+                      <Tooltip content="Cancel upload" align="end">
                         <button
                           type="button"
                           onClick={() => onCancelItem?.(item.id)}
@@ -156,7 +161,7 @@ export default function UploadTray({
                   ) : null}
 
                   {!isUploading ? (
-                    <Tooltip content="Dismiss">
+                    <Tooltip content="Dismiss" align="end">
                       <button
                         type="button"
                         onClick={() => onDismissItem?.(item.id)}
@@ -173,7 +178,7 @@ export default function UploadTray({
               {isUploading ? (
                 <div className="h-1.5 w-full bg-surface border border-border rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-accent transition-[width] duration-150 ease-out"
+                    className="h-full bg-accent transition-[width] duration-150 ease-out motion-reduce:transition-none"
                     style={{ width: `${Math.max(4, item.progress)}%` }}
                   />
                 </div>
@@ -182,6 +187,6 @@ export default function UploadTray({
           );
         })}
       </ul>
-    </section>
+    </Card>
   );
 }

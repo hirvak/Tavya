@@ -584,7 +584,7 @@ export default function CommandPalette({
               setQuery(e.target.value);
               setActiveIndex(0);
             }}
-            className="flex-1 min-w-0 bg-transparent text-sm sm:text-base text-ink placeholder:text-ink-muted focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent type-input text-ink placeholder:text-ink-muted focus:outline-none"
           />
 
           {query ? (
@@ -606,7 +606,7 @@ export default function CommandPalette({
             type="button"
             onClick={() => closePalette({ viaNavigation: false })}
             aria-label="Close command palette"
-            className="px-2 py-1 rounded-md border border-border bg-sunken font-mono text-[11px] text-ink-muted hover:text-ink transition-[color] duration-150 cursor-pointer shrink-0"
+            className="px-2 py-1 rounded-md border border-border bg-sunken type-mono text-ink-muted hover:text-ink transition-[color] duration-150 cursor-pointer shrink-0"
           >
             Esc
           </button>
@@ -624,7 +624,7 @@ export default function CommandPalette({
           className="overflow-y-auto p-2 space-y-3 min-h-[120px]"
         >
           {loadingRecent ? (
-            <div className="flex items-center gap-2 px-3 py-1.5 text-xs text-ink-muted">
+            <div className="flex items-center gap-2 px-3 py-1.5 type-caption">
               <Loader2
                 size={13}
                 strokeWidth={1.75}
@@ -634,7 +634,7 @@ export default function CommandPalette({
               <span>Loading recent notes and recordings…</span>
             </div>
           ) : recentError ? (
-            <p className="px-3 py-1 text-[11px] text-ink-muted">
+            <p className="px-3 py-1 type-caption">
               Recent notes or recordings could not be loaded — navigation and
               quick actions remain available.
             </p>
@@ -642,10 +642,10 @@ export default function CommandPalette({
 
           {groupedCommands.length === 0 ? (
             <div className="py-10 px-4 text-center space-y-1">
-              <p className="text-sm font-medium text-ink">
+              <p className="type-card-title text-ink">
                 No matching commands
               </p>
-              <p className="text-xs text-ink-muted">
+              <p className="type-caption">
                 Try searching for a page, action, note title, or recording.
               </p>
             </div>
@@ -654,7 +654,7 @@ export default function CommandPalette({
               <div key={group.title} className="space-y-1">
                 <p
                   role="presentation"
-                  className="px-3 pt-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted"
+                  className="px-3 pt-1 type-eyebrow text-ink-muted"
                 >
                   {group.title}
                 </p>
@@ -680,10 +680,10 @@ export default function CommandPalette({
                       onMouseEnter={() => setActiveIndex(cmd.flatIndex)}
                       onClick={() => runCommand(cmd)}
                       className={[
-                        'w-full min-h-[44px] flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-[background-color,color] duration-100 cursor-pointer',
+                        'w-full min-h-[44px] flex items-center justify-between gap-3 px-3 py-2 text-left transition-[background-color,color,border-color] duration-100 cursor-pointer border-l-2',
                         isHighlighted
-                          ? 'bg-accent-soft text-ink'
-                          : 'text-ink-secondary hover:bg-sunken/70 hover:text-ink',
+                          ? 'rounded-r-xl rounded-l-sm border-l-accent bg-accent-soft/80 text-ink'
+                          : 'rounded-xl border-l-transparent text-ink-secondary hover:bg-sunken/70 hover:text-ink',
                       ].join(' ')}
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -697,7 +697,7 @@ export default function CommandPalette({
                         >
                           <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
                         </span>
-                        <span className="text-sm font-medium text-ink truncate">
+                        <span className="type-label text-ink truncate">
                           {cmd.label}
                         </span>
                         {cmd.badge ? (
@@ -709,7 +709,7 @@ export default function CommandPalette({
 
                       <div className="flex items-center gap-2 shrink-0">
                         {cmd.meta ? (
-                          <span className="hidden sm:inline font-mono text-[11px] text-ink-muted whitespace-nowrap">
+                          <span className="hidden sm:inline type-caption tabular-nums whitespace-nowrap">
                             {cmd.meta}
                           </span>
                         ) : null}
@@ -731,13 +731,13 @@ export default function CommandPalette({
         </div>
 
         {/* Footer keyboard guide */}
-        <div className="hidden sm:flex items-center justify-between gap-3 border-t border-border bg-sunken/60 px-4 py-2 text-[11px] text-ink-muted shrink-0">
-          <div className="flex items-center gap-3 font-mono">
+        <div className="hidden sm:flex items-center justify-between gap-3 border-t border-border bg-sunken/60 px-4 py-2 type-caption shrink-0">
+          <div className="flex items-center gap-3 type-mono">
             <span>↑↓ Navigate</span>
             <span>Enter Run</span>
             <span>Esc Close</span>
           </div>
-          <span className="font-mono">? Shortcuts</span>
+          <span className="type-mono">? Shortcuts</span>
         </div>
       </div>
     </div>

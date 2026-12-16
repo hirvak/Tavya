@@ -109,23 +109,23 @@ export default function Login() {
     <AuthSplitLayout>
       <div className="space-y-6">
         <div className="space-y-1.5">
-          <h2 className="font-serif text-[28px] font-semibold text-ink tracking-tight leading-tight">
+          <h2 className="type-page-title text-ink">
             Welcome back
           </h2>
-          <p className="text-sm text-ink-secondary">
-            Log in to open your notes workspace.
+          <p className="type-body-sm text-ink-secondary">
+            Sign in to open your notes and audio workspace.
           </p>
         </div>
 
         {registeredMessage ? (
           <div
             role="status"
-            className="flex items-start gap-2.5 rounded-xl border border-sage-border bg-sage-soft/75 px-3.5 py-2.5 text-xs text-ink"
+            className="flex items-start gap-2.5 rounded-[12px] border border-success/30 bg-success-soft px-3.5 py-2.5 text-xs text-success-ink"
           >
             <CheckCircle2
               size={18}
               strokeWidth={1.75}
-              className="text-sage shrink-0 mt-0.5"
+              className="text-success shrink-0 mt-0.5"
               aria-hidden="true"
             />
             <span>{registeredMessage}</span>
@@ -135,7 +135,7 @@ export default function Login() {
         {sessionMessage ? (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs text-danger"
+            className="flex items-start gap-2.5 rounded-[12px] border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs text-danger-ink"
           >
             <AlertCircle
               size={18}
@@ -193,7 +193,7 @@ export default function Login() {
           {formError ? (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger"
+              className="flex items-start gap-2 rounded-[12px] border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs text-danger-ink"
             >
               <AlertCircle
                 size={16}
@@ -208,6 +208,7 @@ export default function Login() {
           <Button
             type="submit"
             variant="primary"
+            size="lg"
             fullWidth
             loading={isSubmitting}
           >

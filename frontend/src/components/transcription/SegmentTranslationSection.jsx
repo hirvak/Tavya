@@ -38,17 +38,17 @@ export default function SegmentTranslationSection({
   );
 
   return (
-    <div className="bg-sunken/70 border border-border rounded-2xl p-4 sm:p-5 space-y-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
+    <div className="bg-sunken/60 border border-border rounded-[16px] p-4 space-y-3.5">
+      <div className="space-y-2.5">
+        <div className="flex items-start gap-2.5">
           <span className="w-8 h-8 rounded-xl bg-sage-soft border border-sage-border text-sage flex items-center justify-center shrink-0">
             <Languages size={16} strokeWidth={1.75} aria-hidden="true" />
           </span>
-          <div>
-            <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+          <div className="min-w-0">
+            <h3 className="type-eyebrow text-ink-muted">
               Segment-aligned translation
             </h3>
-            <p className="text-xs text-ink-secondary">
+            <p className="type-caption text-ink-secondary">
               Translate timestamped segments while keeping playback timestamps intact.
             </p>
           </div>
@@ -57,14 +57,14 @@ export default function SegmentTranslationSection({
         <div
           role="group"
           aria-label="Target translation language"
-          className="inline-flex flex-wrap items-center gap-1.5"
+          className="flex flex-wrap items-center gap-1.5"
         >
           <button
             type="button"
             disabled={isTranslating}
             onClick={() => onSelectLanguage('')}
             className={[
-              'px-2.5 py-1 rounded-lg text-xs font-medium border transition-[color,background-color,border-color] duration-150 cursor-pointer disabled:opacity-50',
+              'px-2.5 py-1 rounded-lg type-button-sm border transition-[color,background-color,border-color] duration-150 cursor-pointer disabled:opacity-50',
               !selectedTargetLanguage
                 ? 'bg-surface text-ink border-border shadow-xs'
                 : 'bg-transparent text-ink-secondary border-transparent hover:bg-surface/70 hover:text-ink',
@@ -82,7 +82,7 @@ export default function SegmentTranslationSection({
                 disabled={isTranslating}
                 onClick={() => onSelectLanguage(lang.value)}
                 className={[
-                  'px-2.5 py-1 rounded-lg text-xs font-medium border transition-[color,background-color,border-color] duration-150 cursor-pointer disabled:opacity-50',
+                  'px-2.5 py-1 rounded-lg type-button-sm border transition-[color,background-color,border-color] duration-150 cursor-pointer disabled:opacity-50',
                   isActive
                     ? 'bg-accent text-on-accent border-transparent'
                     : 'bg-surface text-ink-secondary border-border hover:text-ink hover:bg-elevated',
@@ -110,7 +110,7 @@ export default function SegmentTranslationSection({
               {translationError ? (
                 <div
                   role="alert"
-                  className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2.5 flex items-start gap-2 text-xs text-danger"
+                  className="rounded-xl border border-danger/30 bg-danger/10 px-3 py-2.5 flex items-start gap-2 text-xs text-danger-ink"
                 >
                   <AlertCircle
                     size={15}
@@ -146,7 +146,7 @@ export default function SegmentTranslationSection({
                           type="button"
                           onClick={() => onChangeDisplayMode(mode.value)}
                           className={[
-                            'px-2 py-0.5 rounded-md text-[11px] font-medium transition-[color,background-color] duration-150 cursor-pointer',
+                            'px-2 py-0.5 rounded-md type-pill transition-[color,background-color] duration-150 cursor-pointer',
                             displayMode === mode.value
                               ? 'bg-accent-soft text-accent-hover'
                               : 'text-ink-secondary hover:text-ink',

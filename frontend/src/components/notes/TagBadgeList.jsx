@@ -1,5 +1,4 @@
 import { Tag } from 'lucide-react';
-import Badge from '../ui/Badge';
 
 export default function TagBadgeList({
   tags = [],
@@ -24,13 +23,18 @@ export default function TagBadgeList({
         .join(' ')}
     >
       {visibleTags.map((tag) => (
-        <Badge key={tag.id} variant="sage" className="max-w-full">
-          <Tag size={11} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
+        <span
+          key={tag.id}
+          className="inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded-md border border-sage-border/75 bg-sage-soft/55 type-pill text-sage"
+        >
+          <Tag size={10} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
           <span className="truncate">{tag.name}</span>
-        </Badge>
+        </span>
       ))}
       {hiddenCount > 0 ? (
-        <Badge variant="neutral">+{hiddenCount}</Badge>
+        <span className="type-count-badge text-ink-muted px-1">
+          +{hiddenCount}
+        </span>
       ) : null}
     </div>
   );

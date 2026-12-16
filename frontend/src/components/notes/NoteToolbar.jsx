@@ -8,13 +8,14 @@ export default function NoteToolbar({
   showFavouritesOnly,
   onFilterChange,
   tags = [],
+  tagCounts = null,
   selectedTagId = null,
   onTagFilterChange,
   viewMode,
   onViewModeChange,
 }) {
   return (
-    <div className="bg-sunken/60 border border-border rounded-2xl p-3.5 sm:p-4 space-y-3">
+    <div className="border-b border-border pb-3.5 space-y-2.5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div className="flex-1 max-w-md">
         <Input
@@ -51,7 +52,7 @@ export default function NoteToolbar({
             aria-pressed={!showFavouritesOnly}
             onClick={() => onFilterChange?.(false)}
             className={[
-              'px-3 h-8 rounded-lg text-xs font-medium transition-[color,background-color] duration-150 ease-in-out cursor-pointer',
+              'px-3 py-1.5 min-h-8 rounded-lg type-pill transition-[color,background-color] duration-150 ease-in-out cursor-pointer',
               !showFavouritesOnly
                 ? 'bg-accent-soft text-accent-hover border border-accent/25'
                 : 'text-ink-secondary hover:text-ink border border-transparent',
@@ -64,7 +65,7 @@ export default function NoteToolbar({
             aria-pressed={showFavouritesOnly}
             onClick={() => onFilterChange?.(true)}
             className={[
-              'inline-flex items-center gap-1.5 px-3 h-8 rounded-lg text-xs font-medium transition-[color,background-color] duration-150 ease-in-out cursor-pointer',
+              'inline-flex items-center gap-1.5 px-3 py-1.5 min-h-8 rounded-lg type-pill transition-[color,background-color] duration-150 ease-in-out cursor-pointer',
               showFavouritesOnly
                 ? 'bg-accent-soft text-accent-hover border border-accent/25'
                 : 'text-ink-secondary hover:text-ink border border-transparent',
@@ -75,7 +76,7 @@ export default function NoteToolbar({
               strokeWidth={1.75}
               className={
                 showFavouritesOnly
-                  ? 'fill-warning text-warning'
+                  ? 'fill-accent text-accent'
                   : 'text-ink-muted'
               }
               aria-hidden="true"
@@ -137,16 +138,17 @@ export default function NoteToolbar({
             aria-pressed={selectedTagId === null}
             onClick={() => onTagFilterChange?.(null)}
             className={[
-              'px-2.5 h-7 rounded-full border text-xs font-medium transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
+              'px-2.5 py-1 min-h-8 rounded-lg border type-pill transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
               selectedTagId === null
-                ? 'bg-accent-soft border-accent text-accent-hover'
-                : 'bg-surface border-border text-ink-secondary hover:text-ink hover:border-ink-muted',
+                ? 'bg-accent-soft border-accent/50 text-accent-hover'
+                : 'bg-surface border-border text-ink-secondary hover:text-ink hover:border-ink-muted/60',
             ].join(' ')}
           >
             All tags
           </button>
           {tags.map((tag) => {
             const isActive = selectedTagId === tag.id;
+            const count = tagCounts instanceof Map ? tagCounts.get(tag.id) ?? 0 : null;
             return (
               <button
                 key={tag.id}
@@ -154,13 +156,18 @@ export default function NoteToolbar({
                 aria-pressed={isActive}
                 onClick={() => onTagFilterChange?.(isActive ? null : tag.id)}
                 className={[
-                  'px-2.5 h-7 rounded-full border text-xs font-medium transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
+                  'inline-flex items-center gap-1.5 px-2.5 py-1 min-h-8 rounded-lg border type-pill transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
                   isActive
-                    ? 'bg-accent-soft border-accent text-accent-hover'
-                    : 'bg-surface border-border text-ink-secondary hover:text-ink hover:border-ink-muted',
+                    ? 'bg-accent-soft border-accent/50 text-accent-hover'
+                    : 'bg-surface border-border text-ink-secondary hover:text-ink hover:border-ink-muted/60',
                 ].join(' ')}
               >
-                {tag.name}
+                <span>{tag.name}</span>
+                {count !== null ? (
+                  <span className="type-count-badge opacity-75">
+                    {count}
+                  </span>
+                ) : null}
               </button>
             );
           })}

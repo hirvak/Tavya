@@ -61,7 +61,7 @@ export default function AiSummaryDisplay({ data }) {
   return (
     <div className="space-y-5">
       <section className="space-y-2">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+        <div className="flex items-center gap-2 type-eyebrow text-ink-muted">
           <Sparkles
             size={14}
             strokeWidth={1.75}
@@ -82,7 +82,7 @@ export default function AiSummaryDisplay({ data }) {
       </section>
 
       <section className="space-y-2">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+        <div className="flex items-center gap-2 type-eyebrow text-ink-muted">
           <ListChecks
             size={14}
             strokeWidth={1.75}
@@ -115,7 +115,7 @@ export default function AiSummaryDisplay({ data }) {
 
       <section className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+          <div className="flex items-center gap-2 type-eyebrow text-ink-muted">
             <CheckSquare
               size={14}
               strokeWidth={1.75}
@@ -181,7 +181,7 @@ export default function AiSummaryDisplay({ data }) {
                 );
               })}
             </ul>
-            <p className="text-[11px] text-ink-muted pt-1 border-t border-sage-border/60">
+            <p className="type-caption pt-1 border-t border-sage-border/60">
               Temporary session checklist — use the Action Items tool to save
               tasks permanently.
             </p>

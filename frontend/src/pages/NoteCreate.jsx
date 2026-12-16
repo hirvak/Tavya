@@ -90,7 +90,7 @@ export default function NoteCreate() {
         </Link>
       </div>
 
-      <section className="bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-card)]">
+      <section className="bg-surface border border-border rounded-[16px] p-5 sm:p-6 shadow-[var(--shadow-card)]">
         <NoteTagsSelector
           tags={availableTags}
           selectedTagIds={selectedTagIds}

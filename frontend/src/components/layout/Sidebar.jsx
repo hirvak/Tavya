@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useTheme } from '../../hooks/useTheme';
+import Tooltip from '../ui/Tooltip';
 import BrandMark from './BrandMark';
 
 export default function Sidebar({
@@ -47,25 +48,144 @@ export default function Sidebar({
 
   const linkClass = (active) =>
     [
-      'relative flex items-center gap-3 px-3 py-2 rounded-xl text-sm transition-[color,background-color] duration-150 ease-in-out',
+      'relative flex items-center gap-2.5 rounded-xl px-3 py-2 type-nav-item transition-[color,background-color] duration-150 ease-in-out min-h-10',
       active
-        ? 'bg-accent-soft text-accent-hover font-medium'
-        : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+        ? 'bg-shell-active text-shell-ink'
+        : 'text-shell-muted hover:bg-shell-hover hover:text-shell-ink',
     ].join(' ');
 
+  const renderActiveMarker = (active) =>
+    active ? (
+      <span
+        aria-hidden="true"
+        className="absolute top-2 bottom-2 left-1 w-[3px] bg-shell-indicator rounded-full"
+      />
+    ) : null;
+
+  const workspaceItems = [
+    {
+      label: 'Dashboard',
+      to: '/',
+      end: true,
+      icon: Home,
+      isActiveOverride: null,
+    },
+    {
+      label: 'My Notes',
+      to: '/notes',
+      icon: FileText,
+      isActiveOverride: isNotesActive,
+    },
+    {
+      label: 'Favourites',
+      to: '/notes?favourite=true',
+      icon: Star,
+      isActiveOverride: isFavouritesActive,
+    },
+    {
+      label: 'AI Workspace',
+      to: '/ai-workspace',
+      icon: Sparkles,
+      isActiveOverride: null,
+    },
+  ];
+
+  const studioItems = [
+    {
+      label: 'Audio Recorder',
+      to: '/record',
+      icon: Mic,
+      isActiveOverride: null,
+    },
+    {
+      label: 'Audio Library',
+      to: '/library',
+      icon: AudioLines,
+      isActiveOverride: isLibraryActive,
+    },
+    {
+      label: 'Text to Speech',
+      to: '/text-to-speech',
+      icon: Volume2,
+      isActiveOverride: null,
+    },
+  ];
+
+  const renderNavSection = (title, items) => (
+    <div>
+      <p className="px-3 mb-2 type-eyebrow text-shell-muted">
+        {title}
+      </p>
+      <ul className="space-y-1">
+        {items.map((item) => {
+          const Icon = item.icon;
+          const useOverride = typeof item.isActiveOverride === 'boolean';
+
+          return (
+            <li key={item.to}>
+              <NavLink
+                to={item.to}
+                end={Boolean(item.end)}
+                onClick={onNavigate}
+                className={
+                  useOverride
+                    ? () => linkClass(item.isActiveOverride)
+                    : ({ isActive }) => linkClass(isActive)
+                }
+              >
+                {({ isActive }) => {
+                  const active = useOverride ? item.isActiveOverride : isActive;
+                  return (
+                    <>
+                      {renderActiveMarker(active)}
+                      <Icon
+                        size={17}
+                        strokeWidth={1.75}
+                        className={[
+                          'shrink-0',
+                          active ? 'text-shell-indicator' : 'text-shell-muted',
+                        ].join(' ')}
+                        aria-hidden="true"
+                      />
+                      <span className="flex-1 truncate">{item.label}</span>
+                    </>
+                  );
+                }}
+              </NavLink>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+
   return (
-    <aside className="flex flex-col h-full w-[252px] bg-sunken border-r border-border">
+    <aside
+      aria-label="Sidebar"
+      className={[
+        'shell-surface flex flex-col h-full text-shell-ink',
+        onCloseMobile
+          ? 'w-[248px] bg-shell bg-[image:var(--gradient-shell)] border-r border-shell-border'
+          : 'w-[218px] lg:bg-transparent',
+      ].join(' ')}
+    >
       {/* Brand header */}
-      <div className="h-16 px-5 flex items-center justify-between border-b border-border shrink-0">
-        <NavLink to="/" onClick={onNavigate} className="rounded-lg">
-          <BrandMark />
+      <div className="h-16 flex items-center justify-between px-3.5 border-b border-shell-border shrink-0">
+        <NavLink
+          to="/"
+          onClick={onNavigate}
+          aria-label="VoiceNote home"
+          className="rounded-lg inline-flex items-center"
+        >
+          <BrandMark showLabel tone="shell" />
         </NavLink>
+
         {onCloseMobile ? (
           <button
             type="button"
             onClick={onCloseMobile}
             aria-label="Close navigation menu"
-            className="p-1.5 -mr-1.5 rounded-lg text-ink-secondary hover:text-ink hover:bg-elevated transition-[color,background-color] duration-150 ease-in-out cursor-pointer"
+            className="w-9 h-9 -mr-1 rounded-xl flex items-center justify-center text-shell-muted hover:text-shell-ink hover:bg-shell-hover transition-[color,background-color] duration-150 cursor-pointer shrink-0"
           >
             <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -75,262 +195,83 @@ export default function Sidebar({
       {/* Navigation sections */}
       <nav
         aria-label="Primary navigation"
-        className="flex-1 overflow-y-auto px-3 py-5 space-y-6"
+        className="flex-1 overflow-y-auto py-4 px-2.5 space-y-5"
       >
-        <div>
-          <p className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-            Workspace
-          </p>
-          <ul className="space-y-1">
-            <li>
-              <NavLink
-                to="/"
-                end
-                onClick={onNavigate}
-                className={({ isActive }) => linkClass(isActive)}
-              >
-                {({ isActive }) => (
-                  <>
-                    {isActive ? (
-                      <span
-                        aria-hidden="true"
-                        className="absolute left-0 top-1.5 bottom-1.5 w-0.5 bg-accent rounded-full"
-                      />
-                    ) : null}
-                    <Home
-                      size={18}
-                      strokeWidth={1.75}
-                      className={`shrink-0 ${isActive ? 'text-accent' : ''}`}
-                      aria-hidden="true"
-                    />
-                    <span className="flex-1 truncate">Dashboard</span>
-                  </>
-                )}
-              </NavLink>
-            </li>
-
-            <li>
-              <NavLink
-                to="/notes"
-                onClick={onNavigate}
-                className={() => linkClass(isNotesActive)}
-              >
-                <>
-                  {isNotesActive ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute left-0 top-1.5 bottom-1.5 w-0.5 bg-accent rounded-full"
-                    />
-                  ) : null}
-                  <FileText
-                    size={18}
-                    strokeWidth={1.75}
-                    className={`shrink-0 ${isNotesActive ? 'text-accent' : ''}`}
-                    aria-hidden="true"
-                  />
-                  <span className="flex-1 truncate">My Notes</span>
-                </>
-              </NavLink>
-            </li>
-
-            <li>
-              <NavLink
-                to="/notes?favourite=true"
-                onClick={onNavigate}
-                className={() => linkClass(isFavouritesActive)}
-              >
-                <>
-                  {isFavouritesActive ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute left-0 top-1.5 bottom-1.5 w-0.5 bg-accent rounded-full"
-                    />
-                  ) : null}
-                  <Star
-                    size={18}
-                    strokeWidth={1.75}
-                    className={`shrink-0 ${isFavouritesActive ? 'text-accent' : ''}`}
-                    aria-hidden="true"
-                  />
-                  <span className="flex-1 truncate">Favourites</span>
-                </>
-              </NavLink>
-            </li>
-
-            <li>
-              <NavLink
-                to="/ai-workspace"
-                onClick={onNavigate}
-                className={({ isActive }) => linkClass(isActive)}
-              >
-                {({ isActive }) => (
-                  <>
-                    {isActive ? (
-                      <span
-                        aria-hidden="true"
-                        className="absolute left-0 top-1.5 bottom-1.5 w-0.5 bg-accent rounded-full"
-                      />
-                    ) : null}
-                    <Sparkles
-                      size={18}
-                      strokeWidth={1.75}
-                      className={`shrink-0 ${isActive ? 'text-accent' : ''}`}
-                      aria-hidden="true"
-                    />
-                    <span className="flex-1 truncate">AI Workspace</span>
-                  </>
-                )}
-              </NavLink>
-            </li>
-          </ul>
-        </div>
-
-        <div>
-          <p className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-            Audio Studio
-          </p>
-          <ul className="space-y-1">
-            <li>
-              <NavLink
-                to="/record"
-                onClick={onNavigate}
-                className={({ isActive }) => linkClass(isActive)}
-              >
-                {({ isActive }) => (
-                  <>
-                    {isActive ? (
-                      <span
-                        aria-hidden="true"
-                        className="absolute left-0 top-1.5 bottom-1.5 w-0.5 bg-accent rounded-full"
-                      />
-                    ) : null}
-                    <Mic
-                      size={18}
-                      strokeWidth={1.75}
-                      className={`shrink-0 ${isActive ? 'text-accent' : ''}`}
-                      aria-hidden="true"
-                    />
-                    <span className="flex-1 truncate">Audio Recorder</span>
-                  </>
-                )}
-              </NavLink>
-            </li>
-            <li>
-              <NavLink
-                to="/library"
-                onClick={onNavigate}
-                className={() => linkClass(isLibraryActive)}
-              >
-                <>
-                  {isLibraryActive ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute left-0 top-1.5 bottom-1.5 w-0.5 bg-accent rounded-full"
-                    />
-                  ) : null}
-                  <AudioLines
-                    size={18}
-                    strokeWidth={1.75}
-                    className={`shrink-0 ${isLibraryActive ? 'text-accent' : ''}`}
-                    aria-hidden="true"
-                  />
-                  <span className="flex-1 truncate">Audio Library</span>
-                </>
-              </NavLink>
-            </li>
-            <li>
-              <NavLink
-                to="/text-to-speech"
-                onClick={onNavigate}
-                className={({ isActive }) => linkClass(isActive)}
-              >
-                {({ isActive }) => (
-                  <>
-                    {isActive ? (
-                      <span
-                        aria-hidden="true"
-                        className="absolute left-0 top-1.5 bottom-1.5 w-0.5 bg-accent rounded-full"
-                      />
-                    ) : null}
-                    <Volume2
-                      size={18}
-                      strokeWidth={1.75}
-                      className={`shrink-0 ${isActive ? 'text-accent' : ''}`}
-                      aria-hidden="true"
-                    />
-                    <span className="flex-1 truncate">Text to Speech</span>
-                  </>
-                )}
-              </NavLink>
-            </li>
-          </ul>
-        </div>
+        {renderNavSection('Workspace', workspaceItems)}
+        {renderNavSection('Audio Studio', studioItems)}
       </nav>
 
       {/* Bottom settings, appearance & user footer */}
-      <div className="p-3 border-t border-border space-y-1.5 shrink-0">
+      <div className="border-t border-shell-border p-2.5 space-y-2 shrink-0">
         <div className="flex items-center gap-1.5">
-          <NavLink
-            to="/settings"
-            onClick={onNavigate}
-            className={({ isActive }) => `${linkClass(isActive)} flex-1 min-w-0`}
-          >
-            {({ isActive }) => (
-              <>
-                {isActive ? (
-                  <span
+          <div className="flex-1 min-w-0">
+            <NavLink
+              to="/settings"
+              onClick={onNavigate}
+              className={({ isActive }) => linkClass(isActive)}
+            >
+              {({ isActive }) => (
+                <>
+                  {renderActiveMarker(isActive)}
+                  <Settings
+                    size={17}
+                    strokeWidth={1.75}
+                    className={[
+                      'shrink-0',
+                      isActive ? 'text-shell-indicator' : 'text-shell-muted',
+                    ].join(' ')}
                     aria-hidden="true"
-                    className="absolute left-0 top-1.5 bottom-1.5 w-0.5 bg-accent rounded-full"
                   />
-                ) : null}
-                <Settings
-                  size={18}
-                  strokeWidth={1.75}
-                  className={`shrink-0 ${isActive ? 'text-accent' : ''}`}
-                  aria-hidden="true"
-                />
-                <span className="truncate">Settings</span>
-              </>
-            )}
-          </NavLink>
+                  <span className="truncate">Settings</span>
+                </>
+              )}
+            </NavLink>
+          </div>
 
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={isDark ? 'Light Studio Paper' : 'Dark Studio Ink'}
-            className="p-2 rounded-xl text-ink-secondary hover:text-ink hover:bg-elevated border border-transparent hover:border-border transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer shrink-0"
+          <Tooltip
+            content={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            side="top"
           >
-            {isDark ? (
-              <Sun size={17} strokeWidth={1.75} aria-hidden="true" />
-            ) : (
-              <Moon size={17} strokeWidth={1.75} aria-hidden="true" />
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-shell-muted hover:text-shell-ink hover:bg-shell-hover border border-shell-border/80 bg-shell-card/60 transition-[color,background-color] duration-150 cursor-pointer shrink-0"
+            >
+              {isDark ? (
+                <Sun size={16} strokeWidth={1.75} aria-hidden="true" />
+              ) : (
+                <Moon size={16} strokeWidth={1.75} aria-hidden="true" />
+              )}
+            </button>
+          </Tooltip>
         </div>
 
-        <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-surface border border-border shadow-[var(--shadow-card)]">
-          <div className="w-8 h-8 rounded-full bg-accent-soft text-accent-hover border border-accent/25 text-xs font-semibold flex items-center justify-center shrink-0">
+        <div className="rounded-xl bg-shell-card border border-shell-border flex items-center gap-2 px-2.5 py-2">
+          <div className="w-8 h-8 rounded-full bg-shell-active text-shell-indicator border border-shell-border type-label flex items-center justify-center shrink-0">
             {initials || 'VN'}
           </div>
+
           <div className="flex-1 min-w-0">
-            <p className="text-xs font-medium text-ink truncate">
+            <p className="type-label text-shell-ink truncate">
               {displayName}
             </p>
-            <p className="text-[11px] text-ink-muted truncate">
+            <p className="type-caption text-shell-muted truncate">
               {displayEmail}
             </p>
           </div>
+
           {onLogout ? (
-            <button
-              type="button"
-              onClick={onLogout}
-              aria-label="Log out"
-              title="Log out"
-              className="p-1.5 rounded-lg text-ink-secondary hover:text-danger hover:bg-sunken transition-[color,background-color] duration-150 ease-in-out cursor-pointer"
-            >
-              <LogOut size={18} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            <Tooltip content="Log out" side="top">
+              <button
+                type="button"
+                onClick={onLogout}
+                aria-label="Log out"
+                className="p-1.5 rounded-lg text-shell-muted hover:text-shell-ink hover:bg-shell-hover transition-[color,background-color] duration-150 cursor-pointer shrink-0"
+              >
+                <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </Tooltip>
           ) : null}
         </div>
       </div>

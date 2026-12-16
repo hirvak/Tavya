@@ -4,12 +4,13 @@ export default function EmptyState({
   description,
   action = null,
   compact = false,
+  firstRun = true,
   className = '',
 }) {
   return (
     <div
       className={[
-        'bg-surface border border-border rounded-2xl text-center',
+        'bg-surface border border-border rounded-[16px] text-center',
         compact ? 'px-5 py-8' : 'px-6 py-12',
         'shadow-[var(--shadow-card)] flex flex-col items-center justify-center animate-studio-fade',
         className,
@@ -33,7 +34,7 @@ export default function EmptyState({
           >
             <div
               className={[
-                'rounded-xl bg-surface border border-border/80 flex items-center justify-center text-accent',
+                'rounded-xl bg-accent-soft border border-accent/20 flex items-center justify-center text-accent-hover',
                 compact ? 'w-8 h-8' : 'w-10 h-10',
               ].join(' ')}
             >
@@ -42,15 +43,17 @@ export default function EmptyState({
           </div>
           <span
             aria-hidden="true"
-            className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sage-soft border border-sage-border"
+            className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-mint border border-surface"
           />
         </div>
       ) : null}
       {title ? (
-        <h3 className="font-serif text-xl font-semibold text-ink">{title}</h3>
+        <h3 className={firstRun ? 'type-empty-title text-ink' : 'type-section-title text-ink'}>
+          {title}
+        </h3>
       ) : null}
       {description ? (
-        <p className="text-sm text-ink-secondary max-w-md mt-1.5 leading-relaxed">
+        <p className="type-body-sm text-ink-secondary max-w-md mt-1.5">
           {description}
         </p>
       ) : null}

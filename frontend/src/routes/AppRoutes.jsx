@@ -23,6 +23,10 @@ const DevThemeShowcase = import.meta.env.DEV
   ? lazy(() => import('../pages/DesignSystemPreview'))
   : null;
 
+const DevTypographySpecimen = import.meta.env.DEV
+  ? lazy(() => import('../pages/TypographySpecimen'))
+  : null;
+
 export default function AppRoutes() {
   return (
     <BrowserRouter>
@@ -50,7 +54,7 @@ export default function AppRoutes() {
           </Route>
         </Route>
 
-        {/* Dev-only design system showcase */}
+        {/* Dev-only design system & typography routes */}
         {import.meta.env.DEV && DevThemeShowcase ? (
           <Route
             path="/dev/theme"
@@ -65,6 +69,26 @@ export default function AppRoutes() {
                   }
                 >
                   <DevThemeShowcase />
+                </Suspense>
+              </AppShell>
+            }
+          />
+        ) : null}
+
+        {import.meta.env.DEV && DevTypographySpecimen ? (
+          <Route
+            path="/dev/typography"
+            element={
+              <AppShell>
+                <Suspense
+                  fallback={
+                    <div className="space-y-4">
+                      <Skeleton className="h-10 w-64" />
+                      <Skeleton className="h-40 w-full" />
+                    </div>
+                  }
+                >
+                  <DevTypographySpecimen />
                 </Suspense>
               </AppShell>
             }

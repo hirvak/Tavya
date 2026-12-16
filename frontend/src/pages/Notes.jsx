@@ -15,7 +15,6 @@ import DeleteNoteModal from '../components/notes/DeleteNoteModal';
 import ManageTagsModal from '../components/notes/ManageTagsModal';
 import NoteCard from '../components/notes/NoteCard';
 import NoteToolbar from '../components/notes/NoteToolbar';
-import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import EmptyState from '../components/ui/EmptyState';
 import { SkeletonCard } from '../components/ui/Skeleton';
@@ -252,27 +251,53 @@ export default function Notes() {
     [tags, selectedTagId]
   );
 
+  const tagCounts = useMemo(() => {
+    const counts = new Map();
+    for (const note of notes) {
+      if (!Array.isArray(note?.tags)) continue;
+      for (const tag of note.tags) {
+        counts.set(tag.id, (counts.get(tag.id) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [notes]);
+
+  const showPinnedSection =
+    !showFavouritesOnly && !trimmedSearch && selectedTagId === null;
+  const pinnedFavourites = useMemo(
+    () => (showPinnedSection ? visibleNotes.filter((n) => n.is_favourite) : []),
+    [showPinnedSection, visibleNotes]
+  );
+  const unpinnedNotes = useMemo(
+    () =>
+      showPinnedSection && pinnedFavourites.length > 0
+        ? visibleNotes.filter((n) => !n.is_favourite)
+        : visibleNotes,
+    [showPinnedSection, pinnedFavourites.length, visibleNotes]
+  );
+
   return (
-    <div className="space-y-6">
-      <header className="rounded-2xl bg-surface border border-border px-5 py-5 sm:px-7 sm:py-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div className="space-y-5">
+      <header className="border-b border-border pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1.5">
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
-            Notebook
-          </p>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink tracking-tight leading-tight">
-              {showFavouritesOnly ? 'Favourites' : 'My Notes'}
-            </h1>
+            <p className="type-eyebrow text-ink-muted">
+              Notebook
+            </p>
             {!loading && !error ? (
-              <Badge variant="sage">
-                {visibleNotes.length} {visibleNotes.length === 1 ? 'note' : 'notes'}
-              </Badge>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-border bg-sunken text-ink-secondary type-count-badge">
+                {visibleNotes.length}{' '}
+                {visibleNotes.length === 1 ? 'note' : 'notes'}
+              </span>
             ) : null}
           </div>
-          <p className="text-sm text-ink-secondary">
+          <h1 className="type-page-title text-ink">
+            {showFavouritesOnly ? 'Favourites' : 'My Notes'}
+          </h1>
+          <p className="type-body-sm text-ink-secondary">
             {showFavouritesOnly
               ? 'Your starred notes kept close at hand.'
-              : 'Search, tag, filter, and organize your written notes.'}
+              : 'Search, tag, filter, and organize your written and AI-generated notes.'}
           </p>
         </div>
 
@@ -299,6 +324,7 @@ export default function Notes() {
         showFavouritesOnly={showFavouritesOnly}
         onFilterChange={handleFilterChange}
         tags={tags}
+        tagCounts={tagCounts}
         selectedTagId={selectedTagId}
         onTagFilterChange={handleTagFilterChange}
         viewMode={viewMode}
@@ -324,7 +350,7 @@ export default function Notes() {
             <AlertCircle
               size={18}
               strokeWidth={1.75}
-              className="text-danger shrink-0 mt-0.5"
+              className="text-danger-ink shrink-0 mt-0.5"
               aria-hidden="true"
             />
             <div className="space-y-1">
@@ -345,6 +371,7 @@ export default function Notes() {
       ) : visibleNotes.length === 0 ? (
         trimmedSearch ? (
           <EmptyState
+            firstRun={false}
             icon={Search}
             title={`No notes match '${trimmedSearch}'`}
             description="Try a different keyword or clear the search filter."
@@ -356,6 +383,7 @@ export default function Notes() {
           />
         ) : selectedTagId !== null ? (
           <EmptyState
+            firstRun={false}
             icon={TagIcon}
             title={`No notes tagged '${selectedTag?.name || 'selected tag'}'`}
             description="Assign this tag to a note or clear the tag filter."
@@ -394,23 +422,76 @@ export default function Notes() {
           />
         )
       ) : (
-        <div
-          className={
-            viewMode === 'list'
-              ? 'space-y-3'
-              : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'
-          }
-        >
-          {visibleNotes.map((note) => (
-            <NoteCard
-              key={note.id}
-              note={note}
-              viewMode={viewMode}
-              isTogglingFavourite={Boolean(togglingIds[note.id])}
-              onToggleFavourite={handleToggleFavourite}
-              onRequestDelete={setNoteToDelete}
-            />
-          ))}
+        <div className="space-y-6">
+          {pinnedFavourites.length > 0 ? (
+            <section aria-label="Pinned favourite notes" className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Star
+                  size={14}
+                  strokeWidth={1.9}
+                  className="fill-accent text-accent"
+                  aria-hidden="true"
+                />
+                <h2 className="type-eyebrow text-ink-muted">
+                  Pinned favourites
+                </h2>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-border bg-sunken text-ink-secondary type-count-badge">
+                  {pinnedFavourites.length}
+                </span>
+              </div>
+              <div
+                className={
+                  viewMode === 'list'
+                    ? 'space-y-2.5'
+                    : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch'
+                }
+              >
+                {pinnedFavourites.map((note) => (
+                  <NoteCard
+                    key={note.id}
+                    note={note}
+                    viewMode={viewMode}
+                    isTogglingFavourite={Boolean(togglingIds[note.id])}
+                    onToggleFavourite={handleToggleFavourite}
+                    onRequestDelete={setNoteToDelete}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {unpinnedNotes.length > 0 ? (
+            <section aria-label="Notes collection" className="space-y-3">
+              {pinnedFavourites.length > 0 ? (
+                <div className="flex items-center gap-2">
+                  <h2 className="type-eyebrow text-ink-muted">
+                    All other notes
+                  </h2>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-border bg-sunken text-ink-secondary type-count-badge">
+                    {unpinnedNotes.length}
+                  </span>
+                </div>
+              ) : null}
+              <div
+                className={
+                  viewMode === 'list'
+                    ? 'space-y-2.5'
+                    : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch'
+                }
+              >
+                {unpinnedNotes.map((note) => (
+                  <NoteCard
+                    key={note.id}
+                    note={note}
+                    viewMode={viewMode}
+                    isTogglingFavourite={Boolean(togglingIds[note.id])}
+                    onToggleFavourite={handleToggleFavourite}
+                    onRequestDelete={setNoteToDelete}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
         </div>
       )}
 

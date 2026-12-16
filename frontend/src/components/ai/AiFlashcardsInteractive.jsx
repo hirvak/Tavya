@@ -32,11 +32,11 @@ export default function AiFlashcardsInteractive({ data }) {
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2 text-xs text-ink-muted">
-          <span className="font-mono tabular-nums font-medium text-ink-secondary">
+        <div className="flex items-center justify-between gap-2 type-caption">
+          <span className="tabular-nums type-label text-ink-secondary">
             Card {safeIndex + 1} of {flashcards.length}
           </span>
-          <span className="font-mono tabular-nums">{progressPercent}%</span>
+          <span className="tabular-nums">{progressPercent}%</span>
         </div>
         <div
           className="h-1.5 w-full rounded-full bg-sunken overflow-hidden"
@@ -81,7 +81,7 @@ export default function AiFlashcardsInteractive({ data }) {
 
         {!isFlipped ? (
           <div className="my-auto py-2">
-            <p className="font-serif text-lg sm:text-xl font-semibold text-ink leading-relaxed break-words">
+            <p className="type-section-title text-ink break-words">
               {card.front}
             </p>
           </div>
@@ -99,7 +99,7 @@ export default function AiFlashcardsInteractive({ data }) {
           </div>
         )}
 
-        <div className="text-[11px] text-ink-muted">
+        <div className="type-caption">
           {isFlipped ? 'Showing answer & explanation' : 'Think of your answer, then click to flip'}
         </div>
       </button>
@@ -153,9 +153,9 @@ export default function AiFlashcardsInteractive({ data }) {
                 aria-current={active ? 'step' : undefined}
                 onClick={() => goToIndex(idx)}
                 className={[
-                  'min-w-7 h-7 px-2 rounded-lg text-xs font-mono tabular-nums transition-[color,background-color,border-color] duration-150 cursor-pointer border',
+                  'min-w-8 min-h-8 px-2 py-1 rounded-lg type-count-badge transition-[color,background-color,border-color] duration-150 cursor-pointer border',
                   active
-                    ? 'bg-accent text-on-accent border-accent font-semibold'
+                    ? 'bg-accent text-on-accent border-accent'
                     : 'bg-surface text-ink-secondary border-border hover:bg-sunken hover:text-ink',
                 ].join(' ')}
               >

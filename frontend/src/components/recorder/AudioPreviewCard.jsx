@@ -12,8 +12,9 @@ import {
   formatFileSize,
   getFormatLabel,
 } from '../../lib/audio';
-import Badge from '../ui/Badge';
+import { Pill } from '../ui/Badge';
 import Button from '../ui/Button';
+import Card from '../ui/Card';
 import Tooltip from '../ui/Tooltip';
 
 const PREVIEW_SPEEDS = [1, 1.25, 1.5, 2];
@@ -104,9 +105,11 @@ const AudioPreviewCard = forwardRef(function AudioPreviewCard(
   const maxSliderMs = Math.max(totalDurationMs, 100);
 
   return (
-    <section
+    <Card
+      as="section"
+      variant="standard"
       aria-label="Audio playback preview"
-      className="bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-4 animate-studio-fade"
+      className="space-y-4 animate-studio-fade"
     >
       <audio
         ref={audioRef}
@@ -135,18 +138,18 @@ const AudioPreviewCard = forwardRef(function AudioPreviewCard(
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-serif text-lg font-semibold text-ink">
+        <h2 className="type-section-title text-ink">
           Recording preview
         </h2>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="sage">{getFormatLabel(recording.mimeType)}</Badge>
-          <Badge variant="neutral">
+          <Pill variant="accent">{getFormatLabel(recording.mimeType)}</Pill>
+          <Pill variant="neutral">
             {formatFileSize(recording.sizeBytes)}
-          </Badge>
-          <Badge variant="neutral">
+          </Pill>
+          <Pill variant="neutral">
             {formatDurationMs(totalDurationMs)}
-          </Badge>
+          </Pill>
         </div>
       </div>
 
@@ -197,13 +200,13 @@ const AudioPreviewCard = forwardRef(function AudioPreviewCard(
             className="flex-1 min-w-[120px] accent-accent cursor-pointer"
           />
 
-          <span className="font-mono text-xs text-ink-secondary tabular-nums whitespace-nowrap">
+          <span className="type-mono text-ink-secondary whitespace-nowrap">
             {formatDurationMs(currentTimeMs)} / {formatDurationMs(totalDurationMs)}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/60">
-          <span className="text-[11px] text-ink-muted">Preview speed</span>
+          <span className="type-caption">Preview speed</span>
           <div
             role="group"
             aria-label="Preview playback speed"
@@ -219,9 +222,9 @@ const AudioPreviewCard = forwardRef(function AudioPreviewCard(
                   aria-pressed={isSelected}
                   aria-label={`Set preview speed to ${speed}x`}
                   className={[
-                    'px-2 py-0.5 rounded-full font-mono text-[11px] font-medium border transition-[background-color,color,border-color] duration-150 cursor-pointer',
+                    'px-2 py-0.5 rounded-full type-pill tabular-nums border transition-[background-color,color,border-color] duration-150 cursor-pointer',
                     isSelected
-                      ? 'bg-accent text-white border-accent'
+                      ? 'bg-accent text-on-accent border-accent'
                       : 'bg-surface border-border text-ink-secondary hover:text-ink hover:border-accent/40',
                   ].join(' ')}
                 >
@@ -237,7 +240,7 @@ const AudioPreviewCard = forwardRef(function AudioPreviewCard(
         <HardDrive
           size={15}
           strokeWidth={1.75}
-          className="shrink-0 mt-0.5 text-sage"
+          className="shrink-0 mt-0.5 text-accent"
           aria-hidden="true"
         />
         <span>
@@ -246,7 +249,7 @@ const AudioPreviewCard = forwardRef(function AudioPreviewCard(
             : 'Stored in browser memory until you save it to your Audio Library or download locally.'}
         </span>
       </p>
-    </section>
+    </Card>
   );
 });
 

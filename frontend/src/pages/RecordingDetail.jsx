@@ -3,7 +3,9 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowLeft,
+  Clock,
   FileQuestion,
+  Headphones,
   Loader2,
   Pause,
   Pencil,
@@ -23,6 +25,7 @@ import StickyAudioBar from '../components/transcription/StickyAudioBar';
 import TranscriptionPanel from '../components/transcription/TranscriptionPanel';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
+import Card from '../components/ui/Card';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
 import Input from '../components/ui/Input';
@@ -573,15 +576,21 @@ export default function RecordingDetail() {
         aria-busy="true"
         aria-label="Loading recording"
       >
-        <Skeleton className="h-6 w-40" />
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-5 bg-surface border border-border rounded-2xl p-6 space-y-4">
-            <Skeleton className="h-8 w-2/3" />
-            <Skeleton className="h-4 w-48" />
-            <Skeleton className="h-12 w-full" />
+        <div className="flex items-center justify-between gap-3">
+          <Skeleton className="h-6 w-40" />
+          <div className="flex gap-2">
+            <Skeleton className="h-10 w-24" />
+            <Skeleton className="h-10 w-24" />
           </div>
-          <div className="lg:col-span-7 bg-surface border border-border rounded-2xl p-6 space-y-4">
-            <Skeleton className="h-6 w-36" />
+        </div>
+        <Skeleton className="h-36 w-full rounded-[20px]" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-7 bg-surface border border-border rounded-[16px] p-6 space-y-4">
+            <Skeleton className="h-6 w-44" />
+            <Skeleton className="h-32 w-full" />
+          </div>
+          <div className="lg:col-span-5 bg-surface border border-border rounded-[16px] p-6 space-y-4">
+            <Skeleton className="h-10 w-full" />
             <Skeleton className="h-28 w-full" />
           </div>
         </div>
@@ -627,7 +636,7 @@ export default function RecordingDetail() {
             <AlertCircle
               size={18}
               strokeWidth={1.75}
-              className="text-danger shrink-0 mt-0.5"
+              className="text-danger-ink shrink-0 mt-0.5"
               aria-hidden="true"
             />
             <div className="space-y-1">
@@ -650,10 +659,14 @@ export default function RecordingDetail() {
   }
 
   const maxSliderMs = Math.max(totalDurationMs, 100);
+  const progressPct =
+    maxSliderMs > 0
+      ? Math.min(100, Math.max(0, (currentTimeMs / maxSliderMs) * 100))
+      : 0;
   const sourceMeta = getRecordingSourceMeta(recording.source);
 
   return (
-    <div className="space-y-6">
+    <div className={`space-y-6 ${audioUrl && !isPlayerVisible ? 'pb-28 lg:pb-24' : ''}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           to="/library"
@@ -693,56 +706,53 @@ export default function RecordingDetail() {
         />
       ) : null}
 
-      {/* Desktop two-column / Mobile single-column layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left column: Recording metadata & authenticated audio player */}
-        <section
-          ref={playerCardRef}
-          className="lg:col-span-5 lg:sticky lg:top-24 bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-5"
-        >
-          <div className="space-y-2.5 border-b border-border pb-4">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="space-y-1 min-w-0">
-                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
-                  Recording
-                </p>
-                <h1 className="font-serif text-[26px] sm:text-[28px] font-semibold text-ink tracking-tight leading-tight break-words">
-                  {recording.title}
-                </h1>
-              </div>
-              <Badge variant={sourceMeta.variant} className="shrink-0">
-                {sourceMeta.label}
-              </Badge>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
-              <span>Created {formatDetailedDate(recording.created_at)}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">
-                Duration {formatDurationMs(totalDurationMs)}
-              </span>
-            </div>
+      {/* Header metadata + Dark Teal Studio Audio Player */}
+      <section ref={playerCardRef} aria-label="Recording header and audio player" className="space-y-4">
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={sourceMeta.variant} dot>
+              {sourceMeta.label}
+            </Badge>
+            <span className="inline-flex items-center gap-1.5 type-mono text-ink-muted">
+              <Clock size={12} strokeWidth={1.75} aria-hidden="true" />
+              {formatDurationMs(totalDurationMs)}
+            </span>
+            <span aria-hidden="true" className="text-border-strong">
+              ·
+            </span>
+            <span className="type-caption text-ink-secondary tabular-nums">
+              Created {formatDetailedDate(recording.created_at)}
+            </span>
           </div>
 
+          <h1 className="type-page-title text-ink break-words">
+            {recording.title}
+          </h1>
+        </div>
+
+        <Card variant="feature" padding="md" className="space-y-4">
           {audioLoading ? (
-            <div className="bg-sunken/70 border border-border rounded-xl p-4 flex items-center gap-2.5 text-sm text-ink-secondary">
+            <div
+              className="flex items-center gap-2.5 py-2 text-sm text-studio-muted"
+              aria-busy="true"
+            >
               <Loader2
                 size={18}
                 strokeWidth={1.75}
                 className="animate-spin text-accent"
                 aria-hidden="true"
               />
-              <span>Loading audio player…</span>
+              <span>Loading authenticated audio stream…</span>
             </div>
           ) : audioError ? (
             <p
-              className="bg-danger/10 border border-danger/30 rounded-xl p-3.5 text-sm text-danger"
+              className="bg-danger/10 border border-danger/35 rounded-xl p-3.5 text-sm text-danger-ink"
               role="alert"
             >
               {audioError}
             </p>
           ) : audioUrl ? (
-            <div className="bg-sunken/75 border border-border rounded-xl p-4 space-y-3">
+            <>
               <audio
                 ref={audioRef}
                 src={audioUrl}
@@ -774,21 +784,24 @@ export default function RecordingDetail() {
                 }}
               />
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-3">
                 <Tooltip
                   content={isPlaying ? 'Pause audio' : 'Play audio'}
                   shortcut="Space"
                 >
-                  <Button
-                    variant="primary"
-                    size="md"
-                    leftIcon={isPlaying ? Pause : Play}
+                  <button
+                    type="button"
                     onClick={togglePlayback}
                     aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
-                    className="shrink-0"
+                    className="inline-flex items-center justify-center gap-2 min-h-10 py-2 px-5 rounded-full bg-accent text-on-accent hover:bg-accent-hover type-button transition-[background-color,transform] duration-150 shrink-0 cursor-pointer active:scale-[0.98]"
                   >
-                    {isPlaying ? 'Pause' : 'Play'}
-                  </Button>
+                    {isPlaying ? (
+                      <Pause size={16} strokeWidth={2.2} aria-hidden="true" />
+                    ) : (
+                      <Play size={16} strokeWidth={2.2} aria-hidden="true" />
+                    )}
+                    <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                  </button>
                 </Tooltip>
 
                 <Tooltip content="Rewind 5 seconds" shortcut="J">
@@ -796,7 +809,7 @@ export default function RecordingDetail() {
                     type="button"
                     onClick={() => seekBySeconds(-SEEK_STEP_SECONDS)}
                     aria-label="Rewind 5 seconds"
-                    className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-surface text-ink-secondary hover:text-ink hover:border-accent/40 transition-[color,border-color] duration-150 shrink-0 cursor-pointer"
+                    className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-studio-border bg-surface/85 text-studio-ink hover:bg-studio-hover transition-[color,background-color] duration-150 shrink-0 cursor-pointer"
                   >
                     <RotateCcw size={15} strokeWidth={1.75} aria-hidden="true" />
                   </button>
@@ -807,89 +820,107 @@ export default function RecordingDetail() {
                     type="button"
                     onClick={() => seekBySeconds(SEEK_STEP_SECONDS)}
                     aria-label="Forward 5 seconds"
-                    className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-surface text-ink-secondary hover:text-ink hover:border-accent/40 transition-[color,border-color] duration-150 shrink-0 cursor-pointer"
+                    className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-studio-border bg-surface/85 text-studio-ink hover:bg-studio-hover transition-[color,background-color] duration-150 shrink-0 cursor-pointer"
                   >
                     <RotateCw size={15} strokeWidth={1.75} aria-hidden="true" />
                   </button>
                 </Tooltip>
 
-                <input
-                  type="range"
-                  min={0}
-                  max={maxSliderMs}
-                  value={Math.min(currentTimeMs, maxSliderMs)}
-                  onChange={handleSeek}
-                  aria-label="Audio playback position"
-                  className="flex-1 min-w-0 accent-accent cursor-pointer"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
-                <span className="font-mono text-ink-secondary tabular-nums">
-                  {formatDurationMs(currentTimeMs)} /{' '}
-                  {formatDurationMs(totalDurationMs)}
-                </span>
-
-                <div
-                  role="group"
-                  aria-label="Playback speed"
-                  className="inline-flex items-center gap-1"
-                >
-                  {PLAYBACK_SPEEDS.map((speed) => {
-                    const isSelected = playbackRate === speed;
-                    return (
-                      <button
-                        key={speed}
-                        type="button"
-                        onClick={() => setPlaybackRate(speed)}
-                        aria-pressed={isSelected}
-                        aria-label={`Set playback speed to ${speed}x`}
-                        className={[
-                          'px-2 py-0.5 rounded-full font-mono text-[11px] font-medium border transition-[background-color,color,border-color] duration-150 cursor-pointer',
-                          isSelected
-                            ? 'bg-accent text-white border-accent'
-                            : 'bg-surface border-border text-ink-secondary hover:text-ink hover:border-accent/40',
-                        ].join(' ')}
-                      >
-                        {speed}x
-                      </button>
-                    );
-                  })}
+                {/* Studio progress bar scrubber */}
+                <div className="relative flex-1 min-w-[160px] flex items-center h-6">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 h-2 rounded-full bg-surface/80 border border-studio-border/60 overflow-hidden"
+                  >
+                    <div
+                      className="h-full bg-studio-bar transition-[width] duration-75"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={maxSliderMs}
+                    value={Math.min(currentTimeMs, maxSliderMs)}
+                    onChange={handleSeek}
+                    aria-label="Audio playback position"
+                    className="relative w-full h-5 opacity-90 accent-accent cursor-pointer"
+                  />
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted pt-0.5">
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    aria-hidden="true"
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      isPlaying ? 'bg-accent animate-pulse' : 'bg-sage'
-                    }`}
-                  />
-                  <span>Authenticated stream</span>
-                </span>
-                <span className="hidden sm:inline font-mono">
-                  Space play · J/K ±5s
-                </span>
-              </div>
-            </div>
-          ) : null}
-        </section>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-studio-border type-caption">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="type-mono text-studio-muted">
+                    <span className="text-accent">
+                      {formatDurationMs(currentTimeMs)}
+                    </span>{' '}
+                    / {formatDurationMs(totalDurationMs)}
+                  </span>
+                  <span className="hidden sm:inline-flex items-center gap-1.5 text-studio-muted">
+                    <span
+                      aria-hidden="true"
+                      className={`w-2 h-2 rounded-full ${
+                        isPlaying ? 'bg-mint animate-pulse' : 'bg-mint'
+                      }`}
+                    />
+                    <Headphones size={12} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Authenticated stream</span>
+                  </span>
+                </div>
 
-        {/* Right column: Transcription panel & interactive segments */}
-        <div className="lg:col-span-7">
-          <TranscriptionPanel
-            recordingId={recording.id}
-            recordingTitle={recording.title}
-            transcriptionState={transcriptionState}
-            activeSegmentId={activeSegmentId}
-            highlightedSegmentId={parsedTargetSegmentId}
-            isPlaying={isPlaying}
-            audioReady={Boolean(audioUrl)}
-            onSeekToTime={handleSeekToTime}
-          />
-        </div>
-      </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="hidden md:inline type-mono text-studio-muted">
+                    Space play · J/K ±5s
+                  </span>
+
+                  <div
+                    role="group"
+                    aria-label="Playback speed"
+                    className="inline-flex items-center gap-1"
+                  >
+                    {PLAYBACK_SPEEDS.map((speed) => {
+                      const isSelected = playbackRate === speed;
+                      return (
+                        <button
+                          key={speed}
+                          type="button"
+                          onClick={() => setPlaybackRate(speed)}
+                          aria-pressed={isSelected}
+                          aria-label={`Set playback speed to ${speed}x`}
+                          className={[
+                            'px-2.5 py-0.5 rounded-full type-pill tabular-nums border transition-[background-color,color,border-color] duration-150 cursor-pointer',
+                            isSelected
+                              ? 'bg-accent text-on-accent border-accent'
+                              : 'bg-surface/85 border-studio-border text-studio-muted hover:text-studio-ink hover:border-accent/45',
+                          ].join(' ')}
+                        >
+                          {speed}x
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : null}
+        </Card>
+      </section>
+
+      {/* Main Transcript (7 cols) + Right Tabbed Workspace (5 cols) */}
+      <TranscriptionPanel
+        recording={recording}
+        recordingId={recording.id}
+        recordingTitle={recording.title}
+        transcriptionState={transcriptionState}
+        activeSegmentId={activeSegmentId}
+        highlightedSegmentId={parsedTargetSegmentId}
+        isPlaying={isPlaying}
+        audioReady={Boolean(audioUrl)}
+        onSeekToTime={handleSeekToTime}
+        onOpenRename={openRenameModal}
+        onOpenDelete={() => setDeleteOpen(true)}
+      />
 
       {/* Rename Modal */}
       <Modal

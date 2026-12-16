@@ -117,7 +117,7 @@ export default function Modal({
         ref={dialogPanelRef}
         tabIndex={-1}
         className={[
-          'w-full max-h-[90vh] flex flex-col bg-surface border border-border rounded-2xl p-6 focus:outline-none',
+          'w-full max-h-[90vh] flex flex-col bg-surface border border-border rounded-[16px] p-6 focus:outline-none',
           'shadow-[var(--shadow-overlay)] animate-studio-scale',
           maxWidthClass,
         ].join(' ')}
@@ -127,13 +127,13 @@ export default function Modal({
             {title ? (
               <h2
                 id={titleId}
-                className="font-serif text-xl font-semibold text-ink"
+                className="type-section-title text-ink"
               >
                 {title}
               </h2>
             ) : null}
             {description ? (
-              <p className="text-sm text-ink-secondary">{description}</p>
+              <p className="type-body-sm text-ink-secondary">{description}</p>
             ) : null}
           </div>
           {onClose ? (

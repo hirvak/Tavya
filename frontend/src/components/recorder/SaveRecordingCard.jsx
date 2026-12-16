@@ -17,8 +17,9 @@ import {
   getFormatLabel,
   validateRecordingFormat,
 } from '../../lib/audio';
-import Badge from '../ui/Badge';
+import { Pill } from '../ui/Badge';
 import Button from '../ui/Button';
+import Card from '../ui/Card';
 import Input, { Select } from '../ui/Input';
 
 export default function SaveRecordingCard({
@@ -68,60 +69,62 @@ export default function SaveRecordingCard({
   }
 
   return (
-    <section
+    <Card
+      as="section"
+      variant="standard"
       aria-label="Save recording to library"
-      className="bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-5 animate-studio-fade"
+      className="space-y-5 animate-studio-fade"
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
         <div className="space-y-1">
-          <h2 className="font-serif text-lg font-semibold text-ink">
+          <h2 className="type-section-title text-ink">
             Save to Audio Library
           </h2>
-          <p className="text-xs text-ink-secondary">
+          <p className="type-caption text-ink-secondary">
             Name your recording and save it permanently to play back or
             transcribe anytime.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={formatCheck.valid ? 'neutral' : 'danger'}>
+          <Pill variant={formatCheck.valid ? 'neutral' : 'danger'}>
             {formatBadgeText}
-          </Badge>
-          <Badge variant={exceedsMaxSize ? 'danger' : 'neutral'}>
+          </Pill>
+          <Pill variant={exceedsMaxSize ? 'danger' : 'neutral'}>
             {formatFileSize(recording.sizeBytes)}
-          </Badge>
-          <Badge variant="neutral">
+          </Pill>
+          <Pill variant="neutral">
             {formatDurationMs(recording.durationMs)}
-          </Badge>
+          </Pill>
         </div>
       </div>
 
       {blockingReason ? (
         <div
           role="alert"
-          className="bg-danger/10 border border-danger/30 rounded-lg p-3.5 flex items-start gap-2.5"
+          className="bg-danger/10 border border-danger/30 rounded-xl p-3.5 flex items-start gap-2.5"
         >
           <AlertCircle
             size={18}
             strokeWidth={1.75}
-            className="text-danger shrink-0 mt-0.5"
+            className="text-danger-ink shrink-0 mt-0.5"
             aria-hidden="true"
           />
-          <p className="text-sm text-danger">{blockingReason}</p>
+          <p className="text-sm text-danger-ink">{blockingReason}</p>
         </div>
       ) : null}
 
       {savedRecording ? (
         <div className="space-y-4">
-          <div className="bg-success/10 border border-success/30 rounded-lg p-4 flex items-start gap-3">
+          <div className="bg-success-soft border border-success/30 rounded-xl p-4 flex items-start gap-3">
             <CheckCircle2
               size={18}
               strokeWidth={1.75}
-              className="text-success shrink-0 mt-0.5"
+              className="text-success-ink shrink-0 mt-0.5"
               aria-hidden="true"
             />
             <div className="space-y-1 min-w-0">
-              <p className="text-sm font-medium text-ink">
+              <p className="text-sm font-semibold text-ink">
                 Saved to Audio Library
               </p>
               <p className="text-xs text-ink-secondary break-words">
@@ -134,20 +137,20 @@ export default function SaveRecordingCard({
           {transcriptionError ? (
             <div
               role="alert"
-              className="bg-danger/10 border border-danger/30 rounded-lg p-4 space-y-3"
+              className="bg-danger/10 border border-danger/30 rounded-xl p-4 space-y-3"
             >
               <div className="flex items-start gap-2.5">
                 <AlertCircle
                   size={18}
                   strokeWidth={1.75}
-                  className="text-danger shrink-0 mt-0.5"
+                  className="text-danger-ink shrink-0 mt-0.5"
                   aria-hidden="true"
                 />
                 <div className="space-y-1">
                   <p className="text-sm font-medium text-ink">
                     Recording saved, but transcription could not start
                   </p>
-                  <p className="text-xs text-danger">{transcriptionError}</p>
+                  <p className="text-xs text-danger-ink">{transcriptionError}</p>
                 </div>
               </div>
 
@@ -274,7 +277,7 @@ export default function SaveRecordingCard({
                       : 'Step 1/2: Uploading recording…'
                     : 'Uploading recording to your library…'}
                 </span>
-                <span className="font-mono tabular-nums">{uploadProgress}%</span>
+                <span className="type-caption tabular-nums text-ink-secondary">{uploadProgress}%</span>
               </div>
               <div className="h-2 w-full bg-surface border border-border rounded-full overflow-hidden">
                 <div
@@ -334,6 +337,6 @@ export default function SaveRecordingCard({
           </div>
         </form>
       )}
-    </section>
+    </Card>
   );
 }

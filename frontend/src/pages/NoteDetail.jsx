@@ -249,7 +249,7 @@ export default function NoteDetail() {
             <AlertCircle
               size={18}
               strokeWidth={1.75}
-              className="text-danger shrink-0 mt-0.5"
+              className="text-danger-ink shrink-0 mt-0.5"
               aria-hidden="true"
             />
             <div className="space-y-1">
@@ -339,31 +339,31 @@ export default function NoteDetail() {
         </div>
       </div>
 
-      <article className="bg-surface border border-border rounded-2xl p-6 sm:p-10 shadow-[var(--shadow-card)] space-y-6">
+      <article className="bg-surface border border-border rounded-[20px] p-6 sm:p-10 shadow-[var(--shadow-card)] space-y-6">
         <header className="space-y-3 border-b border-border pb-5">
-          <h1 className="font-serif text-[28px] sm:text-[36px] font-semibold text-ink tracking-tight leading-tight break-words">
+          <h1 className="type-page-title text-ink break-words">
             {title}
           </h1>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink-muted">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 type-caption">
             {isStructured ? (
-              <Badge variant="accent">
+              <Badge variant="ai" dot>
                 <Sparkles size={12} strokeWidth={1.75} aria-hidden="true" />
                 <span>{getNoteContentTypeLabel(note.content_type)}</span>
               </Badge>
             ) : null}
-            <span className="font-mono text-[11px]">
+            <span className="tabular-nums">
               Created {formatDetailedDate(note?.created_at)}
             </span>
             {note?.updated_at ? (
-              <span className="font-mono text-[11px]">
+              <span className="tabular-nums">
                 Updated {formatDetailedDate(note.updated_at)}
               </span>
             ) : null}
             {note?.recording_id ? (
               <Link
                 to={`/recordings/${note.recording_id}`}
-                className="inline-flex items-center gap-1 font-medium text-accent hover:text-accent-hover transition-[color] duration-150"
+                className="inline-flex items-center gap-1 type-link text-accent hover:text-accent-hover transition-[color] duration-150"
               >
                 <AudioLines size={13} strokeWidth={1.75} aria-hidden="true" />
                 <span>Source recording</span>
@@ -405,7 +405,7 @@ export default function NoteDetail() {
               />
 
               {tagSaveError ? (
-                <p role="alert" className="text-xs text-danger">
+                <p role="alert" className="text-xs text-danger-ink">
                   {tagSaveError}
                 </p>
               ) : null}

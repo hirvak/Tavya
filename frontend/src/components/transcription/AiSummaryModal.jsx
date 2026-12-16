@@ -421,9 +421,9 @@ export default function AiSummaryModal({
           </div>
         ) : (
           <form onSubmit={handleSaveAsNote} noValidate className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/35 bg-warning/10 px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-sunken/75 px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="warning">Unsaved summary</Badge>
+                <Badge variant="neutral">Unsaved summary</Badge>
                 <Badge variant="neutral">
                   {getAiLanguageLabel(summaryData?.language || language)}
                 </Badge>

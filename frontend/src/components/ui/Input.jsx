@@ -25,7 +25,7 @@ const Input = forwardRef(function Input(
       {label ? (
         <label
           htmlFor={inputId}
-          className="text-sm font-medium text-ink select-none"
+          className="type-label text-ink select-none"
         >
           {label}
         </label>
@@ -33,7 +33,7 @@ const Input = forwardRef(function Input(
 
       <div className="relative flex items-center">
         {LeftIcon ? (
-          <span className="absolute left-3 text-ink-muted pointer-events-none flex items-center">
+          <span className="absolute left-3.5 text-ink-muted pointer-events-none flex items-center">
             <LeftIcon size={18} strokeWidth={1.75} aria-hidden="true" />
           </span>
         ) : null}
@@ -44,14 +44,14 @@ const Input = forwardRef(function Input(
           aria-invalid={Boolean(error)}
           aria-describedby={errorId || hintId}
           className={[
-            'w-full h-10 bg-surface text-ink text-sm rounded-lg border',
-            'placeholder:text-ink-muted transition-[color,background-color,border-color] duration-150 ease-in-out',
+            'w-full min-h-11 py-2 bg-surface text-ink type-input rounded-[12px] border',
+            'placeholder:text-ink-muted transition-[color,background-color,border-color,box-shadow] duration-150 ease-in-out',
             'disabled:bg-sunken disabled:text-ink-muted disabled:cursor-not-allowed',
-            LeftIcon ? 'pl-10' : 'pl-3',
-            rightElement ? 'pr-10' : 'pr-3',
+            LeftIcon ? 'pl-10' : 'pl-3.5',
+            rightElement ? 'pr-10' : 'pr-3.5',
             error
               ? 'border-danger focus:border-danger'
-              : 'border-border focus:border-accent',
+              : 'border-border hover:border-border-strong focus:border-accent',
             inputClassName,
           ]
             .filter(Boolean)
@@ -60,7 +60,7 @@ const Input = forwardRef(function Input(
         />
 
         {rightElement ? (
-          <div className="absolute right-2 flex items-center">
+          <div className="absolute right-2.5 flex items-center">
             {rightElement}
           </div>
         ) : null}
@@ -69,14 +69,14 @@ const Input = forwardRef(function Input(
       {error ? (
         <p
           id={errorId}
-          className="inline-flex items-center gap-1.5 text-xs text-danger"
+          className="inline-flex items-center gap-1.5 type-caption text-danger-ink"
           role="alert"
         >
           <AlertCircle size={14} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </p>
       ) : hint ? (
-        <p id={hintId} className="text-xs text-ink-muted">
+        <p id={hintId} className="type-caption">
           {hint}
         </p>
       ) : null}
@@ -107,7 +107,7 @@ export const Textarea = forwardRef(function Textarea(
       {label ? (
         <label
           htmlFor={textareaId}
-          className="text-sm font-medium text-ink select-none"
+          className="type-label text-ink select-none"
         >
           {label}
         </label>
@@ -120,12 +120,12 @@ export const Textarea = forwardRef(function Textarea(
         aria-invalid={Boolean(error)}
         aria-describedby={errorId || hintId}
         className={[
-          'w-full bg-surface text-ink text-sm rounded-lg border px-3 py-2.5',
-          'placeholder:text-ink-muted transition-[color,background-color,border-color] duration-150 ease-in-out',
+          'w-full bg-surface text-ink type-input rounded-[12px] border px-3.5 py-2.5',
+          'placeholder:text-ink-muted transition-[color,background-color,border-color,box-shadow] duration-150 ease-in-out',
           'disabled:bg-sunken disabled:text-ink-muted disabled:cursor-not-allowed',
           error
             ? 'border-danger focus:border-danger'
-            : 'border-border focus:border-accent',
+            : 'border-border hover:border-border-strong focus:border-accent',
           textareaClassName,
         ]
           .filter(Boolean)
@@ -136,14 +136,14 @@ export const Textarea = forwardRef(function Textarea(
       {error ? (
         <p
           id={errorId}
-          className="inline-flex items-center gap-1.5 text-xs text-danger"
+          className="inline-flex items-center gap-1.5 type-caption text-danger-ink"
           role="alert"
         >
           <AlertCircle size={14} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </p>
       ) : hint ? (
-        <p id={hintId} className="text-xs text-ink-muted">
+        <p id={hintId} className="type-caption">
           {hint}
         </p>
       ) : null}
@@ -174,7 +174,7 @@ export const Select = forwardRef(function Select(
       {label ? (
         <label
           htmlFor={selectId}
-          className="text-sm font-medium text-ink select-none"
+          className="type-label text-ink select-none"
         >
           {label}
         </label>
@@ -187,12 +187,12 @@ export const Select = forwardRef(function Select(
           aria-invalid={Boolean(error)}
           aria-describedby={errorId || hintId}
           className={[
-            'w-full h-10 appearance-none bg-surface text-ink text-sm rounded-lg border pl-3 pr-9',
-            'transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
+            'w-full min-h-11 py-2 [-webkit-appearance:none] appearance-none bg-surface text-ink type-input rounded-[12px] border pl-3.5 pr-9',
+            'transition-[color,background-color,border-color,box-shadow] duration-150 ease-in-out cursor-pointer',
             'disabled:bg-sunken disabled:text-ink-muted disabled:cursor-not-allowed',
             error
               ? 'border-danger focus:border-danger'
-              : 'border-border focus:border-accent',
+              : 'border-border hover:border-border-strong focus:border-accent',
             selectClassName,
           ]
             .filter(Boolean)
@@ -205,21 +205,21 @@ export const Select = forwardRef(function Select(
           size={16}
           strokeWidth={1.75}
           aria-hidden="true"
-          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted"
+          className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-ink-muted"
         />
       </div>
 
       {error ? (
         <p
           id={errorId}
-          className="inline-flex items-center gap-1.5 text-xs text-danger"
+          className="inline-flex items-center gap-1.5 type-caption text-danger-ink"
           role="alert"
         >
           <AlertCircle size={14} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </p>
       ) : hint ? (
-        <p id={hintId} className="text-xs text-ink-muted">
+        <p id={hintId} className="type-caption">
           {hint}
         </p>
       ) : null}

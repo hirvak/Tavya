@@ -324,30 +324,30 @@ export default function TextToSpeech() {
   }, [activeVoice, sourceLanguage, targetCode]);
 
   return (
-    <div className="max-w-[840px] mx-auto space-y-6">
-      <header className="rounded-2xl bg-surface border border-border px-5 py-5 sm:px-7 sm:py-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div className="max-w-[840px] mx-auto space-y-5">
+      <header className="border-b border-border pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1.5">
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
+          <p className="type-eyebrow text-ink-muted">
             Audio Studio
           </p>
-          <h1 className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink tracking-tight leading-tight">
+          <h1 className="type-page-title text-ink">
             Text to Speech
           </h1>
-          <p className="text-sm text-ink-secondary max-w-xl">
+          <p className="type-body-sm text-ink-secondary max-w-xl">
             Translate text across English, Hindi, and Gujarati, synthesize
             natural Azure Neural speech, and save the MP3 to your Audio Library.
           </p>
         </div>
 
-        <Badge variant="sage" className="self-start sm:self-auto shrink-0">
+        <span className="inline-flex items-center gap-1.5 type-pill text-sage self-start sm:self-auto shrink-0">
           <Languages size={14} strokeWidth={1.75} aria-hidden="true" />
           <span>Translate + MP3</span>
-        </Badge>
+        </span>
       </header>
 
       <form
         onSubmit={handleGenerate}
-        className="bg-surface border border-border rounded-2xl p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-6"
+        className="bg-surface border border-border rounded-[16px] p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-6"
       >
         {/* Text Editor */}
         <div className="space-y-2">
@@ -384,15 +384,15 @@ export default function TextToSpeech() {
             disabled={isGenerating}
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 type-caption">
             <span className="text-ink-muted">
               Plain text only · Automatically translated into your selected
               output voice language
             </span>
             <span
               className={[
-                'font-mono tabular-nums',
-                isOverLimit ? 'text-danger font-medium' : 'text-ink-muted',
+                'tabular-nums',
+                isOverLimit ? 'text-danger-ink type-label' : 'text-ink-muted',
               ].join(' ')}
             >
               {text.length.toLocaleString()} /{' '}
@@ -480,10 +480,10 @@ export default function TextToSpeech() {
                           : 'bg-sunken/55 border-border text-ink-secondary hover:border-ink-muted hover:text-ink',
                       ].join(' ')}
                     >
-                      <span className="block text-sm font-medium leading-snug">
+                      <span className="block type-label leading-snug">
                         {opt.label}
                       </span>
-                      <span className="block font-mono text-[11px] text-ink-muted mt-0.5">
+                      <span className="block type-caption mt-0.5">
                         {opt.codeLabel}
                       </span>
                     </button>
@@ -519,10 +519,10 @@ export default function TextToSpeech() {
                             : 'bg-sunken/55 border-border text-ink-secondary hover:border-ink-muted hover:text-ink',
                         ].join(' ')}
                       >
-                        <span className="block text-sm font-medium leading-snug">
+                        <span className="block type-label leading-snug">
                           {lang.language}
                         </span>
-                        <span className="block font-mono text-[11px] text-ink-muted mt-0.5">
+                        <span className="block type-caption mt-0.5">
                           {lang.locale}
                         </span>
                       </button>
@@ -579,7 +579,7 @@ export default function TextToSpeech() {
                               ) : null}
                             </div>
                           </div>
-                          <p className="font-mono text-[11px] text-ink-muted mt-1 truncate">
+                          <p className="type-caption mt-1 truncate">
                             {voice.voice_name}
                           </p>
                         </div>
@@ -679,7 +679,7 @@ export default function TextToSpeech() {
       {generatedResult?.recording ? (
         <section
           aria-label="Generated speech preview"
-          className="bg-surface border border-border rounded-2xl p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-5 animate-studio-fade"
+          className="bg-surface border border-border rounded-[16px] p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-5 animate-studio-fade"
         >
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
             <div className="flex items-start gap-2.5 min-w-0">
@@ -690,10 +690,10 @@ export default function TextToSpeech() {
                 aria-hidden="true"
               />
               <div className="space-y-1 min-w-0">
-                <h2 className="font-serif text-xl font-semibold text-ink break-words">
+                <h2 className="type-section-title text-ink break-words">
                   {generatedResult.recording.title}
                 </h2>
-                <p className="text-xs text-ink-secondary">
+                <p className="type-caption text-ink-secondary">
                   Generated and saved to your Audio Library.
                 </p>
               </div>
@@ -739,10 +739,10 @@ export default function TextToSpeech() {
                 className="text-ink-muted shrink-0"
                 aria-hidden="true"
               />
-              <span className="font-medium text-ink">
+              <span className="type-label text-ink">
                 {formatTTSLanguage(generatedResult.recording.target_language)}
               </span>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="type-caption">
                 ({generatedResult.recording.voice_name})
               </span>
             </div>
@@ -750,7 +750,7 @@ export default function TextToSpeech() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <div className="bg-sunken/70 border border-border rounded-xl p-4 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  <span className="type-eyebrow text-ink-muted">
                     Original text
                   </span>
                   <Badge variant="neutral">
@@ -760,14 +760,14 @@ export default function TextToSpeech() {
                     )}
                   </Badge>
                 </div>
-                <p className="text-sm text-ink leading-relaxed whitespace-pre-wrap break-words">
+                <p className="type-body-sm text-ink whitespace-pre-wrap break-words">
                   {generatedResult.recording.original_text}
                 </p>
               </div>
 
               <div className="bg-sunken/70 border border-border rounded-xl p-4 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  <span className="type-eyebrow text-ink-muted">
                     Translated text
                   </span>
                   <Badge variant="sage">

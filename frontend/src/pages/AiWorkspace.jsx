@@ -51,6 +51,7 @@ import SavedActionItemsSection from '../components/ai/SavedActionItemsSection';
 import SemanticSearchPanel from '../components/ai/SemanticSearchPanel';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
+import Card from '../components/ui/Card';
 import Input, { Select, Textarea } from '../components/ui/Input';
 import { useToast } from '../components/ui/Toast';
 
@@ -503,38 +504,38 @@ export default function AiWorkspace() {
       : Boolean(generatedOutput);
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      <header className="rounded-2xl bg-surface border border-border px-5 py-5 sm:px-7 sm:py-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div className="max-w-6xl mx-auto space-y-6">
+      <header className="border-b border-border pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1.5">
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
+          <p className="type-eyebrow text-ink-muted">
             Studio AI
           </p>
-          <h1 className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink tracking-tight leading-tight">
+          <h1 className="type-page-title text-ink">
             AI Workspace
           </h1>
-          <p className="text-sm text-ink-secondary max-w-2xl">
-            Ask questions across your audio library, search by meaning, or
-            generate structured notes, summaries, rewrites, translations,
-            quizzes, flashcards, and action items.
+          <p className="type-body-sm text-ink-secondary max-w-2xl">
+            Ask grounded questions across your audio library, search by meaning,
+            or turn notes and transcripts into summaries, quizzes, and tasks.
           </p>
         </div>
 
-        <Badge variant="sage" className="self-start sm:self-auto shrink-0">
-          <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
-          <span>{ALL_WORKSPACE_TOOLS.length} AI Tools</span>
+        <Badge variant="ai" dot className="shrink-0 self-start sm:self-auto">
+          <span>{ALL_WORKSPACE_TOOLS.length} AI tools</span>
         </Badge>
       </header>
 
       {/* 1. Tool Selector (Knowledge Discovery + Content Generators) */}
-      <section
+      <Card
+        as="section"
+        padding="md"
         aria-label="AI Workspace tool selector"
-        className="bg-surface border border-border rounded-2xl p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-5"
+        className="space-y-4"
       >
-        <fieldset disabled={isGenerating} className="space-y-3">
-          <legend className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+        <fieldset disabled={isGenerating} className="space-y-2.5">
+          <legend className="type-eyebrow text-ink-muted">
             Knowledge Discovery
           </legend>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {DISCOVERY_TOOLS.map((toolOption) => {
               const Icon = TOOL_ICONS[toolOption.value] || BookOpen;
               const isSelected = selectedTool === toolOption.value;
@@ -545,31 +546,33 @@ export default function AiWorkspace() {
                   aria-pressed={isSelected}
                   onClick={() => handleSelectTool(toolOption.value)}
                   className={[
-                    'group text-left rounded-2xl border p-4 transition-[color,background-color,border-color,box-shadow] duration-150 ease-in-out cursor-pointer',
+                    'group text-left rounded-xl border px-3.5 py-2.5 transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
                     'disabled:opacity-60 disabled:cursor-not-allowed',
                     isSelected
-                      ? 'bg-accent-soft/80 border-accent text-ink shadow-[var(--shadow-card)]'
-                      : 'bg-surface border-border text-ink hover:bg-sunken/55 hover:border-ink-muted/65',
+                      ? 'bg-ai-soft bg-[image:var(--gradient-selected)] border-accent/45 text-ink shadow-xs'
+                      : 'bg-surface border-border text-ink hover:bg-sunken/60 hover:border-border-strong',
                   ].join(' ')}
                 >
-                  <div className="flex items-center gap-2.5 mb-1.5">
+                  <div className="flex items-center gap-2.5">
                     <span
                       className={[
-                        'w-7 h-7 rounded-lg border flex items-center justify-center shrink-0',
+                        'w-8 h-8 rounded-lg border flex items-center justify-center shrink-0',
                         isSelected
-                          ? 'bg-surface border-accent/30 text-accent'
-                          : 'bg-sunken border-border text-ink-secondary',
+                          ? 'bg-surface border-accent/35 text-accent'
+                          : 'bg-surface border-border text-ink-secondary',
                       ].join(' ')}
                     >
                       <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
                     </span>
-                    <span className="text-sm font-semibold text-ink">
-                      {toolOption.label}
-                    </span>
+                    <div className="min-w-0">
+                      <span className="block text-sm font-semibold text-ink leading-tight">
+                        {toolOption.label}
+                      </span>
+                      <span className="block text-xs text-ink-secondary truncate mt-0.5">
+                        {toolOption.description}
+                      </span>
+                    </div>
                   </div>
-                  <p className="text-xs text-ink-secondary leading-relaxed">
-                    {toolOption.description}
-                  </p>
                 </button>
               );
             })}
@@ -578,12 +581,12 @@ export default function AiWorkspace() {
 
         <fieldset
           disabled={isGenerating}
-          className="space-y-3 pt-4 border-t border-border"
+          className="space-y-2.5 pt-3.5 border-t border-border"
         >
-          <legend className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+          <legend className="type-eyebrow text-ink-muted">
             Generate &amp; Extract
           </legend>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
             {GENERATOR_TOOLS.map((toolOption) => {
               const Icon = TOOL_ICONS[toolOption.value] || BookOpen;
               const isSelected = selectedTool === toolOption.value;
@@ -594,37 +597,39 @@ export default function AiWorkspace() {
                   aria-pressed={isSelected}
                   onClick={() => handleSelectTool(toolOption.value)}
                   className={[
-                    'group text-left rounded-2xl border p-4 transition-[color,background-color,border-color,box-shadow] duration-150 ease-in-out cursor-pointer',
+                    'group text-left rounded-xl border px-3 py-2.5 transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
                     'disabled:opacity-60 disabled:cursor-not-allowed',
                     isSelected
-                      ? 'bg-accent-soft/80 border-accent text-ink shadow-[var(--shadow-card)]'
-                      : 'bg-surface border-border text-ink hover:bg-sunken/55 hover:border-ink-muted/65',
+                      ? 'bg-ai-soft bg-[image:var(--gradient-selected)] border-accent/45 text-ink shadow-xs'
+                      : 'bg-surface border-border text-ink hover:bg-sunken/60 hover:border-border-strong',
                   ].join(' ')}
                 >
-                  <div className="flex items-center gap-2.5 mb-1.5">
+                  <div className="flex items-center gap-2.5">
                     <span
                       className={[
                         'w-7 h-7 rounded-lg border flex items-center justify-center shrink-0',
                         isSelected
-                          ? 'bg-surface border-accent/30 text-accent'
-                          : 'bg-sunken border-border text-ink-secondary',
+                          ? 'bg-surface border-accent/35 text-accent'
+                          : 'bg-surface border-border text-ink-secondary',
                       ].join(' ')}
                     >
                       <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
                     </span>
-                    <span className="text-sm font-semibold text-ink">
-                      {toolOption.label}
-                    </span>
+                    <div className="min-w-0">
+                      <span className="block text-sm font-semibold text-ink leading-tight">
+                        {toolOption.label}
+                      </span>
+                      <span className="block text-xs text-ink-secondary truncate mt-0.5">
+                        {toolOption.description}
+                      </span>
+                    </div>
                   </div>
-                  <p className="text-xs text-ink-secondary leading-relaxed">
-                    {toolOption.description}
-                  </p>
                 </button>
               );
             })}
           </div>
         </fieldset>
-      </section>
+      </Card>
 
       {selectedTool === 'ask' ? (
         <AskRecordingsPanel
@@ -637,11 +642,14 @@ export default function AiWorkspace() {
           recordingsById={recordingsById}
         />
       ) : (
-        <form
-          onSubmit={handleSubmit}
-          noValidate
-          className="bg-surface border border-border rounded-2xl p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-6"
-        >
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <Card
+            as="form"
+            padding="md"
+            onSubmit={handleSubmit}
+            noValidate
+            className="lg:col-span-5 space-y-5"
+          >
 
         {/* Action Items Source Selector */}
         {selectedTool === 'action_items' ? (
@@ -797,8 +805,8 @@ export default function AiWorkspace() {
               </span>
               <span
                 className={[
-                  'font-mono tabular-nums',
-                  isOverLimit ? 'text-danger font-medium' : 'text-ink-muted',
+                  'tabular-nums type-caption',
+                  isOverLimit ? 'text-danger-ink' : 'text-ink-muted',
                 ].join(' ')}
               >
                 {text.length.toLocaleString()} / {maxCharsForTool.toLocaleString()}
@@ -933,7 +941,7 @@ export default function AiWorkspace() {
                 {sameLanguageError ? (
                   <p
                     role="alert"
-                    className="sm:col-span-2 inline-flex items-center gap-1.5 text-xs text-danger"
+                    className="sm:col-span-2 inline-flex items-center gap-1.5 text-xs text-danger-ink"
                   >
                     <AlertCircle size={14} strokeWidth={1.75} aria-hidden="true" />
                     <span>{sameLanguageError}</span>
@@ -1064,7 +1072,7 @@ export default function AiWorkspace() {
         {apiError ? (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs text-danger"
+            className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs text-danger-ink"
           >
             <AlertCircle
               size={16}
@@ -1075,7 +1083,7 @@ export default function AiWorkspace() {
             <span>
               {apiError}
               {hasPreservedResult
-                ? ' Your previous generated output below has been preserved.'
+                ? ' Your previous generated output has been preserved.'
                 : ''}
             </span>
           </div>
@@ -1095,7 +1103,7 @@ export default function AiWorkspace() {
 
           <Button
             type="submit"
-            variant="primary"
+            variant="ai"
             leftIcon={selectedTool === 'action_items' ? CheckSquare : Sparkles}
             loading={isGenerating}
             disabled={isOverLimit || Boolean(sameLanguageError)}
@@ -1107,32 +1115,65 @@ export default function AiWorkspace() {
               : TOOL_ACTION_LABELS[selectedTool] || 'Generate'}
           </Button>
         </div>
-        </form>
+          </Card>
+
+          <div className="lg:col-span-7 space-y-5">
+            {isGenerating ? (
+              <Card variant="ai" padding="lg" className="space-y-4">
+                <div className="flex items-center gap-2.5 text-sm font-medium text-ink">
+                  <Loader2
+                    size={17}
+                    strokeWidth={2}
+                    className="animate-spin text-ai shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Generating {activeToolMeta?.label || selectedTool}…
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  <div className="h-3.5 w-3/4 rounded bg-sunken animate-pulse" />
+                  <div className="h-3.5 w-full rounded bg-sunken animate-pulse" />
+                  <div className="h-3.5 w-5/6 rounded bg-sunken animate-pulse" />
+                </div>
+              </Card>
+            ) : selectedTool === 'action_items' && extractedActionResult ? (
+              <ExtractedActionItemsList
+                extractionResult={extractedActionResult.data}
+                sourceLabel={extractedActionResult.sourceLabel}
+                notesCatalog={notesCatalog}
+                recordingsCatalog={recordingsCatalog}
+                onItemSaved={(saved) =>
+                  setSavedActionItems((prev) => [
+                    saved,
+                    ...prev.filter((item) => item.id !== saved.id),
+                  ])
+                }
+                onRetry={runGeneration}
+              />
+            ) : selectedTool !== 'action_items' && generatedOutput ? (
+              <AiWorkspaceResult output={generatedOutput} onRetry={runGeneration} />
+            ) : (
+              <Card variant="ai" padding="lg" className="space-y-3">
+                <Badge variant="ai" dot>
+                  AI Studio Output
+                </Badge>
+                <h2 className="font-sans text-lg font-semibold text-ink">
+                  {activeToolMeta?.label || 'Generate output'}
+                </h2>
+                <p className="text-sm text-ink-secondary leading-relaxed">
+                  Add source content or pick a note/recording on the left, adjust any
+                  options, then click{' '}
+                  <strong className="font-medium text-ink">
+                    {TOOL_ACTION_LABELS[selectedTool] || 'Generate'}
+                  </strong>{' '}
+                  to preview, copy, or save your structured AI result here.
+                </p>
+              </Card>
+            )}
+          </div>
+        </div>
       )}
-
-      {/* Extracted Action Items (when Action Items tool is active) */}
-      {selectedTool === 'action_items' && extractedActionResult ? (
-        <ExtractedActionItemsList
-          extractionResult={extractedActionResult.data}
-          sourceLabel={extractedActionResult.sourceLabel}
-          notesCatalog={notesCatalog}
-          recordingsCatalog={recordingsCatalog}
-          onItemSaved={(saved) =>
-            setSavedActionItems((prev) => [
-              saved,
-              ...prev.filter((item) => item.id !== saved.id),
-            ])
-          }
-          onRetry={runGeneration}
-        />
-      ) : null}
-
-      {/* Generated AI Workspace Output (for the 6 /ai-workspace/generate tools) */}
-      {selectedTool !== 'action_items' &&
-      selectedTool !== 'ask' &&
-      selectedTool !== 'semantic' ? (
-        <AiWorkspaceResult output={generatedOutput} onRetry={runGeneration} />
-      ) : null}
 
       {/* Persistent Saved Action Items Section */}
       <SavedActionItemsSection

@@ -15,10 +15,12 @@ import AudioPreviewCard from '../components/recorder/AudioPreviewCard';
 import RecorderControls from '../components/recorder/RecorderControls';
 import SaveRecordingCard from '../components/recorder/SaveRecordingCard';
 import WaveformVisualizer from '../components/recorder/WaveformVisualizer';
-import Badge from '../components/ui/Badge';
+import { Pill } from '../components/ui/Badge';
+import Card from '../components/ui/Card';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import { useToast } from '../components/ui/Toast';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
+import { useSoundFeedback } from '../hooks/useSoundFeedback';
 import {
   MAX_RECORDING_SIZE_BYTES,
   MAX_RECORDING_SIZE_MB,
@@ -74,6 +76,7 @@ function extractApiError(err, fallbackMessage) {
 export default function AudioRecorder() {
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const { playSound } = useSoundFeedback();
   const {
     isSupported,
     status,
@@ -154,6 +157,9 @@ export default function AudioRecorder() {
     if (status === 'requesting') {
       setStatusAnnouncement('Requesting microphone access.');
     } else if (status === 'recording') {
+      if (prev === 'requesting') {
+        playSound('start');
+      }
       setStatusAnnouncement(
         prev === 'paused' ? 'Recording resumed.' : 'Recording started.'
       );
@@ -162,11 +168,12 @@ export default function AudioRecorder() {
     } else if (status === 'stopping') {
       setStatusAnnouncement('Finalizing recording.');
     } else if (status === 'stopped') {
+      playSound('stop');
       setStatusAnnouncement('Recording finished and ready for preview.');
     } else if (status === 'idle' && (prev === 'recording' || prev === 'paused')) {
       setStatusAnnouncement('Recording cancelled.');
     }
-  }, [status]);
+  }, [playSound, status]);
 
   useEffect(() => {
     return () => {
@@ -430,6 +437,7 @@ export default function AudioRecorder() {
 
       savedRecordingRef.current = created;
       setSavedRecording(created);
+      playSound('success');
       return created;
     } finally {
       if (uploadAbortRef.current === controller) {
@@ -604,70 +612,76 @@ export default function AudioRecorder() {
   };
 
   return (
-    <div className="max-w-[780px] mx-auto space-y-6">
-      <header className="rounded-2xl bg-surface border border-border px-5 py-5 sm:px-7 sm:py-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div className="max-w-[740px] mx-auto space-y-6">
+      <header className="border-b border-border pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1.5">
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-muted">
+          <p className="type-eyebrow text-ink-muted">
             Audio Studio
           </p>
-          <h1 className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink tracking-tight leading-tight">
+          <h1 className="type-page-title text-ink">
             Audio Recorder
           </h1>
-          <p className="text-sm text-ink-secondary max-w-xl">
-            Capture voice memos in your browser, preview playback, and save them
+          <p className="type-body-sm text-ink-secondary max-w-xl">
+            Capture voice memos in your browser, review playback, and save them
             to your Audio Library to transcribe.
           </p>
         </div>
 
-        <Badge variant={permInfo.variant} className="self-start sm:self-auto shrink-0">
+        <Pill
+          variant={permInfo.variant}
+          dot
+          className="self-start sm:self-auto shrink-0"
+        >
           <PermIcon size={14} strokeWidth={1.75} aria-hidden="true" />
           <span>{permInfo.label}</span>
-        </Badge>
+        </Pill>
       </header>
 
       {!isSupported ? (
-        <div
+        <Card
+          variant="standard"
           role="alert"
-          className="bg-surface border border-danger/40 rounded-xl p-5 flex items-start gap-3"
+          className="border-danger/40 flex items-start gap-3"
         >
           <MicOff
             size={18}
             strokeWidth={1.75}
-            className="text-danger shrink-0 mt-0.5"
+            className="text-danger-ink shrink-0 mt-0.5"
             aria-hidden="true"
           />
           <div className="space-y-1">
-            <h2 className="text-sm font-semibold text-ink">
+            <h2 className="type-card-title text-ink">
               Browser recording unavailable
             </h2>
-            <p className="text-sm text-ink-secondary">
+            <p className="type-body-sm text-ink-secondary">
               This browser does not support{' '}
-              <code className="font-mono text-xs">MediaRecorder</code> or{' '}
-              <code className="font-mono text-xs">getUserMedia</code>. Try a
+              <span className="type-label text-ink">MediaRecorder</span> or{' '}
+              <span className="type-label text-ink">getUserMedia</span>. Try a
               recent Chromium, Firefox, or Safari browser.
             </p>
           </div>
-        </div>
+        </Card>
       ) : null}
 
       {error ? (
-        <div
+        <Card
+          variant="standard"
           role="alert"
-          className="bg-surface border border-danger/40 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="!p-4 border-danger/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div className="flex items-start gap-3">
             <AlertCircle
               size={18}
               strokeWidth={1.75}
-              className="text-danger shrink-0 mt-0.5"
+              className="text-danger-ink shrink-0 mt-0.5"
               aria-hidden="true"
             />
             <div className="space-y-1">
-              <p className="text-sm text-danger">{error}</p>
+              <p className="text-sm text-danger-ink">{error}</p>
               {permissionState === 'denied' ? (
                 <p className="text-xs text-ink-secondary">
                   Allow microphone access in your browser&apos;s site settings
-                  near the address bar, then click Re-check microphone.
+                  near the address bar, then click Re-check mic.
                 </p>
               ) : null}
             </div>
@@ -684,18 +698,18 @@ export default function AudioRecorder() {
               <span>Re-check mic</span>
             </button>
           ) : null}
-        </div>
+        </Card>
       ) : null}
 
       {notice ? (
         <div
           role="status"
-          className="bg-sage-soft/65 border border-sage-border rounded-xl p-3.5 flex items-start gap-2.5 text-sm text-ink"
+          className="bg-accent-soft border border-accent/25 rounded-[12px] p-3.5 flex items-start gap-2.5 text-sm text-ink"
         >
           <Info
             size={17}
             strokeWidth={1.75}
-            className="text-sage shrink-0 mt-0.5"
+            className="text-accent-hover shrink-0 mt-0.5"
             aria-hidden="true"
           />
           <p className="text-xs sm:text-sm leading-relaxed">{notice}</p>
@@ -706,16 +720,17 @@ export default function AudioRecorder() {
         {statusAnnouncement}
       </div>
 
-      <section className="bg-surface border border-border rounded-2xl p-5 sm:p-8 shadow-[var(--shadow-card)] space-y-6">
+      {/* Calm studio recording stage */}
+      <Card as="section" variant="feature" className="space-y-5">
         {isSupported &&
         audioDevices.length > 0 &&
         (status === 'idle' || status === 'stopped') ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-border/60">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-studio-border">
             <label
               htmlFor="recorder-mic-select"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary"
+              className="inline-flex items-center gap-1.5 type-label text-studio-muted"
             >
-              <Mic size={14} strokeWidth={1.75} aria-hidden="true" />
+              <Mic size={14} strokeWidth={1.75} className="text-accent" aria-hidden="true" />
               <span>Microphone input</span>
             </label>
             <select
@@ -723,7 +738,7 @@ export default function AudioRecorder() {
               value={selectedDeviceId}
               disabled={isBusy}
               onChange={(e) => setSelectedDeviceId(e.target.value)}
-              className="max-w-full sm:max-w-xs bg-sunken text-xs text-ink rounded-lg border border-border focus:border-accent px-2.5 py-1.5 cursor-pointer disabled:opacity-50"
+              className="max-w-full sm:max-w-xs min-h-9 py-1.5 bg-surface type-input text-ink rounded-[10px] border border-studio-border focus:border-accent px-2.5 cursor-pointer disabled:opacity-50"
             >
               <option value="">System default microphone</option>
               {audioDevices.map((device) => (
@@ -759,7 +774,7 @@ export default function AudioRecorder() {
         />
 
         {isSupported ? (
-          <p className="hidden sm:block text-center font-mono text-[11px] text-ink-muted">
+          <p className="hidden sm:block text-center type-mono text-studio-muted">
             {status === 'recording' || status === 'paused'
               ? 'Shortcuts: Space pause/resume · S stop · Esc cancel'
               : status === 'stopped'
@@ -767,7 +782,7 @@ export default function AudioRecorder() {
               : 'Shortcut: Space start recording'}
           </p>
         ) : null}
-      </section>
+      </Card>
 
       {status === 'stopped' && recording ? (
         <>

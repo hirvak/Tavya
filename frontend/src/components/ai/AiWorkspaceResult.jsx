@@ -24,6 +24,7 @@ import {
 } from '../../lib/aiFormatting';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
+import Card from '../ui/Card';
 import EmptyState from '../ui/EmptyState';
 import Input from '../ui/Input';
 import { useToast } from '../ui/Toast';
@@ -209,14 +210,19 @@ export default function AiWorkspaceResult({ output, onRetry }) {
   };
 
   return (
-    <section
+    <Card
+      as="section"
+      variant="ai"
+      padding="lg"
       aria-label="AI Workspace result"
-      className="bg-surface border border-border rounded-2xl p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-5 animate-studio-fade"
+      className="space-y-5 animate-studio-fade"
     >
       {/* Header & Shared Action Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="accent">{TOOL_LABELS[tool] || tool}</Badge>
+          <Badge variant="ai" dot>
+            {TOOL_LABELS[tool] || tool}
+          </Badge>
           <Badge variant="neutral">{getAiLanguageLabel(language)}</Badge>
 
           {tool === 'notes' && result.note_type ? (
@@ -269,7 +275,7 @@ export default function AiWorkspaceResult({ output, onRetry }) {
               <span>Saved to My Notes</span>
             </Badge>
           ) : (
-            <Badge variant="warning">Unsaved output</Badge>
+            <Badge variant="neutral">Unsaved output</Badge>
           )}
         </div>
 
@@ -356,7 +362,7 @@ export default function AiWorkspaceResult({ output, onRetry }) {
           {saveError ? (
             <div
               role="alert"
-              className="flex items-start gap-2 text-xs text-danger"
+              className="flex items-start gap-2 text-xs text-danger-ink"
             >
               <AlertCircle
                 size={15}
@@ -374,7 +380,7 @@ export default function AiWorkspaceResult({ output, onRetry }) {
       {tool === 'notes' ? (
         <div className="space-y-4">
           {result.title ? (
-            <h2 className="font-serif text-xl sm:text-2xl font-semibold text-ink leading-snug break-words">
+            <h2 className="font-sans text-xl sm:text-2xl font-semibold text-ink leading-snug break-words">
               {result.title}
             </h2>
           ) : null}
@@ -389,7 +395,7 @@ export default function AiWorkspaceResult({ output, onRetry }) {
       {tool === 'rewrite' ? (
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+            <h2 className="type-eyebrow text-ink-muted">
               Rewritten Text
             </h2>
             {result.original_text ? (
@@ -414,10 +420,10 @@ export default function AiWorkspaceResult({ output, onRetry }) {
           >
             {showOriginalRewrite ? (
               <div className="rounded-xl border border-border bg-sunken/50 p-4 space-y-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                <p className="type-eyebrow text-ink-muted">
                   Original
                 </p>
-                <p className="text-sm leading-[1.7] text-ink-secondary whitespace-pre-wrap break-words">
+                <p className="type-body-sm text-ink-secondary whitespace-pre-wrap break-words">
                   {result.original_text}
                 </p>
               </div>
@@ -425,11 +431,11 @@ export default function AiWorkspaceResult({ output, onRetry }) {
 
             <div className="rounded-xl border border-border bg-paper/60 p-4 sm:p-5 space-y-2">
               {showOriginalRewrite ? (
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">
+                <p className="type-eyebrow text-accent">
                   Rewritten ({TONE_LABELS[result.tone] || result.tone})
                 </p>
               ) : null}
-              <p className="text-sm sm:text-base leading-[1.75] text-ink whitespace-pre-wrap break-words">
+              <p className="type-body text-ink whitespace-pre-wrap break-words">
                 {result.rewritten_text}
               </p>
             </div>
@@ -439,8 +445,8 @@ export default function AiWorkspaceResult({ output, onRetry }) {
 
       {tool === 'translation' ? (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
-            <span className="font-semibold uppercase tracking-wider">
+          <div className="flex flex-wrap items-center justify-between gap-2 type-caption text-ink-muted">
+            <span className="type-eyebrow">
               Translated Output
             </span>
             <span>
@@ -451,7 +457,7 @@ export default function AiWorkspaceResult({ output, onRetry }) {
             </span>
           </div>
           <div className="rounded-2xl border border-sage-border bg-sage-soft/45 p-4 sm:p-5">
-            <p className="text-sm sm:text-base leading-[1.75] text-ink whitespace-pre-wrap break-words">
+            <p className="type-body text-ink whitespace-pre-wrap break-words">
               {result.translated_text}
             </p>
           </div>
@@ -461,6 +467,6 @@ export default function AiWorkspaceResult({ output, onRetry }) {
       {tool === 'questions' ? <AiQuestionsInteractive data={result} /> : null}
 
       {tool === 'flashcards' ? <AiFlashcardsInteractive data={result} /> : null}
-    </section>
+    </Card>
   );
 }

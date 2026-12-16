@@ -34,10 +34,10 @@ const QUICK_ACTION_ITEMS = [
     title: 'View Favourites',
     subtitle: 'Starred notes shortcut',
     icon: Star,
-    iconWrapClass: 'bg-warning/15 border border-warning/30 text-warning',
-    iconClass: 'fill-warning text-warning',
-    cardHoverClass: 'hover:border-warning/60',
-    arrowClass: 'text-ink-muted',
+    iconWrapClass: 'bg-accent-soft border border-accent/25 text-accent-hover',
+    iconClass: 'text-accent-hover',
+    cardHoverClass: 'hover:border-accent/60',
+    arrowClass: 'text-accent',
   },
 ];
 
@@ -47,7 +47,7 @@ export default function QuickActions() {
       <div className="flex items-center justify-between gap-3">
         <h2
           id="quick-actions-heading"
-          className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted"
+          className="type-eyebrow text-ink-muted"
         >
           Quick actions
         </h2>
@@ -61,16 +61,16 @@ export default function QuickActions() {
               key={item.to}
               to={item.to}
               className={[
-                'group bg-surface border border-border rounded-2xl p-4 shadow-[var(--shadow-card)]',
-                'hover:shadow-[var(--shadow-card-hover)] hover:-translate-y-[1px]',
-                'flex items-center justify-between gap-3 transition-[border-color,box-shadow,transform] duration-150 ease-in-out',
+                'group bg-surface border border-border rounded-[16px] p-3.5 shadow-[var(--shadow-card)]',
+                'hover:shadow-[var(--shadow-card-hover)] hover:border-border-strong',
+                'flex items-center justify-between gap-3 transition-[border-color,box-shadow] duration-150 ease-in-out',
                 item.cardHoverClass,
               ].join(' ')}
             >
               <div className="flex items-center gap-3 min-w-0">
                 <span
                   className={[
-                    'w-10 h-10 rounded-xl flex items-center justify-center shrink-0',
+                    'w-9 h-9 rounded-lg flex items-center justify-center shrink-0',
                     item.iconWrapClass,
                   ].join(' ')}
                 >
@@ -82,10 +82,10 @@ export default function QuickActions() {
                   />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-ink truncate">
+                  <p className="type-card-title text-ink truncate">
                     {item.title}
                   </p>
-                  <p className="text-xs text-ink-muted truncate">
+                  <p className="type-caption truncate">
                     {item.subtitle}
                   </p>
                 </div>

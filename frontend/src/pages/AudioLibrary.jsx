@@ -30,7 +30,6 @@ import {
 import RecordingCard from '../components/library/RecordingCard';
 import UploadTray from '../components/library/UploadTray';
 import TranscriptSearchResults from '../components/transcription/TranscriptSearchResults';
-import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
@@ -903,7 +902,7 @@ export default function AudioLibrary() {
 
   return (
     <div
-      className="relative space-y-6"
+      className="relative space-y-5"
       onDragEnter={handlePageDragEnter}
       onDragOver={handlePageDragOver}
       onDragLeave={handlePageDragLeave}
@@ -915,11 +914,11 @@ export default function AudioLibrary() {
           aria-live="polite"
           className="fixed inset-0 z-50 bg-scrim backdrop-blur-[2px] flex items-center justify-center p-6 pointer-events-none animate-studio-fade"
         >
-          <div className="w-full max-w-md rounded-2xl border-2 border-dashed border-accent bg-surface p-8 text-center shadow-[var(--shadow-overlay)] space-y-3">
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-accent-soft border border-accent/25 text-accent flex items-center justify-center">
-              <UploadCloud size={26} strokeWidth={1.75} aria-hidden="true" />
+          <div className="w-full max-w-md rounded-[20px] border-2 border-dashed border-accent bg-surface p-8 text-center shadow-[var(--shadow-overlay)] space-y-3">
+            <div className="mx-auto w-12 h-12 rounded-xl bg-accent-soft border border-accent/25 text-accent flex items-center justify-center">
+              <UploadCloud size={24} strokeWidth={1.75} aria-hidden="true" />
             </div>
-            <h2 className="font-serif text-xl font-semibold text-ink">
+            <h2 className="font-sans text-xl font-semibold text-ink">
               Drop audio files to upload
             </h2>
             <p className="text-sm text-ink-secondary">
@@ -929,34 +928,37 @@ export default function AudioLibrary() {
         </div>
       ) : null}
 
-      <header className="rounded-2xl bg-surface border border-border px-5 py-5 sm:px-7 sm:py-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="space-y-1.5">
+      <header className="border-b border-border pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="font-serif text-[28px] sm:text-[32px] font-semibold text-ink tracking-tight leading-tight">
-              Audio Library
-            </h1>
+            <p className="type-eyebrow text-ink-muted">
+              Audio Studio
+            </p>
             {!loading && !error ? (
-              <Badge variant="sage">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-border bg-sunken text-ink-secondary type-count-badge">
                 {recordings.length}{' '}
                 {recordings.length === 1 ? 'recording' : 'recordings'}
-              </Badge>
+              </span>
             ) : null}
             {hasActiveJobs ? (
-              <Badge variant="accent">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-accent/25 bg-accent-soft type-pill text-accent-hover">
                 <span
                   aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse"
+                  className="w-1.5 h-1.5 rounded-full bg-accent motion-safe:animate-pulse"
                 />
                 <span>Live updates</span>
-              </Badge>
+              </span>
             ) : null}
           </div>
-          <p className="text-sm text-ink-secondary">
+          <h1 className="type-page-title text-ink">
+            Audio Library
+          </h1>
+          <p className="type-body-sm text-ink-secondary">
             Upload audio, play previews inline, and track or start transcriptions.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <input
             ref={fileInputRef}
             type="file"
@@ -981,14 +983,16 @@ export default function AudioLibrary() {
             </Button>
           </Tooltip>
           <Button
-            variant="secondary"
+            variant="record"
+            size="md"
             leftIcon={Mic}
             onClick={() => navigate('/record')}
           >
-            Record Audio
+            Record
           </Button>
           <Button
             variant="primary"
+            size="md"
             leftIcon={Upload}
             onClick={() => fileInputRef.current?.click()}
           >
@@ -1006,8 +1010,8 @@ export default function AudioLibrary() {
         onClearCompleted={handleClearCompletedUploads}
       />
 
-      {/* Compact sticky search + filter + sort + layout toolbar */}
-      <div className="sticky top-16 z-20 rounded-2xl border border-border bg-paper/95 backdrop-blur-sm p-3.5 sm:p-4 shadow-[var(--shadow-card)] space-y-3">
+      {/* Streamlined sticky search + filter + sort + layout bar */}
+      <div className="sticky top-16 z-20 rounded-[16px] border border-border bg-surface p-3.5 sm:p-4 shadow-[var(--shadow-card)] space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex-1 min-w-0 max-w-xl">
             <Input
@@ -1094,7 +1098,7 @@ export default function AudioLibrary() {
         </div>
 
         {!isSearchActive ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/60">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
             <div
               role="group"
               aria-label="Filter recordings"
@@ -1109,14 +1113,14 @@ export default function AudioLibrary() {
                     aria-pressed={isSelected}
                     onClick={() => setSourceFilter(filter.value)}
                     className={[
-                      'inline-flex items-center gap-1.5 px-3 h-8 rounded-full border text-xs font-medium transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
+                      'inline-flex items-center gap-1.5 px-2.5 py-1 min-h-8 rounded-lg border type-pill transition-[color,background-color,border-color] duration-150 ease-in-out cursor-pointer',
                       isSelected
-                        ? 'bg-accent-soft border-accent text-accent-hover'
-                        : 'bg-surface border-border text-ink-secondary hover:text-ink hover:border-ink-muted',
+                        ? 'bg-accent-soft border-accent/50 text-accent-hover'
+                        : 'bg-surface border-border text-ink-secondary hover:text-ink hover:border-ink-muted/60',
                     ].join(' ')}
                   >
                     <span>{filter.label}</span>
-                    <span className="font-mono text-[11px] opacity-75 tabular-nums">
+                    <span className="type-count-badge opacity-75">
                       {filterCounts[filter.value]}
                     </span>
                   </button>
@@ -1181,7 +1185,7 @@ export default function AudioLibrary() {
             <AlertCircle
               size={18}
               strokeWidth={1.75}
-              className="text-danger shrink-0 mt-0.5"
+              className="text-danger-ink shrink-0 mt-0.5"
               aria-hidden="true"
             />
             <div className="space-y-1">
@@ -1214,7 +1218,7 @@ export default function AudioLibrary() {
                 Upload Audio
               </Button>
               <Button
-                variant="secondary"
+                variant="record"
                 leftIcon={Mic}
                 onClick={() => navigate('/record')}
               >
@@ -1226,6 +1230,7 @@ export default function AudioLibrary() {
       ) : filteredAndSortedRecordings.length === 0 ? (
         <EmptyState
           compact
+          firstRun={false}
           icon={AudioLines}
           title={`No ${FILTER_OPTIONS.find((f) => f.value === sourceFilter)?.label.toLowerCase() || ''} recordings`}
           description="Try selecting a different filter above or clear your filter to see all recordings."
@@ -1242,8 +1247,8 @@ export default function AudioLibrary() {
         <div
           className={
             viewMode === 'list'
-              ? 'space-y-3'
-              : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'
+              ? 'space-y-2.5'
+              : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch'
           }
         >
           {filteredAndSortedRecordings.map((recording) => (

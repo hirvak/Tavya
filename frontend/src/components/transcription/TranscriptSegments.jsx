@@ -12,10 +12,17 @@ import Button from '../ui/Button';
 import Tooltip from '../ui/Tooltip';
 
 const SPEAKER_BADGE_CLASSES = [
-  'bg-sage-soft text-sage border-sage-border',
   'bg-accent-soft text-accent-hover border-accent/25',
-  'bg-warning/15 text-ink border-warning/35',
-  'bg-sunken text-ink-secondary border-border',
+  'bg-sunken text-ink border-border-strong/45',
+  'bg-sage-soft text-sage border-sage-border',
+  'bg-success-soft text-success-ink border-success/30',
+];
+
+const SPEAKER_THREAD_RAIL_CLASSES = [
+  'border-l-2 border-l-accent/45',
+  'border-l-2 border-l-border-strong/60',
+  'border-l-2 border-l-sage/45',
+  'border-l-2 border-l-success/45',
 ];
 
 function getSpeakerBadgeClass(label, speakerIndexMap) {
@@ -23,9 +30,22 @@ function getSpeakerBadgeClass(label, speakerIndexMap) {
   return SPEAKER_BADGE_CLASSES[idx % SPEAKER_BADGE_CLASSES.length];
 }
 
+function getSpeakerThreadRailClass(label, speakerIndexMap) {
+  const idx = speakerIndexMap.get(label) ?? 0;
+  return SPEAKER_THREAD_RAIL_CLASSES[idx % SPEAKER_THREAD_RAIL_CLASSES.length];
+}
+
+function normalizeSpeakerLabel(segment) {
+  return typeof segment?.speaker_label === 'string' &&
+    segment.speaker_label.trim()
+    ? segment.speaker_label.trim()
+    : null;
+}
+
 function scrollElementIntoClearView(el) {
   if (!el) return;
-  const topClearance = window.innerWidth < 1024 ? 172 : 92;
+  const topClearance = 88;
+  const bottomClearance = window.innerWidth < 1024 ? 176 : 124;
   const rect = el.getBoundingClientRect();
   const scrollBehavior = window.matchMedia?.(
     '(prefers-reduced-motion: reduce)'
@@ -35,7 +55,7 @@ function scrollElementIntoClearView(el) {
 
   if (rect.top < topClearance) {
     el.scrollIntoView({ behavior: scrollBehavior, block: 'start' });
-  } else if (rect.bottom > window.innerHeight - 24) {
+  } else if (rect.bottom > window.innerHeight - bottomClearance) {
     el.scrollIntoView({ behavior: scrollBehavior, block: 'nearest' });
   }
 }
@@ -67,8 +87,8 @@ function renderHighlightedText(text, trimmedQuery, isFocusedMatch) {
         className={[
           'rounded px-0.5',
           isFocusedMatch
-            ? 'bg-accent text-white font-medium'
-            : 'bg-warning/35 text-ink',
+            ? 'bg-accent text-on-accent font-medium'
+            : 'bg-accent-soft text-ink font-medium',
         ].join(' ')}
       >
         {part}
@@ -232,10 +252,10 @@ export default function TranscriptSegments({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+          <h3 className="type-eyebrow text-ink-muted">
             Timestamped segments
           </h3>
-          <span className="text-xs text-ink-muted">
+          <span className="type-caption">
             Click timestamp to jump audio
           </span>
         </div>
@@ -267,8 +287,8 @@ export default function TranscriptSegments({
         ) : null}
       </div>
 
-      <ul className="bg-surface border border-border rounded-2xl divide-y divide-border overflow-hidden shadow-[var(--shadow-card)]">
-        {segments.map((segment) => {
+      <ul className="bg-surface border border-border rounded-[16px] divide-y divide-border/75 overflow-hidden">
+        {segments.map((segment, index) => {
           const isActive = segment.id === activeSegmentId;
           const isActivePlaying = isActive && isPlaying;
           const isFocusedMatch = segment.id === focusedMatchSegmentId;
@@ -277,11 +297,11 @@ export default function TranscriptSegments({
           const isEditing = editingId === segment.id;
           const isSavingThis = savingSegmentId === segment.id;
           const timestampLabel = formatTimestampMmSs(segment.start_sec);
-          const speakerLabel =
-            typeof segment.speaker_label === 'string' &&
-            segment.speaker_label.trim()
-              ? segment.speaker_label.trim()
-              : null;
+          const speakerLabel = normalizeSpeakerLabel(segment);
+          const prevSpeaker = index > 0 ? normalizeSpeakerLabel(segments[index - 1]) : null;
+          const isTurnStart = speakerLabel !== null && speakerLabel !== prevSpeaker;
+          const isThreadContinuation =
+            speakerLabel !== null && speakerLabel === prevSpeaker;
           const translatedItem = hasActiveTranslation
             ? translatedSegmentsById[segment.id]
             : null;
@@ -305,17 +325,20 @@ export default function TranscriptSegments({
               data-active={isActive ? 'true' : 'false'}
               data-selected={isSelected ? 'true' : 'false'}
               className={[
-                'relative scroll-mt-44 lg:scroll-mt-24 px-4 py-3.5 transition-[background-color,border-color] duration-150 ease-in-out',
+                'relative scroll-mt-24 scroll-mb-40 lg:scroll-mb-28 px-4 sm:px-5 transition-[background-color,border-color] duration-150 ease-in-out',
+                isThreadContinuation ? 'pt-2.5 pb-3 border-t-0' : 'py-3.5',
                 isActivePlaying
-                  ? 'bg-accent-soft/90 border-l-[3px] border-l-accent'
+                  ? 'bg-highlight-soft border-l-4 border-l-highlighter'
                   : isActive
-                  ? 'bg-accent-soft/55 border-l-[3px] border-l-accent/65'
+                  ? 'bg-highlight-soft/55 border-l-4 border-l-highlighter/70'
                   : isFocusedMatch
-                  ? 'bg-warning/15 ring-1 ring-inset ring-warning/50'
+                  ? 'bg-accent-soft/65 ring-1 ring-inset ring-accent/55'
                   : isSearchMatch
-                  ? 'bg-warning/5'
+                  ? 'bg-accent-soft/30'
                   : isSelected
                   ? 'bg-elevated/80'
+                  : speakerLabel
+                  ? `${getSpeakerThreadRailClass(speakerLabel, speakerIndexMap)} hover:bg-sunken/45`
                   : 'hover:bg-sunken/55',
               ].join(' ')}
             >
@@ -335,13 +358,13 @@ export default function TranscriptSegments({
                 {isEditing ? (
                   <div className="flex-1 min-w-0 space-y-2.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs text-ink-muted tabular-nums">
+                      <span className="type-mono text-ink-muted">
                         {timestampLabel}
                       </span>
                       {speakerLabel ? (
                         <span
                           className={[
-                            'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium leading-tight',
+                            'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border type-pill',
                             getSpeakerBadgeClass(speakerLabel, speakerIndexMap),
                           ].join(' ')}
                         >
@@ -349,7 +372,7 @@ export default function TranscriptSegments({
                           <span>{speakerLabel}</span>
                         </span>
                       ) : null}
-                      <span className="text-xs text-ink-secondary">
+                      <span className="type-caption text-ink-secondary">
                         Editing segment
                       </span>
                     </div>
@@ -369,14 +392,14 @@ export default function TranscriptSegments({
                           cancelEditing();
                         }
                       }}
-                      className="w-full bg-surface text-ink text-sm sm:text-base leading-[1.7] rounded-lg border border-border focus:border-accent p-2.5 resize-y"
+                      className="w-full bg-surface text-ink type-transcript rounded-xl border border-border focus:border-accent p-3 resize-y"
                       autoFocus
                     />
 
                     {editError ? (
                       <p
                         role="alert"
-                        className="inline-flex items-center gap-1.5 text-xs text-danger"
+                        className="inline-flex items-center gap-1.5 type-caption text-danger-ink"
                       >
                         <AlertCircle
                           size={14}
@@ -423,11 +446,11 @@ export default function TranscriptSegments({
                     >
                       <span
                         className={[
-                          'font-mono text-xs tabular-nums shrink-0 inline-flex items-center gap-1 px-2 py-0.5 mt-0.5 rounded-md border transition-[background-color,border-color,color] duration-150',
+                          'type-mono shrink-0 inline-flex items-center gap-1 px-2 py-0.5 mt-0.5 rounded-md border transition-[background-color,border-color,color] duration-150',
                           isActivePlaying
-                            ? 'bg-accent text-white border-accent font-semibold shadow-xs'
+                            ? 'bg-highlighter text-on-highlight border-highlighter shadow-xs'
                             : isActive
-                            ? 'bg-surface border-accent/45 text-accent-hover font-semibold'
+                            ? 'bg-highlight-soft border-highlighter text-ink'
                             : 'bg-sunken/80 border-border text-ink-muted group-hover:border-accent/40 group-hover:text-ink',
                         ].join(' ')}
                       >
@@ -445,12 +468,12 @@ export default function TranscriptSegments({
                       </span>
 
                       <div className="flex-1 min-w-0 space-y-1.5">
-                        {speakerLabel || isActive ? (
+                        {isTurnStart || isActive ? (
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {speakerLabel ? (
+                            {isTurnStart ? (
                               <span
                                 className={[
-                                  'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium leading-tight',
+                                  'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border type-pill',
                                   getSpeakerBadgeClass(
                                     speakerLabel,
                                     speakerIndexMap
@@ -466,7 +489,7 @@ export default function TranscriptSegments({
                               </span>
                             ) : null}
                             {isActive ? (
-                              <span className="font-mono text-[10px] uppercase tracking-wider text-accent-hover font-semibold">
+                              <span className="type-eyebrow text-ink">
                                 {isActivePlaying ? 'Playing' : 'Paused here'}
                               </span>
                             ) : null}
@@ -476,7 +499,7 @@ export default function TranscriptSegments({
                         {translationDisplayMode === 'translated' &&
                         hasActiveTranslation ? (
                           translatedText ? (
-                            <p className="text-sm sm:text-base leading-[1.7] text-ink break-words">
+                            <p className="type-transcript text-ink break-words max-w-[68ch]">
                               {renderHighlightedText(
                                 translatedText,
                                 trimmedSearchQuery,
@@ -484,13 +507,13 @@ export default function TranscriptSegments({
                               )}
                             </p>
                           ) : (
-                            <p className="text-xs italic text-ink-muted">
+                            <p className="type-caption italic">
                               No translated text for this segment.
                             </p>
                           )
                         ) : (
                           <>
-                            <p className="text-sm sm:text-base leading-[1.7] text-ink break-words">
+                            <p className="type-transcript text-ink break-words max-w-[68ch]">
                               {renderHighlightedText(
                                 segment.text,
                                 trimmedSearchQuery,
@@ -499,10 +522,10 @@ export default function TranscriptSegments({
                             </p>
                             {hasActiveTranslation &&
                             translationDisplayMode === 'both' ? (
-                              <div className="pt-1.5 border-t border-border/60">
+                              <div className="pt-2 border-t border-border/60">
                                 {translatedText ? (
-                                  <p className="text-sm leading-[1.6] text-ink-secondary break-words">
-                                    <span className="font-mono text-[10px] uppercase tracking-wider text-sage mr-1.5">
+                                  <p className="type-body text-ink-secondary break-words max-w-[68ch]">
+                                    <span className="type-eyebrow text-sage mr-1.5">
                                       {translationTargetLanguage}
                                     </span>
                                     {renderHighlightedText(
@@ -512,7 +535,7 @@ export default function TranscriptSegments({
                                     )}
                                   </p>
                                 ) : (
-                                  <p className="text-xs italic text-ink-muted">
+                                  <p className="type-caption italic">
                                     Translation not available for this segment.
                                   </p>
                                 )}

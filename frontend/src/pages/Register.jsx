@@ -195,11 +195,11 @@ export default function Register() {
     <AuthSplitLayout>
       <div className="space-y-6">
         <div className="space-y-1.5">
-          <h2 className="font-serif text-[28px] font-semibold text-ink tracking-tight leading-tight">
+          <h2 className="type-page-title text-ink">
             Create an account
           </h2>
-          <p className="text-sm text-ink-secondary">
-            Start writing on Studio Paper in seconds.
+          <p className="type-body-sm text-ink-secondary">
+            Set up your VoiceNote Studio workspace in seconds.
           </p>
         </div>
 
@@ -309,7 +309,7 @@ export default function Register() {
           {formError ? (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger"
+              className="flex items-start gap-2 rounded-[12px] border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs text-danger-ink"
             >
               <AlertCircle
                 size={16}
@@ -324,6 +324,7 @@ export default function Register() {
           <Button
             type="submit"
             variant="primary"
+            size="lg"
             fullWidth
             loading={isSubmitting}
           >

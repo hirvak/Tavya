@@ -265,7 +265,7 @@ export default function NoteEdit() {
             <AlertCircle
               size={18}
               strokeWidth={1.75}
-              className="text-danger shrink-0 mt-0.5"
+              className="text-danger-ink shrink-0 mt-0.5"
               aria-hidden="true"
             />
             <div className="space-y-1">
@@ -295,7 +295,7 @@ export default function NoteEdit() {
         </Link>
       </div>
 
-      <section className="bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-card)]">
+      <section className="bg-surface border border-border rounded-[16px] p-5 sm:p-6 shadow-[var(--shadow-card)]">
         <NoteTagsSelector
           tags={availableTags}
           selectedTagIds={selectedTagIds}
@@ -318,11 +318,11 @@ export default function NoteEdit() {
         <form
           onSubmit={handleMetadataSubmit}
           noValidate
-          className="bg-surface border border-border rounded-2xl p-6 sm:p-8 shadow-[var(--shadow-card)] space-y-6"
+          className="bg-surface border border-border rounded-[16px] p-6 sm:p-8 shadow-[var(--shadow-card)] space-y-6"
         >
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2 pb-1">
-              <Badge variant="accent">
+              <Badge variant="ai" dot>
                 {getNoteContentTypeLabel(note.content_type)}
               </Badge>
             </div>
@@ -343,7 +343,7 @@ export default function NoteEdit() {
               disabled={isSubmitting}
               aria-invalid={Boolean(metadataTitleError)}
               className={[
-                'w-full bg-transparent font-serif text-[28px] sm:text-[36px] font-semibold text-ink leading-tight',
+                'w-full bg-transparent type-page-title text-ink',
                 'placeholder:text-ink-muted border-b pb-3 rounded-sm',
                 'transition-[border-color] duration-150 ease-in-out',
                 metadataTitleError
@@ -354,7 +354,7 @@ export default function NoteEdit() {
             {metadataTitleError ? (
               <p
                 role="alert"
-                className="inline-flex items-center gap-1.5 text-xs text-danger"
+                className="inline-flex items-center gap-1.5 type-caption text-danger-ink"
               >
                 <AlertCircle size={14} strokeWidth={1.75} aria-hidden="true" />
                 <span>{metadataTitleError}</span>
@@ -362,7 +362,7 @@ export default function NoteEdit() {
             ) : null}
           </div>
 
-          <div className="flex items-start gap-2.5 rounded-xl border border-border bg-elevated px-4 py-3 text-xs text-ink-secondary leading-relaxed">
+          <div className="flex items-start gap-2.5 rounded-xl border border-border bg-elevated px-4 py-3 type-caption text-ink-secondary">
             <Info
               size={16}
               strokeWidth={1.75}

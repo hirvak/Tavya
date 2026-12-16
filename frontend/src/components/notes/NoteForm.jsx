@@ -60,7 +60,7 @@ export default function NoteForm({
       onSubmit={handleSubmit}
       onKeyDown={handleKeyDown}
       noValidate
-      className="bg-surface border border-border rounded-2xl p-6 sm:p-8 shadow-[var(--shadow-card)] space-y-6"
+      className="bg-surface border border-border rounded-[16px] p-6 sm:p-8 shadow-[var(--shadow-card)] space-y-6"
     >
       <div className="space-y-2">
         <label htmlFor="note-title-input" className="sr-only">
@@ -82,7 +82,7 @@ export default function NoteForm({
           aria-invalid={Boolean(titleError)}
           aria-describedby={titleError ? 'note-title-error' : undefined}
           className={[
-            'w-full bg-transparent font-serif text-[28px] sm:text-[36px] font-semibold text-ink leading-tight',
+            'w-full bg-transparent type-page-title text-ink',
             'placeholder:text-ink-muted border-b pb-3 rounded-sm',
             'transition-[border-color] duration-150 ease-in-out',
             titleError
@@ -94,7 +94,7 @@ export default function NoteForm({
           <p
             id="note-title-error"
             role="alert"
-            className="inline-flex items-center gap-1.5 text-xs text-danger"
+            className="inline-flex items-center gap-1.5 type-caption text-danger-ink"
           >
             <AlertCircle size={14} strokeWidth={1.75} aria-hidden="true" />
             <span>{titleError}</span>
@@ -114,14 +114,14 @@ export default function NoteForm({
           value={content}
           onChange={(e) => setContent(e.target.value)}
           disabled={isSubmitting}
-          className="w-full min-h-[320px] bg-transparent text-base leading-[1.7] text-ink placeholder:text-ink-muted resize-y rounded-lg p-2 -mx-2 border border-transparent focus:border-border transition-[border-color] duration-150 ease-in-out"
+          className="w-full min-h-[320px] bg-transparent type-body text-ink placeholder:text-ink-muted resize-y rounded-lg p-2 -mx-2 border border-transparent focus:border-border transition-[border-color] duration-150 ease-in-out"
         />
       </div>
 
       {formError ? (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs text-danger"
+          className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3.5 py-2.5 type-caption text-danger-ink"
         >
           <AlertCircle size={16} strokeWidth={1.75} className="shrink-0 mt-0.5" aria-hidden="true" />
           <span>{formError}</span>
@@ -129,8 +129,9 @@ export default function NoteForm({
       ) : null}
 
       <div className="pt-4 border-t border-border flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
-        <p className="font-mono text-xs text-ink-muted">
-          {wordCount} {wordCount === 1 ? 'word' : 'words'} · Ctrl+S to save
+        <p className="type-caption tabular-nums">
+          {wordCount} {wordCount === 1 ? 'word' : 'words'} ·{' '}
+          <kbd className="type-mono text-ink-secondary">Ctrl+S</kbd> to save
         </p>
 
         <div className="flex items-center justify-end gap-2">

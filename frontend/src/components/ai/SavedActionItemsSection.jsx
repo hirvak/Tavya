@@ -159,14 +159,14 @@ export default function SavedActionItemsSection({
   return (
     <section
       aria-labelledby="saved-action-items-heading"
-      className="bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-5"
+      className="bg-surface border border-border rounded-[16px] p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-5"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2
               id="saved-action-items-heading"
-              className="font-serif text-xl font-semibold text-ink"
+              className="font-sans text-xl font-semibold text-ink"
             >
               Saved Action Items
             </h2>

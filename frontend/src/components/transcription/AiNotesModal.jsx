@@ -197,10 +197,10 @@ function FormattedNotePreview({ content }) {
         if (block.type === 'heading') {
           const sizeClass =
             block.level === 1
-              ? 'font-serif text-lg font-semibold text-ink pt-1'
+              ? 'type-section-title text-ink pt-1'
               : block.level === 2
-              ? 'font-serif text-base font-semibold text-ink pt-1'
-              : 'text-sm font-semibold text-ink pt-0.5';
+              ? 'type-card-title text-ink pt-1'
+              : 'type-label text-ink pt-0.5';
           return (
             <h4 key={block.key} className={sizeClass}>
               {renderInlineEmphasis(block.text)}
@@ -684,9 +684,9 @@ export default function AiNotesModal({
         </div>
       ) : (
         <form onSubmit={handleSaveSubmit} noValidate className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/35 bg-warning/10 px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-sunken/75 px-3 py-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="warning">Unsaved draft</Badge>
+              <Badge variant="neutral">Unsaved draft</Badge>
               <Badge variant="accent">
                 {NOTE_TYPE_LABELS[generatedMeta?.noteType] || generatedMeta?.noteType}
               </Badge>
@@ -694,7 +694,7 @@ export default function AiNotesModal({
                 {LANGUAGE_LABELS[generatedMeta?.language] || generatedMeta?.language}
               </Badge>
             </div>
-            <span className="text-xs font-mono text-ink-muted tabular-nums">
+            <span className="type-caption tabular-nums">
               {wordCount} {wordCount === 1 ? 'word' : 'words'}
             </span>
           </div>

@@ -65,7 +65,7 @@ export default function NoteTagsSelector({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+        <span className="type-eyebrow text-ink-muted flex items-center gap-1.5">
           <TagIcon size={13} strokeWidth={1.75} aria-hidden="true" />
           <span>Tags</span>
         </span>

@@ -11,7 +11,7 @@ export default function Skeleton({ className = '' }) {
 
 export function SkeletonCard() {
   return (
-    <div className="bg-surface border border-border rounded-2xl p-5 shadow-[var(--shadow-card)] space-y-3">
+    <div className="bg-surface border border-border rounded-[16px] p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-3">
       <Skeleton className="h-5 w-2/3" />
       <div className="space-y-2">
         <Skeleton className="h-3.5 w-full" />

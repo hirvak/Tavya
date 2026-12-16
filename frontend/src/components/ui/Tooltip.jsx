@@ -109,14 +109,14 @@ export default function Tooltip({
           role="tooltip"
           className={[
             'pointer-events-none absolute z-50 whitespace-nowrap',
-            'inline-flex items-center gap-1.5 rounded-lg border border-border bg-elevated px-2.5 py-1',
-            'text-[11px] font-medium text-ink shadow-[var(--shadow-overlay)] animate-studio-fade',
+            'inline-flex items-center gap-1.5 rounded-lg border border-border bg-elevated/95 backdrop-blur-sm px-2.5 py-1',
+            'type-pill text-ink shadow-[var(--shadow-overlay)] animate-studio-fade',
             positionClass,
           ].join(' ')}
         >
           <span>{content}</span>
           {shortcut ? (
-            <kbd className="font-mono text-[10px] px-1 py-0.5 rounded bg-surface border border-border text-ink-muted leading-none">
+            <kbd className="type-mono px-1 py-0.5 rounded bg-surface border border-border text-ink-muted">
               {shortcut}
             </kbd>
           ) : null}

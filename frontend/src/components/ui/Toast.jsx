@@ -26,17 +26,17 @@ const TOAST_STYLES = {
   success: {
     icon: CheckCircle2,
     accentClass: 'text-ink border-l-success',
-    iconClass: 'text-success',
+    iconClass: 'text-success-ink',
   },
   warning: {
     icon: AlertTriangle,
     accentClass: 'text-ink border-l-warning',
-    iconClass: 'text-warning',
+    iconClass: 'text-warning-ink',
   },
   error: {
     icon: AlertCircle,
     accentClass: 'text-ink border-l-danger',
-    iconClass: 'text-danger',
+    iconClass: 'text-danger-ink',
   },
 };
 
@@ -54,7 +54,7 @@ export function ToastItem({
     <div
       role="status"
       className={[
-        'w-full max-w-sm bg-elevated border border-border border-l-4 rounded-xl px-4 py-3',
+        'w-full max-w-sm bg-elevated/95 backdrop-blur-sm border border-border border-l-4 rounded-xl px-4 py-3',
         'shadow-[var(--shadow-overlay)] flex items-start gap-3 animate-studio-fade',
         style.accentClass,
       ].join(' ')}
@@ -67,10 +67,10 @@ export function ToastItem({
       />
       <div className="flex-1 min-w-0">
         {title ? (
-          <p className="text-sm font-medium text-ink">{title}</p>
+          <p className="type-label text-ink">{title}</p>
         ) : null}
         {message ? (
-          <p className="text-xs text-ink-secondary mt-0.5 leading-relaxed">
+          <p className="type-caption text-ink-secondary mt-0.5">
             {message}
           </p>
         ) : null}
@@ -81,7 +81,7 @@ export function ToastItem({
               action.onClick?.();
               onDismiss?.();
             }}
-            className="mt-2 inline-flex items-center text-xs font-medium text-accent hover:text-accent-hover underline underline-offset-2 cursor-pointer"
+            className="mt-2 inline-flex items-center type-link text-accent hover:text-accent-hover underline underline-offset-2 cursor-pointer"
           >
             {action.label}
           </button>

@@ -65,17 +65,17 @@ export default function ShortcutsModal({ isOpen, onClose }) {
       <div className="space-y-5">
         {sections.map((section) => (
           <section key={section.title} className="space-y-2">
-            <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+            <h3 className="type-eyebrow text-ink-muted">
               {section.title}
             </h3>
             <ul className="divide-y divide-border rounded-xl border border-border bg-paper/60 overflow-hidden">
               {section.items.map((item) => (
                 <li
                   key={`${section.title}-${item.keys}`}
-                  className="flex items-center justify-between gap-4 px-3.5 py-2.5 text-sm"
+                  className="flex items-center justify-between gap-4 px-3.5 py-2.5 type-body-sm"
                 >
                   <span className="text-ink-secondary">{item.description}</span>
-                  <kbd className="shrink-0 rounded-md border border-border bg-surface px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
+                  <kbd className="shrink-0 rounded-md border border-border bg-surface px-2 py-0.5 type-mono text-ink">
                     {item.keys}
                   </kbd>
                 </li>

@@ -44,7 +44,7 @@ export default function FavouriteButton({
           strokeWidth={1.75}
           className={
             isFavourite
-              ? 'fill-warning text-warning'
+              ? 'fill-accent text-accent'
               : 'text-ink-muted hover:text-ink'
           }
           aria-hidden="true"
