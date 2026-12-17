@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
+from app.core.constants import ROLE_USER
 from app.db import get_db
 from app.models.user import User
 from app.schemas.user import UserRegister, UserResponse
@@ -46,7 +47,9 @@ def register_user(
     new_user = User(
         name=user_data.name,
         email=email,
-        password_hash=hash_password(user_data.password)
+        password_hash=hash_password(user_data.password),
+        role=ROLE_USER,
+        is_active=True,
     )
 
     db.add(new_user)
@@ -82,6 +85,12 @@ def login_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
             headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is deactivated",
         )
 
     access_token = create_access_token(user.id)

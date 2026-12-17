@@ -7,3 +7,4 @@ from app.models.transcript_segment_translation import TranscriptSegmentTranslati
 from app.models.tag import Tag
 from app.models.knowledge_chunk import KnowledgeChunk
 from app.models.action_item import ActionItem
+from app.models.admin_audit_log import AdminAuditLog

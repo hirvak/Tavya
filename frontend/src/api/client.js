@@ -6,12 +6,20 @@ const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
 let onUnauthorizedHandler = null;
+let onAccountDeactivatedHandler = null;
 
 /**
  * Registers a callback (used by AuthContext in Stage 2) to handle expired sessions.
  */
 export function setUnauthorizedHandler(handler) {
   onUnauthorizedHandler = handler;
+}
+
+/**
+ * Registers a callback to terminate active sessions when an account is deactivated (403).
+ */
+export function setAccountDeactivatedHandler(handler) {
+  onAccountDeactivatedHandler = handler;
 }
 
 export function getStoredToken() {
@@ -50,12 +58,22 @@ apiClient.interceptors.response.use(
   (error) => {
     const status = error.response?.status;
     const requestUrl = error.config?.url || '';
+    const detail = error.response?.data?.detail;
 
     // Do not treat failed login attempts (/auth/login) as an expired session
     if (status === 401 && !requestUrl.includes('/auth/login')) {
       clearStoredToken();
       if (typeof onUnauthorizedHandler === 'function') {
         onUnauthorizedHandler();
+      }
+    } else if (
+      status === 403 &&
+      !requestUrl.includes('/auth/login') &&
+      detail === 'Account is deactivated'
+    ) {
+      clearStoredToken();
+      if (typeof onAccountDeactivatedHandler === 'function') {
+        onAccountDeactivatedHandler();
       }
     }
 

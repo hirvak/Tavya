@@ -9,6 +9,7 @@ import pytest
 
 EXPECTED_TEST_DB_NAME = "voicenote_test"
 APP_TABLES = (
+    "admin_audit_logs",
     "knowledge_chunks",
     "action_items",
     "note_tags",
@@ -96,8 +97,10 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import inspect, text  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
+from app.core.constants import ROLE_ADMIN  # noqa: E402
 from app.db import SessionLocal, engine, get_db  # noqa: E402
 from app.main import app  # noqa: E402
+from app.models.user import User  # noqa: E402
 from app.services import azure_translation_service  # noqa: E402
 from app.worker import transcription_worker  # noqa: E402
 
@@ -270,3 +273,44 @@ def authenticated_user(create_authenticated_user):
 def second_authenticated_user(create_authenticated_user):
     """Provide a second independent authenticated user for isolation checks."""
     return create_authenticated_user(name="Secondary User", email="secondary.user@example.com")
+
+
+@pytest.fixture
+def create_admin_user(create_authenticated_user, db_session_factory):
+    """Factory fixture registering a user, promoting them to ADMIN in DB, and returning headers."""
+    seq = count(1)
+
+    def _create_admin(
+        *,
+        name: str = "Admin User",
+        email: str | None = None,
+        password: str = "StrongAdminPass123!",
+    ) -> tuple[dict, dict[str, str]]:
+        idx = next(seq)
+        target_email = email or f"admin.user.{idx}@example.com"
+        user_data, headers = create_authenticated_user(
+            name=name,
+            email=target_email,
+            password=password,
+        )
+
+        db = db_session_factory()
+        try:
+            db_user = db.query(User).filter(User.id == user_data["id"]).first()
+            assert db_user is not None
+            db_user.role = ROLE_ADMIN
+            db_user.is_active = True
+            db.commit()
+        finally:
+            db.close()
+
+        user_data = {**user_data, "role": ROLE_ADMIN, "is_active": True}
+        return user_data, headers
+
+    return _create_admin
+
+
+@pytest.fixture
+def admin_user(create_admin_user):
+    """Provide a primary active ADMIN user and Authorization headers."""
+    return create_admin_user(name="Primary Admin", email="primary.admin@example.com")

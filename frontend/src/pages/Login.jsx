@@ -22,6 +22,36 @@ function validateLoginField(field, value) {
   return '';
 }
 
+function resolvePostLoginTarget(fromLocation, loggedInUser) {
+  const isUserAdmin = loggedInUser?.role === 'ADMIN';
+  const defaultTarget = isUserAdmin ? '/admin' : '/';
+  const pathname =
+    typeof fromLocation?.pathname === 'string' ? fromLocation.pathname : '';
+
+  if (
+    !pathname ||
+    !pathname.startsWith('/') ||
+    pathname.startsWith('//') ||
+    pathname === '/login' ||
+    pathname === '/register'
+  ) {
+    return defaultTarget;
+  }
+
+  // Visiting `/` while logged out should still send an ADMIN to `/admin` by default.
+  if (isUserAdmin && pathname === '/') {
+    return '/admin';
+  }
+
+  if (!isUserAdmin && (pathname === '/admin' || pathname.startsWith('/admin/'))) {
+    return '/';
+  }
+
+  const search = typeof fromLocation?.search === 'string' ? fromLocation.search : '';
+  const hash = typeof fromLocation?.hash === 'string' ? fromLocation.hash : '';
+  return `${pathname}${search}${hash}`;
+}
+
 export default function Login() {
   const { login, sessionMessage, clearSessionMessage } = useAuth();
   const navigate = useNavigate();
@@ -29,7 +59,7 @@ export default function Login() {
 
   const registeredEmail = location.state?.registeredEmail || '';
   const registeredMessage = location.state?.registeredMessage || '';
-  const redirectTarget = location.state?.from?.pathname || '/';
+  const redirectFrom = location.state?.from;
 
   const [email, setEmail] = useState(registeredEmail);
   const [password, setPassword] = useState('');
@@ -85,8 +115,9 @@ export default function Login() {
 
     setIsSubmitting(true);
     try {
-      await login({ email, password });
-      navigate(redirectTarget, { replace: true });
+      const currentUser = await login({ email, password });
+      const targetPath = resolvePostLoginTarget(redirectFrom, currentUser);
+      navigate(targetPath, { replace: true });
     } catch (error) {
       if (!error.response) {
         setFormError("Can't reach the server, try again.");

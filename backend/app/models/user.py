@@ -1,13 +1,21 @@
 
-from sqlalchemy import String, DateTime
+from sqlalchemy import Boolean, CheckConstraint, DateTime, String, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
+from app.core.constants import ROLE_USER
 from app.db import Base
 
 
 class User(Base):
     __tablename__ = "users"
+
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('USER', 'ADMIN')",
+            name="ck_users_role",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(
         primary_key=True,
@@ -29,6 +37,22 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(
         String(255),
         nullable=False
+    )
+
+    role: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=ROLE_USER,
+        server_default=ROLE_USER,
+        index=True,
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true(),
+        index=True,
     )
 
     created_at: Mapped[DateTime] = mapped_column(

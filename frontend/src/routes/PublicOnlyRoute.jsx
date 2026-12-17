@@ -3,7 +3,7 @@ import Skeleton from '../components/ui/Skeleton';
 import { useAuth } from '../context/AuthContext';
 
 export default function PublicOnlyRoute() {
-  const { isAuthenticated, isInitializing } = useAuth();
+  const { isAuthenticated, isInitializing, isAdmin } = useAuth();
 
   if (isInitializing) {
     return (
@@ -22,7 +22,7 @@ export default function PublicOnlyRoute() {
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={isAdmin ? '/admin' : '/'} replace />;
   }
 
   return <Outlet />;

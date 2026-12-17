@@ -47,6 +47,8 @@ def test_register_user_success(client, db_session):
     assert isinstance(body["id"], int)
     assert body["name"] == "Ada Lovelace"
     assert body["email"] == "ada.lovelace@example.com"
+    assert body["role"] == "USER"
+    assert body["is_active"] is True
     assert "created_at" in body
     assert "password" not in body
     assert "password_hash" not in body
@@ -54,6 +56,8 @@ def test_register_user_success(client, db_session):
     db_user = db_session.query(User).filter(User.id == body["id"]).first()
     assert db_user is not None
     assert db_user.email == "ada.lovelace@example.com"
+    assert db_user.role == "USER"
+    assert db_user.is_active is True
     assert db_user.password_hash != "CorrectHorse99!"
     assert db_user.password_hash.startswith("$argon2")
     assert verify_password("CorrectHorse99!", db_user.password_hash)
@@ -272,3 +276,80 @@ def test_get_me_with_invalid_tokens_returns_401(client):
         response = client.get("/auth/me", headers=headers)
         assert response.status_code == 401
         assert response.headers.get("www-authenticate") == "Bearer"
+
+
+def test_public_registration_ignores_privileged_role_and_inactive_fields(client, db_session):
+    response = client.post(
+        "/auth/register",
+        json={
+            "name": "Privilege Attempt",
+            "email": "attacker@example.com",
+            "password": "StrongPass123!",
+            "role": "ADMIN",
+            "is_active": False,
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["role"] == "USER"
+    assert body["is_active"] is True
+
+    db_user = db_session.query(User).filter(User.id == body["id"]).first()
+    assert db_user is not None
+    assert db_user.role == "USER"
+    assert db_user.is_active is True
+
+
+def test_deactivated_user_rejected_with_403_on_login_and_authenticated_requests(
+    client,
+    db_session,
+):
+    reg = _register_user(
+        client,
+        name="Inactive User",
+        email="inactive.user@example.com",
+        password="StrongPass123!",
+    )
+    assert reg.status_code == 201
+    user_id = reg.json()["id"]
+
+    login_before = _login_user(
+        client,
+        username="inactive.user@example.com",
+        password="StrongPass123!",
+    )
+    assert login_before.status_code == 200
+    token = login_before.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    db_user = db_session.query(User).filter(User.id == user_id).first()
+    assert db_user is not None
+    db_user.is_active = False
+    db_session.commit()
+
+    # Wrong password should still return 401, not leak deactivated status.
+    wrong_pass = _login_user(
+        client,
+        username="inactive.user@example.com",
+        password="WrongPassword123!",
+    )
+    assert wrong_pass.status_code == 401
+
+    # Valid credentials for deactivated account return 403 Forbidden.
+    login_after = _login_user(
+        client,
+        username="inactive.user@example.com",
+        password="StrongPass123!",
+    )
+    assert login_after.status_code == 403
+    assert login_after.json() == {"detail": "Account is deactivated"}
+
+    # Existing unexpired JWT is also rejected immediately with 403 Forbidden.
+    me_resp = client.get("/auth/me", headers=headers)
+    assert me_resp.status_code == 403
+    assert me_resp.json() == {"detail": "Account is deactivated"}
+
+    notes_resp = client.get("/notes/", headers=headers)
+    assert notes_resp.status_code == 403
+    assert notes_resp.json() == {"detail": "Account is deactivated"}

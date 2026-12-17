@@ -1,7 +1,12 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import AdminShell from '../components/admin/AdminShell';
 import AppShell from '../components/layout/AppShell';
 import Skeleton from '../components/ui/Skeleton';
+import AdminAuditLogs from '../pages/admin/AdminAuditLogs';
+import AdminDashboard from '../pages/admin/AdminDashboard';
+import AdminProfile from '../pages/admin/AdminProfile';
+import AdminUsers from '../pages/admin/AdminUsers';
 import AiWorkspace from '../pages/AiWorkspace';
 import AudioLibrary from '../pages/AudioLibrary';
 import AudioRecorder from '../pages/AudioRecorder';
@@ -16,6 +21,7 @@ import RecordingDetail from '../pages/RecordingDetail';
 import Register from '../pages/Register';
 import { SettingsPlaceholder } from '../pages/Stage2WorkspacePages';
 import TextToSpeech from '../pages/TextToSpeech';
+import AdminRoute from './AdminRoute';
 import ProtectedRoute from './ProtectedRoute';
 import PublicOnlyRoute from './PublicOnlyRoute';
 
@@ -51,6 +57,16 @@ export default function AppRoutes() {
             <Route path="/ai-workspace" element={<AiWorkspace />} />
             <Route path="/recordings/:id" element={<RecordingDetail />} />
             <Route path="/settings" element={<SettingsPlaceholder />} />
+          </Route>
+        </Route>
+
+        {/* Protected administrator console routes */}
+        <Route element={<AdminRoute />}>
+          <Route element={<AdminShell />}>
+            <Route path="/admin" element={<AdminDashboard />} />
+            <Route path="/admin/users" element={<AdminUsers />} />
+            <Route path="/admin/audit-logs" element={<AdminAuditLogs />} />
+            <Route path="/admin/profile" element={<AdminProfile />} />
           </Route>
         </Route>
 

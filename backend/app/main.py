@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers import (
+    admin,
     auth,
     notes,
     recordings,
@@ -34,6 +35,7 @@ app.add_middleware(
 )
 
 
+app.include_router(admin.router)
 app.include_router(auth.router)
 app.include_router(notes.router)
 app.include_router(recordings.router)

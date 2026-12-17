@@ -2,8 +2,11 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, FileQuestion } from 'lucide-react';
 import Button from '../components/ui/Button';
 import EmptyState from '../components/ui/EmptyState';
+import { useAuth } from '../context/AuthContext';
 
 export default function NotFound() {
+  const { isAdmin } = useAuth();
+
   return (
     <div className="py-12">
       <EmptyState
@@ -11,9 +14,9 @@ export default function NotFound() {
         title="Page not found"
         description="The page you're looking for doesn't exist yet or has moved."
         action={
-          <Link to="/">
+          <Link to={isAdmin ? '/admin' : '/'}>
             <Button variant="primary" leftIcon={ArrowLeft}>
-              Back to workspace
+              {isAdmin ? 'Back to admin console' : 'Back to workspace'}
             </Button>
           </Link>
         }

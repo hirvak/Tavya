@@ -17,6 +17,8 @@ from app.models import (
     TranscriptSegment,
     TranscriptSegmentTranslation,
     KnowledgeChunk,
+    ActionItem,
+    AdminAuditLog,
 )
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

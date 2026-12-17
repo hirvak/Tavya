@@ -10,6 +10,7 @@ import { fetchCurrentUser, loginUser, registerUser } from '../api/auth';
 import {
   clearStoredToken,
   getStoredToken,
+  setAccountDeactivatedHandler,
   setStoredToken,
   setUnauthorizedHandler,
 } from '../api/client';
@@ -27,10 +28,20 @@ export function AuthProvider({ children }) {
     setSessionMessage('Your session expired, please log in again.');
   }, []);
 
+  const handleAccountDeactivated = useCallback(() => {
+    clearStoredToken();
+    setUser(null);
+    setSessionMessage('Your account has been deactivated.');
+  }, []);
+
   useEffect(() => {
     setUnauthorizedHandler(handleSessionExpired);
-    return () => setUnauthorizedHandler(null);
-  }, [handleSessionExpired]);
+    setAccountDeactivatedHandler(handleAccountDeactivated);
+    return () => {
+      setUnauthorizedHandler(null);
+      setAccountDeactivatedHandler(null);
+    };
+  }, [handleSessionExpired, handleAccountDeactivated]);
 
   useEffect(() => {
     let isMounted = true;
@@ -57,6 +68,11 @@ export function AuthProvider({ children }) {
           setUser(null);
           if (error.response?.status === 401) {
             setSessionMessage('Your session expired, please log in again.');
+          } else if (
+            error.response?.status === 403 &&
+            error.response?.data?.detail === 'Account is deactivated'
+          ) {
+            setSessionMessage('Your account has been deactivated.');
           }
         }
       } finally {
@@ -103,9 +119,14 @@ export function AuthProvider({ children }) {
     setSessionMessage('');
   }, []);
 
+  const role = user?.role || null;
+  const isAdmin = role === 'ADMIN';
+
   const value = useMemo(
     () => ({
       user,
+      role,
+      isAdmin,
       isAuthenticated: Boolean(user),
       isInitializing,
       sessionMessage,
@@ -116,6 +137,8 @@ export function AuthProvider({ children }) {
     }),
     [
       user,
+      role,
+      isAdmin,
       isInitializing,
       sessionMessage,
       login,
