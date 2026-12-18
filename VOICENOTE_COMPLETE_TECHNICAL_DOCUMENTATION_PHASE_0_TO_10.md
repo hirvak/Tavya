@@ -1,7 +1,8 @@
-# VoiceNote — Complete Technical Documentation (Phase 0 to Phase 10)
+# Tavya (formerly VoiceNote) — Complete Technical Documentation (Phase 0 to Phase 10)
 
-> **Baseline:** Repository commit `7e42b95` (`master` / `origin/master`), working tree clean.
-> **Scope:** Strictly verified against actual source code, Alembic migrations, configuration templates, test modules, and Git history inside `voicenote/`. All secrets, API keys, passwords, JWT signing keys, and real `.env` values are intentionally omitted.
+> **Product Identity:** **Tavya** — *Text. Audio. Voice. You. Ask.*
+> **Baseline:** Historical Phase 0–10 baseline at `7e42b95` updated through local commit `bc390a6` (`master`), covering the Phase 0–10 architecture, frontend interactivity & Deep Teal Studio UI, Role-Based Access Control (RBAC) & Admin Audit Logs (`a541ad7`), Tavya rebrand, and the multilingual Continuous LID STT fix (`bc390a6`).
+> **Scope:** Strictly verified against actual source code, Alembic migrations, configuration templates, test modules, and Git history inside `voicenote/`. All secrets, API keys, passwords, JWT signing keys, and real `.env` values are intentionally omitted. *(Note: Internal repository directories, container/database names `voicenote` / `voicenote_test`, `.env` keys, and browser storage keys remain unchanged for compatibility.)*
 
 ---
 
@@ -34,24 +35,24 @@
 
 ## 1. Project Overview & Verified Technology Stack
 
-**VoiceNote** is a full-stack speech productivity and AI knowledge management application. It combines audio capture/upload, asynchronous chunked speech-to-text with optional speaker diarization and code-mixed recognition, multilingual segment translation, subtitle export, neural text-to-speech, structured AI study/productivity tools, persistent action-item tracking, and semantic vector retrieval with citation-grounded RAG Q&A.
+**Tavya** (originally developed as **VoiceNote** — *Text. Audio. Voice. You. Ask.*) is a full-stack speech productivity and AI knowledge management application. It combines audio capture/upload, asynchronous chunked speech-to-text with optional speaker diarization and code-mixed recognition, multilingual segment translation, subtitle export, neural text-to-speech, structured AI study/productivity tools, persistent action-item tracking, semantic vector retrieval with citation-grounded RAG Q&A, and an RBAC Admin Console with immutable audit logs.
 
 ### Complete Verified Technology Stack
 
-| Layer | Technologies & Pinned Versions | Role in VoiceNote |
+| Layer | Technologies & Pinned Versions | Role in Tavya |
 | --- | --- | --- |
-| **Frontend Runtime** | React `19.0.0`, React DOM `19.0.0`, Vite `6.2.0`, `@vitejs/plugin-react` `4.3.4` | Single-page application, dev server (`localhost:5173`), production bundler |
-| **Frontend UI & Styling** | Tailwind CSS `4.0.9` (`@tailwindcss/vite`), Lucide React `0.475.0` | Studio Paper light/dark design system (`Fraunces`, `Inter`, `JetBrains Mono`) |
-| **Frontend Routing & HTTP** | React Router `7.1.5`, Axios `1.7.9` | Protected/public-only routes, Bearer JWT attachment, `401` interceptor, Blob downloads |
-| **Backend Framework** | Python `3.13`, FastAPI `0.165.1`, Uvicorn `0.55.0`, `python-multipart` `0.0.34` | REST APIs, dependency injection, file streaming/uploads |
-| **ORM, Migrations & Settings** | SQLAlchemy `2.1.9`, Alembic `1.20.1`, Pydantic `2.14.4`, `pydantic-settings` `2.16.4`, `email-validator` `2.4.0`, `python-dotenv` `1.2.4` | Typed ORM models, PostgreSQL migrations, strict request/response schemas |
-| **Database & Vector Extension** | PostgreSQL 16 (`pgvector/pgvector:pg16` Docker image), `psycopg` `3.3.9` / `psycopg-binary` `3.3.9`, `pgvector` Python package *(missing from `requirements.txt`)* | Relational storage, `JSONB` structured AI notes, `Vector(3072)` cosine similarity |
+| **Frontend Runtime** | React `19.0.0`, React DOM `19.0.0`, Vite `6.2.0` (`6.4.6`), `@vitejs/plugin-react` `4.3.4` | Single-page application, dev server (`localhost:5173`), production bundler |
+| **Frontend UI & Styling** | Tailwind CSS `4.0.9` (`@tailwindcss/vite`), Lucide React `0.475.0` | **Deep Teal Studio** (default) & **Paper** dual-palette light/dark UI, custom Tavya SVG mark/splash/favicon, strict `Fraunces` / `Inter` / `JetBrains Mono` type roles (`npm run lint:type`) |
+| **Frontend Routing & HTTP** | React Router `7.1.5`, Axios `1.7.9` | Role-aware protected/admin/public-only routes, Bearer JWT attachment, `401` / deactivated-account `403` interceptors, Blob downloads |
+| **Backend Framework** | Python `3.13`, FastAPI `0.165.1`, Uvicorn `0.55.0`, `python-multipart` `0.0.34` | REST APIs (12 domain routers), dependency injection (`get_current_user`, `require_admin`), file streaming/uploads |
+| **ORM, Migrations & Settings** | SQLAlchemy `2.1.9`, Alembic `1.20.1`, Pydantic `2.14.4`, `pydantic-settings` `2.16.4`, `email-validator` `2.4.0`, `python-dotenv` `1.2.4` | Typed ORM models (11 tables), 14 PostgreSQL migrations, strict request/response schemas |
+| **Database & Vector Extension** | PostgreSQL 16 (`pgvector/pgvector:pg16` Docker image), `psycopg` `3.3.9` / `psycopg-binary` `3.3.9`, `pgvector` Python package *(missing from `requirements.txt`)* | Relational storage, `JSONB` structured AI notes & audit details, `Vector(3072)` cosine similarity |
 | **AI & LLM / Embeddings** | Azure OpenAI via `openai` SDK `2.54.0` (`gpt-4.1-mini`, `text-embedding-3-large`) | AI Notes, Summaries, Rewriting, Questions, Flashcards, Action Items, RAG Q&A, Embeddings |
-| **Speech Services** | `azure-cognitiveservices-speech` `1.53.1` | Continuous STT, code-mixed LID (`wss://.../universal/v2`), `ConversationTranscriber` diarization, Neural MP3 TTS |
+| **Speech Services** | `azure-cognitiveservices-speech` `1.53.1` | Single-locale STT (`en-IN`, `hi-IN`, `gu-IN`), Universal v2 Continuous LID (auto-detect & code-mixed `hi-en`/`gu-en`), `ConversationTranscriber` diarization, Neural MP3 TTS |
 | **Translation Service** | Azure AI Translator REST API `v3.0` (`urllib.request`) | Single/batched translation (`en`, `hi`, `gu`) + cached segment translation |
 | **Audio Tooling** | System `ffmpeg` and `ffprobe` binaries | Stream/packet metadata validation, 16 kHz mono 16-bit PCM WAV transcoding, fixed-duration chunk splitting |
-| **Authentication & Security** | `PyJWT` `2.15.1` (`HS256`), `argon2-cffi` `25.1.0`, FastAPI `OAuth2PasswordBearer` | Argon2 password hashing, stateless JWT access tokens, strict per-user ownership isolation |
-| **Testing** | `pytest` `9.2.0`, `httpx` `0.29.0`, `watchfiles` `1.3.0` | Isolated `voicenote_test` PostgreSQL integration suite + mocked Azure/FFmpeg unit tests |
+| **Authentication & Security** | `PyJWT` `2.15.1` (`HS256`), `argon2-cffi` `25.1.0`, FastAPI `OAuth2PasswordBearer` | Argon2 password hashing, stateless JWT access tokens, `USER`/`ADMIN` RBAC enforcement, per-user isolation, immutable audit logging |
+| **Testing** | `pytest` `9.2.0`, `httpx` `0.29.0`, `watchfiles` `1.3.0`, Node `scripts/lint-type.js` | Isolated `voicenote_test` PostgreSQL integration suite + mocked Azure/FFmpeg unit tests + frontend typography lint |
 
 ---
 
@@ -59,10 +60,11 @@
 
 ### Phase History & Git Reconstruction Note
 
-Git history in `voicenote/` contains 28 commits from `afa2ea2` through `7e42b95`:
+Git history in `voicenote/` reconstructs Phases 0–10 up to baseline commit `7e42b95` (documented at `b821719`), followed by five major implementation milestones up to `bc390a6`:
 - **Phases 0–4** were committed together in the initial baseline commit `afa2ea2` (`feat: complete VoiceNote phases 0-4`). Individual Phase 0, 1, 2, 3, and 4 sub-commits are not separated in Git history, though the Alembic migration sequence (`13d0192e2e1e` -> `473dbcc16c8e` -> `8a1b860429f8` -> `aefe6eefe24b` -> `92dc63b82671`), `Stage2WorkspacePages.jsx`, and `DesignSystemPreview.jsx` clearly document the incremental stages.
 - **Phases 5 and 6** were committed across `afa2ea2` (initial recorder hook/UI scaffolding), `d6bcddf` (initial `README.md`), and `5935062` (`Complete multilingual translation and TTS integration`), which bundled the completed Phase 5 upload-from-recorder workflow, Phase 6 Neural TTS, and initial Phase 7.5 standalone translation.
 - **Phases 7, 8, 9, and 10** are preserved with dedicated feature, hardening, test, and bug-fix commits (`db78762` through `7e42b95`).
+- **Post-Phase-10 Enhancements (`881c43a` -> `bc390a6`):** Interactive frontend Stages 1–6 (`a080181`), Deep Teal Studio / Paper dual-palette UI & strict typography system (`b5be967`), Role-Based Access Control (RBAC), Admin Console & Immutable Audit Logs (`a541ad7`), and the Tavya Rebrand + Multilingual Continuous LID STT Fix (`bc390a6`).
 
 ---
 
@@ -319,85 +321,108 @@ Git history in `voicenote/` contains 28 commits from `afa2ea2` through `7e42b95`
 
 ---
 
+### Post-Phase-10 Enhancements (`881c43a` through `bc390a6`)
+
+Following Phase 10 (`7e42b95`), four verified engineering milestones completed the frontend workspace, RBAC security layer, brand identity, and multilingual STT reliability:
+
+1. **Frontend Interactivity (`a080181`), Dual-Palette UI & Strict Typography (`881c43a`, `b5be967`):**
+   - **Shared Foundations:** `ConfirmDialog`, accessible `Tooltip`, `ToastProvider`, `Skeleton`, `EmptyState`, and `Modal` focus trapping.
+   - **Audio Library & Synchronized Player:** Added additive nullable transcription summary fields to `GET /recordings/` (`transcription_status`, `transcription_language`, `enable_diarization`, `transcript_preview`), drag-and-drop `UploadTray`, `RecordingCard`, single-active inline audio scrubbing, conditional 5s status polling, `StickyAudioBar`, `Space`/`J`/`K` shortcuts, speed selector (`1x`–`2x`), Follow-Audio scrolling toggle, and in-transcript search.
+   - **AI Workspace Knowledge UI:** Implemented `SemanticSearchPanel.jsx` (`GET /search/semantic`) and `AskRecordingsPanel.jsx` (`POST /ask`) with verified clickable timestamp citations navigating to `/recordings/:id?t=...` or source Notes, plus `CommandPalette` (`Ctrl+K` / `Cmd+K`) and `ShortcutsModal`.
+   - **Deep Teal Studio & Paper Theme System:** Introduced **Deep Teal Studio** as the default theme alongside **Paper** (both supporting light and dark modes via `data-palette` + `data-theme` in `index.html` and `useTheme.js`), `useSoundFeedback.js`, and enforced strict `Inter` / `Fraunces` (600) / `JetBrains Mono` (400) roles via `npm run lint:type` (`frontend/scripts/lint-type.js`).
+
+2. **Role-Based Access Control (RBAC), Admin Console & Audit Logs (`a541ad7`):**
+   - **Database & Auth Guards:** Added `users.role` (`USER` | `ADMIN`) and `users.is_active` via additive migration `b8f4c12e9a31`, plus `admin_audit_logs` via migration `c9e2a41d7f08`. Public registration always creates `USER` accounts; deactivated users are blocked with HTTP `403 Forbidden` ("Account is deactivated") across login and active Bearer sessions.
+   - **Admin APIs & Concurrency Protection (`app/routers/admin.py`):** Implemented `GET /admin/users`, `PATCH /admin/users/{user_id}/role`, `PATCH /admin/users/{user_id}/status`, `GET /admin/stats`, and `GET /admin/audit-logs`. Protected by `require_admin` (`FOR UPDATE` row locking + `populate_existing()`, revalidating actor privileges inside the transaction and guarding against self-demotion/self-deactivation or removing the last active `ADMIN`). Preserved strict `user_id` isolation on all personal workspace routes so Admins cannot browse private user recordings, notes, or transcripts.
+   - **Audit Trail (`app/services/audit_service.py`) & Bootstrap CLI (`scripts/create_admin.py`):** Atomically logs `USER_PROMOTED_TO_ADMIN`, `USER_DEMOTED_TO_USER`, `ACCOUNT_DEACTIVATED`, and `ACCOUNT_REACTIVATED` with allowlisted metadata keys (`{"field", "target_email"}`), supporting timezone-aware date bounds and non-finite/nested value rejection.
+   - **Admin Frontend Console:** Added `AdminRoute.jsx`, `AdminShell.jsx`, `AdminSidebar.jsx`, `AdminMobileNav.jsx`, `AdminDashboard.jsx`, `AdminUsers.jsx` (`UserManagementTable.jsx`), `AdminAuditLogs.jsx` (`AuditLogTable.jsx`), and `AdminProfile.jsx`, plus deactivated-session `403` handling in `api/client.js` & `AuthContext.jsx`.
+
+3. **Tavya Rebrand & Multilingual Gujarati / Auto-Detect STT Fix (`bc390a6`):**
+   - **Tavya Identity (`Text. Audio. Voice. You. Ask.`):** Created standalone `frontend/public/favicon.svg`, `src/lib/brand.js`, and a theme-aware SVG emblem (`BrandMark.jsx`: balanced fluid **T** ribbon + 5-bar waveform, divider, `Tavya` wordmark + sparkle) so the mark reads clearly as **T** across sidebar, auth header, loading screens, and favicons; updated browser title to `Tavya`, download filename prefixes in `AudioRecorder.jsx` to `tavya-<timestamp>`, and user-facing copy across workspace, Admin pages, and documentation.
+   - **Opening Splash & Minimal Visualizer:** Added session-scoped Deep Teal `#0E4446` splash screen (`TavyaSplash.jsx`, tracked in `sessionStorage` under `tavya_intro_seen` and bypassed cleanly under `prefers-reduced-motion` / `data-reduced-motion='true'`), and replaced the static waveform card in `AuthSplitLayout.jsx` with a standalone 13-bar animated CSS visualizer while keeping login/register forms static.
+   - **Multilingual Gujarati / Auto-Detect STT Fix:** Investigated Gujarati TTS audio (`Recording 231`, `Transcription 89`) producing mixed `['ARABIC', 'DEVANAGARI', 'GUJARATI']` scripts under Auto-detect. Identified the root cause in `backend/app/services/azure_speech_service.py`: `_configure_speech_inputs(..., language=None)` previously called open-range `AutoDetectSourceLanguageConfig()` (intended by Azure SDK only for synthesis/translation, not STT) with `PostRefinement` on the non-v2 endpoint, allowing Azure to match phonetic frames against unrelated global language models (including Arabic). Replaced open-range auto-detect with shared `_build_continuous_lid_speech_inputs(...)` using the Universal v2 endpoint (`/speech/universal/v2`), `LanguageIdMode = "Continuous"`, and candidates constrained strictly to `SUPPORTED_LANGUAGES` (`["en-IN", "hi-IN", "gu-IN"]`). Also wired TTS voice locale forwarding (`suggestedLanguage` via router state from `TextToSpeech.jsx` -> `RecordingDetail.jsx` -> `TranscriptionPanel.jsx`) without modifying the DB schema. Verified cleanly via unit tests (`53 passed`), API/worker integration tests (`73 passed, 1 skipped`), and live Azure TTS-to-STT samples (`gu-IN`, `hi-IN`, `en-IN`, and `gu-en` code-mixed).
+
+---
+
 ## 3. Engineering & Technical Concepts Deep Dive
 
 ### 3.1 FastAPI Architecture & Request Lifecycle
 - **In Simple Language:** FastAPI receives an HTTP request, validates headers/path/body data automatically with Python type hints, runs auth dependencies, executes your business logic, and serializes a guaranteed JSON schema back to the client.
-- **Why VoiceNote Needs It:** VoiceNote handles mixed workloads—JWT auth, multipart audio uploads, JSON AI payloads, and `PlainTextResponse` subtitle downloads—requiring strict input/output contracts and clean OpenAPI documentation.
-- **How VoiceNote Uses It:** `app/main.py` creates the `FastAPI` app, attaches `CORSMiddleware`, and registers 11 domain routers (`auth`, `notes`, `recordings`, `transcriptions`, `tts`, `translation`, `search`, `tags`, `ai_workspace`, `rag`, `action_items`). Request lifecycle: CORS check -> route match -> `Depends(get_db)` opens a scoped SQLAlchemy session -> `Depends(get_current_user)` validates Bearer JWT -> Pydantic parses body/query -> route calls service or DB -> `finally: db.close()` returns the pooled connection.
+- **Why Tavya Needs It:** Tavya handles mixed workloads—JWT auth, role-gated admin administration, multipart audio uploads, JSON AI payloads, and `PlainTextResponse` subtitle downloads—requiring strict input/output contracts and clean OpenAPI documentation.
+- **How Tavya Uses It:** `app/main.py` creates the `FastAPI` app, attaches `CORSMiddleware`, and registers 12 domain routers (`admin`, `auth`, `notes`, `recordings`, `transcriptions`, `tts`, `translation`, `search`, `tags`, `ai_workspace`, `rag`, `action_items`). Request lifecycle: CORS check -> route match -> `Depends(get_db)` opens a scoped SQLAlchemy session -> `Depends(get_current_user)` (and `Depends(require_admin)` on `/admin/*`) validates Bearer JWT + DB account state -> Pydantic parses body/query -> route calls service or DB -> `finally: db.close()` returns the pooled connection.
 - **Example:** `POST /recordings/42/transcription/ai-notes` injects `recording_id: int`, `request: AINoteRequest`, `db: Session`, and `current_user: User` before running `generate_ai_notes()`.
 - **Source Files:** `backend/app/main.py`, `backend/app/db.py`, `backend/app/dependencies.py`, `backend/app/routers/*.py`.
 
 ### 3.2 Authentication, JWT & Password Hashing
 - **In Simple Language:** Passwords are scrambled irreversibly with a modern slow hash (`Argon2`), and login issues a tamper-proof signed badge (`JWT`) that proves who you are on later requests without checking a session table.
-- **Why VoiceNote Needs It:** Every note, recording, transcript, and AI chunk is private user data; passwords must remain unreadable even if the database leaks, and SPA requests need stateless Bearer auth.
-- **How VoiceNote Uses It:** `argon2.PasswordHasher()` hashes passwords during registration (`hash_password`) and verifies them at login (`verify_password`). `create_access_token(user_id)` signs `{"sub": str(user_id), "exp": now + 30m}` using `HS256` and `SECRET_KEY`. Every protected endpoint depends on `get_current_user`, which decodes the token via `PyJWT`, confirms the `User` still exists, or raises `401`.
-- **Example:** Axios interceptor in `frontend/src/api/client.js` reads `voicenote_access_token` from `localStorage`, injects `Authorization: Bearer <token>`, and triggers logout + `"Your session expired"` notice on `401`.
+- **Why Tavya Needs It:** Every note, recording, transcript, and AI chunk is private user data; passwords must remain unreadable even if the database leaks, SPA requests need stateless Bearer auth, and deactivated or non-admin accounts must be blocked cleanly.
+- **How Tavya Uses It:** `argon2.PasswordHasher()` hashes passwords during registration (`hash_password`) and verifies them at login (`verify_password`). `create_access_token(user_id)` signs `{"sub": str(user_id), "exp": now + 30m}` using `HS256` and `SECRET_KEY`. Every protected endpoint depends on `get_current_user`, which decodes the token via `PyJWT`, reloads `User` from PostgreSQL (reading authoritative `role` and `is_active`), and raises `403 Forbidden` ("Account is deactivated") if suspended; `/admin/*` endpoints additionally enforce `require_admin`.
+- **Example:** Axios interceptor in `frontend/src/api/client.js` reads `voicenote_access_token` from `localStorage`, injects `Authorization: Bearer <token>`, triggers session expiry on `401`, and triggers session termination only on `403` responses whose detail explicitly matches `"Account is deactivated"` (preserving user sessions on normal permission `403`s such as `"Admin privileges required"`).
 - **Source Files:** `backend/app/core/security.py`, `backend/app/dependencies.py`, `backend/app/routers/auth.py`, `frontend/src/context/AuthContext.jsx`, `frontend/src/api/client.js`.
 
 ### 3.3 PostgreSQL Database Design & SQLAlchemy
 - **In Simple Language:** PostgreSQL stores structured tables with strict rules (foreign keys, unique rules, value checks), and SQLAlchemy maps those tables onto typed Python classes so queries stay readable and SQL-injection-safe.
-- **Why VoiceNote Needs It:** VoiceNote connects users, audio recordings, jobs, segments, translations, tags, structured JSONB notes, action items, and 3072-float vectors with strict cascade cleanup and transactional locking (`FOR UPDATE SKIP LOCKED`).
-- **How VoiceNote Uses It:** Uses SQLAlchemy `2.x` `DeclarativeBase` (`Mapped[...]`, `mapped_column(...)`), `JSONB` for structured AI notes, `pgvector.sqlalchemy.Vector(3072)` for embeddings, database `CheckConstraint`/`UniqueConstraint` invariants, and `ondelete="CASCADE"` / `"SET NULL"` foreign keys.
+- **Why Tavya Needs It:** Tavya connects users, audio recordings, jobs, segments, translations, tags, structured JSONB notes, action items, audit logs, and 3072-float vectors with strict cascade cleanup and transactional locking (`FOR UPDATE SKIP LOCKED`).
+- **How Tavya Uses It:** Uses SQLAlchemy `2.x` `DeclarativeBase` (`Mapped[...]`, `mapped_column(...)`), `JSONB` for structured AI notes and allowlisted audit metadata, `pgvector.sqlalchemy.Vector(3072)` for embeddings, database `CheckConstraint`/`UniqueConstraint` invariants, and `ondelete="CASCADE"` / `"SET NULL"` / `"RESTRICT"` foreign keys.
 - **Example:** Deleting a `Recording` (`DELETE /recordings/5`) cascades cleanly to `Transcription`, `TranscriptSegment`, `TranscriptSegmentTranslation`, `KnowledgeChunk` (via segment), and recording-linked `ActionItem`s, while setting `notes.recording_id = NULL` so saved notes survive.
 - **Source Files:** `backend/app/db.py`, `backend/app/models/*.py`.
 
 ### 3.4 Alembic Migrations
 - **In Simple Language:** Alembic is version control for database tables: each migration script records exact `upgrade()` and `downgrade()` DDL steps so databases evolve safely without losing existing data.
-- **Why VoiceNote Needs It:** As VoiceNote grew from Phases 1 to 10 (adding tags, structured notes, vectors, action items, chunk checkpoints, translations, and diarization), production/dev/test schemas needed reproducible, non-destructive incremental upgrades.
-- **How VoiceNote Uses It:** `backend/alembic/env.py` pulls `DATABASE_URL` dynamically from Pydantic `settings` and binds `Base.metadata`. Twelve chained revisions migrate cleanly from empty schema to head `a7c9d21f4b18`.
+- **Why Tavya Needs It:** As Tavya grew across Phases 1–10 and RBAC/Audit Logs (adding tags, structured notes, vectors, action items, chunk checkpoints, translations, diarization, `role`/`is_active`, and `admin_audit_logs`), dev/test/production schemas needed reproducible, non-destructive incremental upgrades.
+- **How Tavya Uses It:** `backend/alembic/env.py` pulls `DATABASE_URL` dynamically from Pydantic `settings` and binds `Base.metadata` across all 10 ORM model classes. Fourteen chained revisions migrate cleanly from empty schema to head `c9e2a41d7f08`.
 - **Example:** `c4e8b7a91d20` adds `notes.content_type` (`server_default="normal"`) and nullable `notes.structured_content` (`JSONB`) so pre-Phase-9 notes stay intact.
 - **Source Files:** `backend/alembic.ini`, `backend/alembic/env.py`, `backend/alembic/versions/*.py`.
 
 ### 3.5 Audio Upload & Browser Recording Workflow
-- **In Simple Language:** Whether uploading an existing audio file or recording from a microphone in the browser, VoiceNote checks format, size, and real audio length before saving to private user storage.
-- **Why VoiceNote Needs It:** Untrusted files could be empty, disguised executables, corrupt WebM streams missing duration headers, or path-traversal payloads.
-- **How VoiceNote Uses It:** Frontend `useAudioRecorder` uses `MediaRecorder` + Web Audio `AnalyserNode` (capturing `audio/webm` or `audio/mp4`) and validates size (`<= 50 MB`) and MIME. Backend `POST /recordings/upload` streams bytes into UUID filenames in `storage/audio/<user_id>/`, inspects streams with `ffprobe` (with packet-PTS fallback for WebM), and enforces `0 < duration <= 7200s`.
+- **In Simple Language:** Whether uploading an existing audio file or recording from a microphone in the browser, Tavya checks format, size, and real audio length before saving to private user storage.
+- **Why Tavya Needs It:** Untrusted files could be empty, disguised executables, corrupt WebM streams missing duration headers, or path-traversal payloads.
+- **How Tavya Uses It:** Frontend `useAudioRecorder` uses `MediaRecorder` + Web Audio `AnalyserNode` (capturing `audio/webm` or `audio/mp4`), validates size (`<= 50 MB`) and MIME, and exports/uploads with the `tavya-<timestamp>` prefix. Backend `POST /recordings/upload` streams bytes into UUID filenames in `storage/audio/<user_id>/`, inspects streams with `ffprobe` (with packet-PTS fallback for WebM), and enforces `0 < duration <= 7200s`.
 - **Example:** Recording a memo in `AudioRecorder.jsx` and clicking **Save & Transcribe** uploads `source="recorded"` (`POST /recordings/upload`) and immediately queues `POST /recordings/{id}/transcribe`.
 - **Source Files:** `backend/app/routers/recordings.py`, `backend/app/services/storage_service.py`, `backend/app/services/audio_processing.py`, `frontend/src/hooks/useAudioRecorder.js`, `frontend/src/pages/AudioRecorder.jsx`.
 
 ### 3.6 Speech-to-Text Processing
 - **In Simple Language:** Speech-to-Text (STT) listens to audio waves and turns spoken words into text plus start/end time boundaries.
-- **Why VoiceNote Needs It:** Voice recordings cannot be read, searched, translated, summarized, or cited cleanly until converted into time-indexed text.
-- **How VoiceNote Uses It:** Audio is first normalized via FFmpeg to `16 kHz, mono, 16-bit PCM WAV`, then streamed through Azure AI Speech SDK continuous recognition (`SpeechRecognizer` or `ConversationTranscriber`).
+- **Why Tavya Needs It:** Voice recordings cannot be read, searched, translated, summarized, or cited cleanly until converted into time-indexed text.
+- **How Tavya Uses It:** Audio is first normalized via FFmpeg to `16 kHz, mono, 16-bit PCM WAV`, then streamed through Azure AI Speech SDK continuous recognition (`SpeechRecognizer` or `ConversationTranscriber`).
 - **Example:** A 45-second `.m4a` recording becomes `chunk_0000.wav`, producing `full_text` plus `TranscriptSegment` rows for each spoken utterance.
 - **Source Files:** `backend/app/services/audio_processing.py`, `backend/app/services/azure_speech_service.py`, `backend/app/worker/transcription_worker.py`.
 
 ### 3.7 Transcript Segments & Timestamps
 - **In Simple Language:** Instead of one giant wall of text, a transcript is broken into small spoken sentences/phrases, each tagged with its exact start and end seconds.
-- **Why VoiceNote Needs It:** Timestamps enable click-to-seek audio playback, active text highlighting while listening, subtitle generation (SRT/VTT), timestamped search results, and RAG/Action-Item source links.
-- **How VoiceNote Uses It:** Azure Speech returns `offset` and `duration` in `100-nanosecond` ticks (`TICKS_PER_SECOND = 10_000_000`). VoiceNote converts them to seconds (`round(offset / 10_000_000, 3)`), adds `chunk["start_sec"]` for multi-chunk audio, and enforces `start_sec >= 0` and `end_sec >= start_sec` in Postgres.
+- **Why Tavya Needs It:** Timestamps enable click-to-seek audio playback, active text highlighting while listening, subtitle generation (SRT/VTT), timestamped search results, and RAG/Action-Item source links.
+- **How Tavya Uses It:** Azure Speech returns `offset` and `duration` in `100-nanosecond` ticks (`TICKS_PER_SECOND = 10_000_000`). Tavya converts them to seconds (`round(offset / 10_000_000, 3)`), adds `chunk["start_sec"]` for multi-chunk audio, and enforces `start_sec >= 0` and `end_sec >= start_sec` in Postgres.
 - **Example:** Clicking `[01:12]` in `TranscriptSegments.jsx` seeks the HTML5 `<audio>` player directly to `72` seconds on `RecordingDetail.jsx`.
 - **Source Files:** `backend/app/models/transcript_segment.py`, `backend/app/services/azure_speech_service.py`, `frontend/src/components/transcription/TranscriptSegments.jsx`.
 
 ### 3.8 Azure Speech Integration
-- **In Simple Language:** VoiceNote connects to Microsoft's Azure AI Speech service for both understanding spoken audio (STT) and generating human-like voices (TTS).
-- **Why VoiceNote Needs It:** Supports Indian English (`en-IN`), Hindi (`hi-IN`), and Gujarati (`gu-IN`) for both accurate multilingual speech recognition and natural neural voices.
-- **How VoiceNote Uses It:** Uses `azure-cognitiveservices-speech==1.53.1`:
+- **In Simple Language:** Tavya connects to Microsoft's Azure AI Speech service for both understanding spoken audio (STT) and generating human-like voices (TTS).
+- **Why Tavya Needs It:** Supports Indian English (`en-IN`), Hindi (`hi-IN`), and Gujarati (`gu-IN`) for both accurate multilingual speech recognition and natural neural voices.
+- **How Tavya Uses It:** Uses `azure-cognitiveservices-speech==1.53.1`:
   - **STT:** `SpeechRecognizer` (standard) or `ConversationTranscriber` (diarization), synchronizing asynchronous recognition callbacks (`recognized`/`transcribed`, `canceled`, `session_stopped`) with `threading.Event.wait(timeout=300)`.
   - **TTS:** `SpeechSynthesizer(..., audio_config=None)` synthesizing `Audio24Khz96KBitRateMonoMp3` byte streams in memory.
 - **Example:** Selecting `gu-IN-DhwaniNeural` in `/text-to-speech` synthesizes Gujarati MP3 audio via `azure_tts_service.synthesize_text()`.
 - **Source Files:** `backend/app/services/azure_speech_service.py`, `backend/app/services/azure_tts_service.py`, `backend/app/core/transcription_languages.py`.
 
 ### 3.9 Azure OpenAI Integration
-- **In Simple Language:** VoiceNote sends prompts and source text to Azure-hosted `gpt-4.1-mini` and `text-embedding-3-large` models using the official `openai` Python client pointed at Azure's `/openai/v1/` endpoint.
-- **Why VoiceNote Needs It:** Powers structured note generation, summaries, tone rewriting, quizzes, flashcards, action-item extraction, vector embeddings, and RAG Q&A under enterprise timeout and error controls.
-- **How VoiceNote Uses It:** `get_azure_openai_client()` initializes `OpenAI(api_key=..., base_url=f"{endpoint}/openai/v1/", timeout=60)`. Structured AI tools use `client.responses.create(..., text={"format": {"type": "json_schema", "strict": True}})`; Action Items & RAG use `client.chat.completions.create(...)`; Embeddings use `client.embeddings.create(...)`. Untrusted transcript text is always wrapped inside XML-style delimiters (`<transcript>`, `<source_text>`, `<source_material>`) with anti-injection system prompts, and SDK errors normalize via `ai_errors.raise_ai_provider_error()`.
+- **In Simple Language:** Tavya sends prompts and source text to Azure-hosted `gpt-4.1-mini` and `text-embedding-3-large` models using the official `openai` Python client pointed at Azure's `/openai/v1/` endpoint.
+- **Why Tavya Needs It:** Powers structured note generation, summaries, tone rewriting, quizzes, flashcards, action-item extraction, vector embeddings, and RAG Q&A under enterprise timeout and error controls.
+- **How Tavya Uses It:** `get_azure_openai_client()` initializes `OpenAI(api_key=..., base_url=f"{endpoint}/openai/v1/", timeout=60)`. Structured AI tools use `client.responses.create(..., text={"format": {"type": "json_schema", "strict": True}})`; Action Items & RAG use `client.chat.completions.create(...)`; Embeddings use `client.embeddings.create(...)`. Untrusted transcript text is always wrapped inside XML-style delimiters (`<transcript>`, `<source_text>`, `<source_material>`) with anti-injection system prompts, and SDK errors normalize via `ai_errors.raise_ai_provider_error()`.
 - **Example:** `generate_ai_notes()` passes a pinned strict JSON schema so the model returns guaranteed valid JSON matching `AINoteResponse`.
 - **Source Files:** `backend/app/services/azure_openai_service.py`, `backend/app/services/ai_errors.py`, `backend/app/services/ai_*_service.py`, `backend/app/services/action_item_service.py`, `backend/app/services/rag_service.py`, `backend/app/services/embedding_service.py`.
 
 ### 3.10 Embeddings & Their Mathematical Representation
 - **In Simple Language:** An embedding turns a paragraph of text into a list of decimal numbers (a vector in geometry) representing its *meaning*, so sentences about the same topic point in nearly the same direction—even when worded differently or written across languages.
-- **Why VoiceNote Needs It:** Keyword `ILIKE` search fails when a user searches `"budget deadline"` while the recording says `"when do we submit the financial plan?"`. Vector embeddings capture semantic similarity across English, Hindi, and Gujarati.
-- **How VoiceNote Uses It:** `embedding_service.generate_embedding(text)` calls `text-embedding-3-large`, producing a 3,072-component vector $\mathbf{v} = (v_1, v_2, \dots, v_{3072}) \in \mathbb{R}^{3072}$. Similarity between query vector $\mathbf{q}$ and chunk vector $\mathbf{c}$ is measured via **cosine similarity** and **cosine distance**:
+- **Why Tavya Needs It:** Keyword `ILIKE` search fails when a user searches `"budget deadline"` while the recording says `"when do we submit the financial plan?"`. Vector embeddings capture semantic similarity across English, Hindi, and Gujarati.
+- **How Tavya Uses It:** `embedding_service.generate_embedding(text)` calls `text-embedding-3-large`, producing a 3,072-component vector $\mathbf{v} = (v_1, v_2, \dots, v_{3072}) \in \mathbb{R}^{3072}$. Similarity between query vector $\mathbf{q}$ and chunk vector $\mathbf{c}$ is measured via **cosine similarity** and **cosine distance**:
   $$\text{cosine\_similarity}(\mathbf{q}, \mathbf{c}) = \frac{\mathbf{q} \cdot \mathbf{c}}{\|\mathbf{q}\|\|\mathbf{c}\|}, \qquad \text{cosine\_distance}(\mathbf{q}, \mathbf{c}) = 1 - \text{cosine\_similarity}(\mathbf{q}, \mathbf{c})$$
 - **Example:** When `knowledge_service.semantic_search()` retrieves chunks ordered by `cosine_distance.asc()`, it converts PostgreSQL's distance into a clamped `[0.0, 1.0]` similarity score: `round(max(0.0, min(1.0, 1.0 - float(row.distance))), 4)`.
 - **Source Files:** `backend/app/services/embedding_service.py`, `backend/app/services/knowledge_service.py`, `backend/app/models/knowledge_chunk.py`.
 
-### 3.11 Why VoiceNote Uses 3072-Dimensional Embeddings
+### 3.11 Why Tavya Uses 3072-Dimensional Embeddings
 - **In Simple Language:** More dimensions give the embedding model a richer mathematical coordinate space to preserve fine semantic distinctions across multiple languages and nuanced topics.
-- **Why VoiceNote Needs It:** VoiceNote indexes mixed English, Hindi, and Gujarati notes and spoken transcripts alongside specific deadlines/topics. Azure OpenAI's **`text-embedding-3-large`** natively outputs **3072-dimensional** vectors (vs. 1536 for `text-embedding-3-small`), maximizing multilingual semantic fidelity without needing dimension reduction.
-- **How VoiceNote Enforces It:** Confirmed in three places:
+- **Why Tavya Needs It:** Tavya indexes mixed English, Hindi, and Gujarati notes and spoken transcripts alongside specific deadlines/topics. Azure OpenAI's **`text-embedding-3-large`** natively outputs **3072-dimensional** vectors (vs. 1536 for `text-embedding-3-small`), maximizing multilingual semantic fidelity without needing dimension reduction.
+- **How Tavya Enforces It:** Confirmed in three places:
   1. `config.py`: `AZURE_OPENAI_EMBEDDING_DEPLOYMENT: str = "text-embedding-3-large"`.
   2. `embedding_service.py`: `EMBEDDING_DIMENSIONS = 3072` with an explicit runtime length check (`if len(embedding) != EMBEDDING_DIMENSIONS: raise RuntimeError(...)`).
   3. `knowledge_chunk.py` & migration `0b2ed959b641`: column typed strictly as `Vector(3072)`.
@@ -406,22 +431,22 @@ Git history in `voicenote/` contains 28 commits from `afa2ea2` through `7e42b95`
 
 ### 3.12 `pgvector` & Vector Similarity Search
 - **In Simple Language:** `pgvector` adds a native `vector` column type and distance operators (`<=>` for cosine distance) directly inside PostgreSQL so relational ownership filtering and vector math execute in one ACID query.
-- **Why VoiceNote Needs It:** Instead of operating a separate vector database (like Pinecone or Qdrant) and risking security desync when a note is deleted or owned by another user, `pgvector` enforces `KnowledgeChunk.user_id == user_id` and `ON DELETE CASCADE` in the same SQL query.
-- **How VoiceNote Uses It:** `docker-compose.yml` uses `pgvector/pgvector:pg16`. `knowledge_service.semantic_search()` runs `KnowledgeChunk.embedding.cosine_distance(query_embedding)` in SQL, joins `Note` or `TranscriptSegment -> Transcription -> Recording`, filters by `user_id`, sorts ascending by distance, and limits to `limit` rows.
+- **Why Tavya Needs It:** Instead of operating a separate vector database (like Pinecone or Qdrant) and risking security desync when a note is deleted or owned by another user, `pgvector` enforces `KnowledgeChunk.user_id == user_id` and `ON DELETE CASCADE` in the same SQL query.
+- **How Tavya Uses It:** `docker-compose.yml` uses `pgvector/pgvector:pg16`. `knowledge_service.semantic_search()` runs `KnowledgeChunk.embedding.cosine_distance(query_embedding)` in SQL, joins `Note` or `TranscriptSegment -> Transcription -> Recording`, filters by `user_id`, sorts ascending by distance, and limits to `limit` rows.
 - **Example:** Deleting a note immediately cascades inside PostgreSQL and deletes its `knowledge_chunks` rows automatically, preventing deleted notes from ever leaking into RAG results.
 - **Source Files:** `voicenote/docker-compose.yml`, `backend/app/models/knowledge_chunk.py`, `backend/app/services/knowledge_service.py`.
 
 ### 3.13 Semantic Search
 - **In Simple Language:** Search by meaning rather than exact spelling.
-- **Why VoiceNote Needs It:** Complements Phase 7's exact keyword search (`GET /search/segments`), helping users find relevant moments across all notes and recordings even if they recall the concept rather than exact words.
-- **How VoiceNote Uses It:** `GET /search/semantic?q=...&limit=10` embeds the user's question via `generate_embedding()`, executes cosine similarity retrieval via `knowledge_service.semantic_search()`, and returns `SemanticSearchResponse` containing chunk text, source metadata (`note_id` or `recording_id` + `recording_title` + `start_sec`/`end_sec`), and `similarity` score.
+- **Why Tavya Needs It:** Complements Phase 7's exact keyword search (`GET /search/segments`), helping users find relevant moments across all notes and recordings even if they recall the concept rather than exact words.
+- **How Tavya Uses It:** `GET /search/semantic?q=...&limit=10` embeds the user's question via `generate_embedding()`, executes cosine similarity retrieval via `knowledge_service.semantic_search()`, and returns `SemanticSearchResponse` containing chunk text, source metadata (`note_id` or `recording_id` + `recording_title` + `start_sec`/`end_sec`), and `similarity` score. In the frontend, `SemanticSearchPanel.jsx` (`src/api/search.js`) renders client-side source filters and timestamp links jumping into `/recordings/:id?t=...`.
 - **Example:** Querying `/search/semantic?q=deployment+timeline` returns both matching notes and recording segment chunks with timestamps.
-- **Source Files:** `backend/app/routers/search.py`, `backend/app/schemas/knowledge.py`, `backend/app/services/knowledge_service.py`. *(Frontend UI pending.)*
+- **Source Files:** `backend/app/routers/search.py`, `backend/app/schemas/knowledge.py`, `backend/app/services/knowledge_service.py`, `frontend/src/api/search.js`, `frontend/src/components/ai/SemanticSearchPanel.jsx`.
 
 ### 3.14 Text Chunking vs. Audio Chunking
 - **In Simple Language:** Splitting long inputs into manageable pieces—preserving overlap for text so meanings aren't cut in half, and splitting audio by time so long recordings don't time out speech recognition.
-- **Why VoiceNote Needs It:** Embedding models have token/context ceilings and coarse full-document embeddings dilute localized answers; meanwhile, long audio recordings (up to 2 hours) risk exceeding Azure Speech's 300-second session timeout or losing all progress on crash.
-- **How VoiceNote Uses Both:**
+- **Why Tavya Needs It:** Embedding models have token/context ceilings and coarse full-document embeddings dilute localized answers; meanwhile, long audio recordings (up to 2 hours) risk exceeding Azure Speech's 300-second session timeout or losing all progress on crash.
+- **How Tavya Uses Both:**
   1. **Text Chunking (`knowledge_service.split_text`):** `CHUNK_SIZE = 1000` characters, `CHUNK_OVERLAP = 150` characters, snapping backward to spaces cleanly (`text.rfind(" ", start, end)`) for notes and per-segment transcript indexing.
   2. **Segment Grouping (`action_item_service.group_transcript_segments`):** Groups ordered `TranscriptSegment`s up to `TRANSCRIPT_GROUP_SIZE = 3000` characters without cutting individual segments, attaching `[first.start_sec, last.end_sec]` to extracted tasks.
   3. **Audio Chunking (`audio_chunking_service.split_audio_into_chunks`):** Uses `ffmpeg` to split normalized WAV into `TRANSCRIPTION_CHUNK_DURATION_SECONDS = 300` (5-minute) WAV chunks (`chunk_0000.wav`, `chunk_0001.wav`, ...) so worker checkpoints persist per chunk.
@@ -430,61 +455,66 @@ Git history in `voicenote/` contains 28 commits from `afa2ea2` through `7e42b95`
 
 ### 3.15 Retrieval-Augmented Generation (RAG) & Ask My Recordings Workflow
 - **In Simple Language:** Instead of asking an LLM to guess from memory, RAG first searches the user's private database for the most relevant snippets and passes *only those snippets* to the LLM to synthesize a grounded answer.
-- **Why VoiceNote Needs It:** `gpt-4.1-mini` has zero knowledge of a user's private recordings or notes, and ungrounded prompting risks hallucinations.
-- **How VoiceNote Uses It:** `POST /ask` calls `rag_service.generate_rag_answer(db, question, user_id, limit)`:
+- **Why Tavya Needs It:** `gpt-4.1-mini` has zero knowledge of a user's private recordings or notes, and ungrounded prompting risks hallucinations.
+- **How Tavya Uses It:** `POST /ask` calls `rag_service.generate_rag_answer(db, question, user_id, limit)`:
   1. Calls `semantic_search(...)` (top `limit` chunks, default `5`, max `10`).
   2. If empty, returns `"I could not find relevant information in your notes or recordings."` without invoking the LLM.
   3. Formats each chunk into labeled `Source 1..N` context blocks including `Note ID` or `Recording title + MM:SS - MM:SS`.
   4. Sends `messages` to `gpt-4.1-mini` (`temperature=0.2, max_tokens=800`) instructing strict grounding in the supplied sources and inline citations.
+  5. Frontend `AskRecordingsPanel.jsx` parses only citations strictly validated against the backend's returned `sources` array (invalid/out-of-range `[Source N]` tokens remain plain text) and navigates clickable timestamps cleanly into `/recordings/:id?t=...`.
 - **Example:** Asking `"What deadline did Sejal mention?"` retrieves the relevant recording segment chunk (`[02:35 - 02:48]`) and generates a grounded answer citing `[Source 1 | 02:35 - 02:48]`.
-- **Source Files:** `backend/app/routers/rag.py`, `backend/app/schemas/rag.py`, `backend/app/services/rag_service.py`. *(Frontend UI pending.)*
+- **Source Files:** `backend/app/routers/rag.py`, `backend/app/schemas/rag.py`, `backend/app/services/rag_service.py`, `frontend/src/components/ai/AskRecordingsPanel.jsx`.
 
 ### 3.16 Timestamp-Based Citations
 - **In Simple Language:** Links inside AI answers and action items that point back to the exact second in an audio recording where something was said.
-- **Why VoiceNote Needs It:** Allows users to audit AI claims immediately by jumping straight to the spoken audio evidence instead of blindly trusting generated text.
-- **How VoiceNote Uses It:** Because `KnowledgeChunk` links directly to `transcript_segment_id` (and `ActionItem` stores `recording_id`, `start_sec`, `end_sec`), `semantic_search` joins `TranscriptSegment` to return `start_sec` and `end_sec`. `rag_service.format_timestamp()` formats `[Source N | MM:SS - MM:SS]` (or `HH:MM:SS`). On the frontend, `SavedActionItemsSection.jsx` and `TranscriptSearchResults.jsx` navigate to `/recordings/${recording_id}?t=${start_sec}` (and `?segment=...`), where `RecordingDetail.jsx` auto-seeks playback on audio load.
+- **Why Tavya Needs It:** Allows users to audit AI claims immediately by jumping straight to the spoken audio evidence instead of blindly trusting generated text.
+- **How Tavya Uses It:** Because `KnowledgeChunk` links directly to `transcript_segment_id` (and `ActionItem` stores `recording_id`, `start_sec`, `end_sec`), `semantic_search` joins `TranscriptSegment` to return `start_sec` and `end_sec`. `rag_service.format_timestamp()` formats `[Source N | MM:SS - MM:SS]` (or `HH:MM:SS`). On the frontend, `AskRecordingsPanel.jsx`, `SavedActionItemsSection.jsx`, `SemanticSearchPanel.jsx`, and `TranscriptSearchResults.jsx` navigate to `/recordings/${recording_id}?t=${start_sec}` (and `?segment=...`), where `RecordingDetail.jsx` auto-seeks playback on audio load.
 - **Example:** Clicking **Open at 01:15** on an action item opens `/recordings/12?t=75` and starts near `01:15`.
 - **Source Files:** `backend/app/services/knowledge_service.py`, `backend/app/services/rag_service.py`, `backend/app/services/action_item_service.py`, `frontend/src/components/ai/SavedActionItemsSection.jsx`, `frontend/src/pages/RecordingDetail.jsx`.
 
 ### 3.17 AI-Generated Notes & Action-Item Extraction
 - **In Simple Language:** Converting raw text or transcripts into clean structured notes (Detailed, Meeting, Study, Summaries, Quizzes, Flashcards) and trackable task lists (`task`, `assignee`, `deadline`, `priority`).
-- **Why VoiceNote Needs It:** Raw transcripts are messy and passive; users want ready-to-revise study material, meeting recaps, and persistent task boards.
-- **How VoiceNote Uses It:** All 6 workspace tools use `client.responses.create` with strict JSON Schemas and Pydantic/structural validation; saved outputs store `content_type` + `JSONB structured_content` in `notes` so frontend components (`AiStructuredNoteView`, `AiQuestionsInteractive`, `AiFlashcardsInteractive`, `AiSummaryDisplay`) re-render rich interactive views after reloads. Action items extract via `action_item_service.py` and persist independently in `action_items` linked via `note_id` XOR `recording_id`.
+- **Why Tavya Needs It:** Raw transcripts are messy and passive; users want ready-to-revise study material, meeting recaps, and persistent task boards.
+- **How Tavya Uses It:** All 6 workspace tools use `client.responses.create` with strict JSON Schemas and Pydantic/structural validation; saved outputs store `content_type` + `JSONB structured_content` in `notes` so frontend components (`AiStructuredNoteView`, `AiQuestionsInteractive`, `AiFlashcardsInteractive`, `AiSummaryDisplay`) re-render rich interactive views after reloads. Action items extract via `action_item_service.py` and persist independently in `action_items` linked via `note_id` XOR `recording_id`.
 - **Example:** In `ai_notes_service.py`, `meeting` notes explicitly include a per-request pinned JSON schema (`enum: ["meeting"]`) and a non-invention fallback so short non-meeting transcripts still produce valid structured notes instead of failing validation.
 - **Source Files:** `backend/app/services/ai_*_service.py`, `backend/app/services/action_item_service.py`, `backend/app/schemas/note.py`, `frontend/src/pages/AiWorkspace.jsx`, `frontend/src/components/ai/*`, `frontend/src/components/transcription/{AiNotesModal,AiSummaryModal}.jsx`.
 
 ### 3.18 Multilingual Translation
 - **In Simple Language:** Converting text or transcript segments across English (`en`), Hindi (`hi`), and Gujarati (`gu`) while optionally auto-detecting the source language.
-- **Why VoiceNote Needs It:** Supports multilingual users translating notes, TTS inputs, and spoken transcripts while keeping audio timestamps aligned 1-to-1 with translated captions.
-- **How VoiceNote Uses It:** `azure_translation_service.py` offers standalone `translate_text()` (`<= 5,000` chars) and batched `iter_translation_batches()` (`<= 25` items and `<= 5,000` chars per HTTP batch, deduplicating identical strings). `segment_translation_service.py` caches `(segment_id, target_language)` rows in `transcript_segment_translations`, commits per batch so partial progress survives outages, and invalidates cached rows automatically on segment edit (`PATCH .../segments/{id}`).
+- **Why Tavya Needs It:** Supports multilingual users translating notes, TTS inputs, and spoken transcripts while keeping audio timestamps aligned 1-to-1 with translated captions.
+- **How Tavya Uses It:** `azure_translation_service.py` offers standalone `translate_text()` (`<= 5,000` chars) and batched `iter_translation_batches()` (`<= 25` items and `<= 5,000` chars per HTTP batch, deduplicating identical strings). `segment_translation_service.py` caches `(segment_id, target_language)` rows in `transcript_segment_translations`, commits per batch so partial progress survives outages, and invalidates cached rows automatically on segment edit (`PATCH .../segments/{id}`).
 - **Example:** Switching between **English**, **Hindi**, and **Gujarati** in `SegmentTranslationSection.jsx` checks `GET .../translations?target_language=...`, triggers `POST .../translate` only when uncached, and offers **Bilingual**, **Translated only**, or **Original only** segment display.
 - **Source Files:** `backend/app/services/azure_translation_service.py`, `backend/app/services/segment_translation_service.py`, `backend/app/models/transcript_segment_translation.py`, `frontend/src/hooks/useSegmentTranslations.js`, `frontend/src/components/transcription/SegmentTranslationSection.jsx`.
 
-### 3.19 Code-Mixed Speech Recognition
-- **In Simple Language:** Recognizing audio where speakers switch naturally between Hindi and English (`hi-en`, Hinglish) or Gujarati and English (`gu-en`, Gujlish) in the same recording.
-- **Why VoiceNote Needs It:** Single-locale recognition (`hi-IN` or `en-IN` alone) mis-transcribes code-switched speech, while open-range detection with `PostRefinement` only picks one dominant model poorly suited to bilingual switching.
-- **How VoiceNote Uses It:** `core/transcription_languages.py` normalizes `hi-en` (alias `en-hi`) -> `["hi-IN", "en-IN"]` and `gu-en` (alias `en-gu`) -> `["gu-IN", "en-IN"]`. In `_configure_speech_inputs()`, code-mixed mode configures Azure's universal v2 WebSocket endpoint (`wss://{region}.stt.speech.microsoft.com/speech/universal/v2`), sets `SpeechServiceConnection_LanguageIdMode = "Continuous"`, passes `AutoDetectSourceLanguageConfig(languages=candidates)`, and avoids `PostRefinement`.
-- **Example:** Selecting **Hindi-English** in `SaveRecordingCard.jsx` or `TranscriptionPanel.jsx` sends `{"language": "hi-en"}` to `POST /recordings/{id}/transcribe`.
-- **Source Files:** `backend/app/core/transcription_languages.py`, `backend/app/services/azure_speech_service.py`, `frontend/src/lib/audio.js`.
+### 3.19 Code-Mixed & Constrained Multilingual Speech Recognition
+- **In Simple Language:** Recognizing audio where speakers switch naturally between Hindi and English (`hi-en`, Hinglish) or Gujarati and English (`gu-en`, Gujlish), and ensuring automatic detection only considers Tavya's supported Indian/English locales rather than arbitrary global scripts.
+- **Why Tavya Needs It:** Single-locale recognition (`hi-IN` or `en-IN` alone) mis-transcribes code-switched speech. Conversely, unconstrained open-range `AutoDetectSourceLanguageConfig()` (with no candidate list + `PostRefinement`) caused Azure Speech to switch across unrelated global language models mid-audio—reproduced on `Recording 231` (`Transcription 89`, Gujarati TTS) producing `['ARABIC', 'DEVANAGARI', 'GUJARATI']` scripts.
+- **How Tavya Uses It:**
+  - `core/transcription_languages.py` defines `SUPPORTED_LANGUAGES = ["en-IN", "hi-IN", "gu-IN"]`, `hi-en` (alias `en-hi`) -> `["hi-IN", "en-IN"]`, and `gu-en` (alias `en-gu`) -> `["gu-IN", "en-IN"]`.
+  - In `azure_speech_service.py` (fixed in commit `bc390a6`), shared helper `_build_continuous_lid_speech_inputs()` configures Azure's Universal v2 WebSocket endpoint (`wss://{region}.stt.speech.microsoft.com/speech/universal/v2`), sets `SpeechServiceConnection_LanguageIdMode = "Continuous"`, and passes `AutoDetectSourceLanguageConfig(languages=...)` for **both** code-mixed modes (`hi-en`/`gu-en`) **and** automatic detection (`language=None`, constrained strictly to `SUPPORTED_LANGUAGES = ["en-IN", "hi-IN", "gu-IN"]`), removing open-range `AutoDetectSourceLanguageConfig()` and `PostRefinement`.
+  - Additionally, `TextToSpeech.jsx` passes `suggestedLanguage` (`activeVoice.locale`) via router state when opening a synthesized recording in `RecordingDetail.jsx`, so `TranscriptionPanel.jsx` defaults to the TTS locale (e.g., `gu-IN`) when no explicit global default is set.
+- **Verification:** Verified via 53 mocked unit/language tests, 73 API/worker tests (`1` Windows-symlink skip), and live Azure TTS -> FFmpeg WAV -> `transcribe_audio()` checks across Gujarati (auto & explicit), Hindi (auto), English (auto), and alternating Gujarati + English mixed clips (`detected=['en-IN', 'gu-IN']`, zero Arabic or stray Devanagari).
+- **Example:** Clicking **Transcribe** from Audio Library (`language: null`) on Gujarati or Gujarati+English speech preserves Gujarati and English segments without introducing Arabic or unrelated scripts.
+- **Source Files:** `backend/app/core/transcription_languages.py`, `backend/app/services/azure_speech_service.py`, `frontend/src/lib/audio.js`, `frontend/src/pages/TextToSpeech.jsx`, `frontend/src/pages/RecordingDetail.jsx`, `frontend/src/components/transcription/TranscriptionPanel.jsx`.
 
 ### 3.20 Speaker Diarization
 - **In Simple Language:** Identifying *"who spoke when"* by tagging each transcript segment with anonymous speaker labels (`Guest-1`, `Guest-2`, etc.).
-- **Why VoiceNote Needs It:** Multi-person meetings and interviews read like one person talking unless turns are attributed to distinct speakers.
-- **How VoiceNote Uses It:** Opt-in via `enable_diarization: bool = False`. When enabled, the worker calls `transcribe_audio_with_diarization()`, which uses `speechsdk.transcription.ConversationTranscriber` (subscribing to `.transcribed`) and normalizes `result.speaker_id` (`"Unknown"`/empty -> `None`). Single-chunk jobs store `Guest-1`; multi-chunk jobs namespace per chunk (`Chunk-1:Guest-1`, collision-hashed with SHA-256 if exceeding 64 chars) because Azure speaker IDs are session-scoped across independent chunks. Frontend `TranscriptSegments.jsx` renders speaker pills visually separate from editable `segment.text`.
+- **Why Tavya Needs It:** Multi-person meetings and interviews read like one person talking unless turns are attributed to distinct speakers.
+- **How Tavya Uses It:** Opt-in via `enable_diarization: bool = False`. When enabled, the worker calls `transcribe_audio_with_diarization()`, which uses `speechsdk.transcription.ConversationTranscriber` (subscribing to `.transcribed`) and normalizes `result.speaker_id` (`"Unknown"`/empty -> `None`). Single-chunk jobs store `Guest-1`; multi-chunk jobs namespace per chunk (`Chunk-1:Guest-1`, collision-hashed with SHA-256 if exceeding 64 chars) because Azure speaker IDs are session-scoped across independent chunks. Frontend `TranscriptSegments.jsx` renders speaker pills visually separate from editable `segment.text`.
 - **Limitations Observed:** Real-time `ConversationTranscriber` performs online unsupervised acoustic clustering; on short clips (~10s) or rapid back-to-back turns, Azure often clusters multiple speakers as `Guest-1`.
 - **Source Files:** `backend/app/services/azure_speech_service.py`, `backend/app/worker/transcription_worker.py`, `backend/app/models/transcript_segment.py`, `frontend/src/components/transcription/TranscriptSegments.jsx`.
 
 ### 3.21 SRT, VTT & TXT Generation
 - **In Simple Language:** Exporting transcripts either as plain prose (`.txt`) or as standard timed video/audio caption files (`.srt` SubRip and `.vtt` WebVTT).
-- **Why VoiceNote Needs It:** Users need portable files for documents (`.txt`) and video editors/media players (`.srt` / `.vtt`), both in the original language and translated languages.
-- **How VoiceNote Uses It:** `subtitle_service.py` formats millisecond-rounded timestamps (`HH:MM:SS,mmm` for SRT with 1-based cue numbers; `WEBVTT` header + `HH:MM:SS.mmm` for VTT). `export_transcription` serves original text/segments or delegates to `segment_translation_service.build_translated_export()` when `target_language` is supplied, rejecting incomplete translations with `409`.
+- **Why Tavya Needs It:** Users need portable files for documents (`.txt`) and video editors/media players (`.srt` / `.vtt`), both in the original language and translated languages.
+- **How Tavya Uses It:** `subtitle_service.py` formats millisecond-rounded timestamps (`HH:MM:SS,mmm` for SRT with 1-based cue numbers; `WEBVTT` header + `HH:MM:SS.mmm` for VTT). `export_transcription` serves original text/segments or delegates to `segment_translation_service.build_translated_export()` when `target_language` is supplied, rejecting incomplete translations with `409`.
 - **Example:** Clicking **VTT** under Segment-Aligned Translation downloads `meeting_transcript_hi.vtt` with `Content-Type: text/vtt`.
 - **Source Files:** `backend/app/services/subtitle_service.py`, `backend/app/services/segment_translation_service.py`, `backend/app/routers/transcriptions.py`, `frontend/src/api/transcriptions.js`.
 
 ### 3.22 Background Processing, Checkpoints & Recovery
 - **In Simple Language:** Running slow work in a separate background worker process, saving progress after every chunk, heartbeating to prove the worker is alive, and safely rescuing stuck jobs if a worker crashes.
-- **Why VoiceNote Needs It:** Audio transcoding and Azure recognition can run for minutes; doing it inside HTTP handlers would time out requests, while naive recovery would duplicate work or overwrite newer workers.
-- **How VoiceNote Uses It:**
+- **Why Tavya Needs It:** Audio transcoding and Azure recognition can run for minutes; doing it inside HTTP handlers would time out requests, while naive recovery would duplicate work or overwrite newer workers.
+- **How Tavya Uses It:**
   1. **Atomic Claiming:** `claim_next_job()` uses `SELECT ... FOR UPDATE SKIP LOCKED` ordered by `(created_at.asc(), id.asc())`.
   2. **Three-Phase Short Sessions:** Never holds a DB transaction open during FFmpeg or Azure calls.
   3. **Heartbeat + Lease Fencing:** A background `_Heartbeat` thread updates `heartbeat_at` every `<= 30s`; every DB write checks `processing_started_at == claimed_lease` under `WITH FOR UPDATE` so a fenced worker never corrupts a reclaimed job.
@@ -493,14 +523,14 @@ Git history in `voicenote/` contains 28 commits from `afa2ea2` through `7e42b95`
 
 ### 3.23 Frontend / Backend Communication
 - **In Simple Language:** Standardized HTTP/JSON and binary Blob transport between React and FastAPI with automatic token injection, timeouts, request cancellation, and resilient polling.
-- **Why VoiceNote Needs It:** VoiceNote mixes fast CRUD, 120s uploads/TTS requests, 90s LLM calls, 3s polling, and authenticated audio/subtitle binary blobs (`<audio>` tags cannot attach `Bearer` headers natively).
-- **How VoiceNote Uses It:** `src/api/client.js` attaches `Bearer` tokens, handles global `401` logout, and applies `15s` default timeouts (overridden to `90s` for AI/translation and `120s` for uploads/TTS). Audio playback fetches `GET /recordings/{id}/audio` as an Axios `blob` -> `URL.createObjectURL(blob)`. `useTranscription.js` polls every 3s, pauses when `document.hidden`, and stops after 5 consecutive network errors. `useSegmentTranslations.js` cancels superseded requests via `AbortController`.
+- **Why Tavya Needs It:** Tavya mixes fast CRUD, 120s uploads/TTS requests, 90s LLM calls, 3s polling (5s on Audio Library), role-gated Admin operations, and authenticated audio/subtitle binary blobs (`<audio>` tags cannot attach `Bearer` headers natively).
+- **How Tavya Uses It:** `src/api/client.js` attaches `Bearer` tokens, handles global `401` and deactivated-account `403` logouts, and applies `15s` default timeouts (overridden to `90s` for AI/translation and `120s` for uploads/TTS). Audio playback fetches `GET /recordings/{id}/audio` as an Axios `blob` -> `URL.createObjectURL(blob)`. `useTranscription.js` polls every 3s, pauses when `document.hidden`, and stops after 5 consecutive network errors. `useSegmentTranslations.js` cancels superseded requests via `AbortController`.
 - **Source Files:** `frontend/src/api/*.js`, `frontend/src/hooks/useTranscription.js`, `frontend/src/hooks/useSegmentTranslations.js`, `frontend/src/pages/RecordingDetail.jsx`.
 
 ### 3.24 Error Handling & Validation
 - **In Simple Language:** Catching bad input early at boundaries, wrapping third-party provider failures into clean HTTP codes, and never leaking stack traces, secrets, or user content in errors or logs.
-- **Why VoiceNote Needs It:** Protects against invalid uploads, prompt-induced malformed LLM outputs, transient Azure outages, and accidental PII exposure in logs.
-- **How VoiceNote Uses It:**
+- **Why Tavya Needs It:** Protects against invalid uploads, prompt-induced malformed LLM outputs, transient Azure outages, and accidental PII exposure in logs.
+- **How Tavya Uses It:**
   - **Input:** Pydantic v2 validators (`Field` bounds, `Literal`, `EmailStr`, `validate_structured_note_payload`, `validate_language`), FFprobe JSON-object verification, and audio path-containment validation (`is_relative_to`).
   - **Upstream AI/Translation Errors:** `ai_errors.raise_ai_provider_error()` maps timeouts -> `504`, rate limits / connection / 5xx -> `503`, malformed responses / client rejections -> `502`.
   - **Blob Error Parsing:** `TranscriptionPanel.jsx` reads error `Blob`s as text (`extractBlobApiError`) so `404`/`409` export errors show readable toast messages.
@@ -531,24 +561,25 @@ flowchart LR
 
 ### 4.2 Frontend Architecture (`voicenote/frontend/`)
 
-- **Entry & Theme:** `src/main.jsx` -> `src/App.jsx` (`ToastProvider` -> `AuthProvider` -> `AppRoutes`). `index.html` restores `[data-theme="dark"]` from `localStorage` (`voicenote_theme`).
+- **Entry, Brand & Theme:** `src/main.jsx` -> `src/App.jsx` (`ToastProvider` -> `AuthProvider` -> `AppRoutes`). `index.html` links `/favicon.svg`, sets `<title>Tavya</title>`, and restores `[data-palette]` (`teal` default, or `paper`), `[data-theme="dark"]`, and `[data-reduced-motion]` from `localStorage` (`voicenote_palette`, `voicenote_theme`, `voicenote_reduced_motion`) before first paint.
 - **Routing (`src/routes/AppRoutes.jsx`):**
-  - `PublicOnlyRoute`: `/login`, `/register`.
-  - `ProtectedRoute` -> `AppShell` (`Sidebar` + `Topbar` + `MobileDrawer`): `/` (`Dashboard`), `/notes`, `/notes/new`, `/notes/:id`, `/notes/:id/edit`, `/record` (`AudioRecorder`), `/library` (`AudioLibrary`), `/text-to-speech` (`TextToSpeech`), `/ai-workspace` (`AiWorkspace`), `/recordings/:id` (`RecordingDetail`), `/settings` (`SettingsPlaceholder`).
-  - Dev-only `/dev/theme` (`DesignSystemPreview`, under `import.meta.env.DEV`) and `*` (`NotFound`).
+  - `PublicOnlyRoute`: `/login` (with session-scoped `TavyaSplash`), `/register` (with `AuthSplitLayout` and standalone animated audio visualizer).
+  - `ProtectedRoute` -> `AppShell` (`Sidebar` + `Topbar` + `MobileDrawer` + `MobileBottomNav` + `CommandPalette` + `ShortcutsModal`): `/` (`Dashboard`), `/notes`, `/notes/new`, `/notes/:id`, `/notes/:id/edit`, `/record` (`AudioRecorder`), `/library` (`AudioLibrary`), `/text-to-speech` (`TextToSpeech`), `/ai-workspace` (`AiWorkspace`), `/recordings/:id` (`RecordingDetail`), `/settings` (`SettingsPlaceholder`).
+  - `AdminRoute` -> `AdminShell` (`AdminSidebar` + `AdminMobileNav`): `/admin` (`AdminDashboard`), `/admin/users` (`AdminUsers`), `/admin/audit-logs` (`AdminAuditLogs`), `/admin/profile` (`AdminProfile`).
+  - Dev-only `/dev/theme` (`DesignSystemPreview`) and `/dev/typography` (`TypographySpecimen`) under `import.meta.env.DEV`, plus `*` (`NotFound`).
 - **State & Networking:**
-  - `AuthContext` validates JWT tokens on load (`GET /auth/me`) and handles global `401` expiry callbacks from `src/api/client.js`.
-  - Domain hooks encapsulate complex async lifecycles: `useAudioRecorder`, `useTranscription` (3s visibility-aware polling, 5-failure stop guard), `useSegmentTranslations` (`AbortController`, `requestSeqRef`, per-language errors, segment-level cache pruning), `useTagsCatalog`, `useDebounce`.
-  - All UI surfaces share Studio Paper primitives (`Button`, `Input`, `Textarea`, `Badge`, `Modal`, `Skeleton`, `SkeletonCard`, `EmptyState`, `ToastItem`).
+  - `AuthContext` validates JWT tokens on load (`GET /auth/me`), exposes `role` and `isAdmin`, handles global `401` expiry callbacks and `"Account is deactivated"` `403` logouts from `src/api/client.js`.
+  - Domain hooks encapsulate complex async lifecycles: `useAudioRecorder`, `useInlineAudioPlayer`, `useTranscription` (3s visibility-aware polling, 5-failure stop guard), `useSegmentTranslations` (`AbortController`, `requestSeqRef`, per-language errors, segment-level cache pruning), `useTagsCatalog`, `useDebounce`, `useTheme`, `useSoundFeedback`.
+  - UI surfaces share Deep Teal Studio / Paper primitives (`Button`, `Card`, `Input`, `Select`, `Textarea`, `Badge`, `ConfirmDialog`, `Modal`, `Skeleton`, `SkeletonCard`, `EmptyState`, `Tabs`, `ToastItem`, `Tooltip`) and SVG charts (`BarChart`, `DonutChart`, `LineChart`, `Sparkline`).
 
 ### 4.3 Backend Architecture (`voicenote/backend/`)
 
 - **Layered Separation:**
-  1. **Routers (`app/routers/*.py`):** HTTP binding, `Depends(get_current_user)` authentication, `user_id` ownership verification, HTTP status mapping.
+  1. **Routers (`app/routers/*.py`):** HTTP binding across 12 routers (`admin`, `auth`, `notes`, `recordings`, `transcriptions`, `tts`, `translation`, `search`, `tags`, `ai_workspace`, `rag`, `action_items`), `Depends(get_current_user)` authentication (plus `Depends(require_admin)` on `/admin/*`), `user_id` ownership verification, HTTP status mapping.
   2. **Schemas (`app/schemas/*.py`):** Pydantic v2 boundary contracts, custom validators (`validate_structured_note_payload`, `normalize_transcription_language`, etc.).
-  3. **Services (`app/services/*.py`):** Pure domain/integration logic decoupled from HTTP request objects.
-  4. **Models (`app/models/*.py`):** SQLAlchemy 2.x ORM definitions with DB-level constraints and cascades.
-  5. **Worker (`app/worker/transcription_worker.py`):** Independent polling daemon (`python -m app.worker.transcription_worker`) sharing `app.core`, `app.db`, `app.models`, and `app.services`.
+  3. **Services (`app/services/*.py`):** Pure domain/integration logic decoupled from HTTP request objects, including `audit_service.py` (allowlist sanitization) and `azure_speech_service.py` (`_build_continuous_lid_speech_inputs`).
+  4. **Models (`app/models/*.py`):** SQLAlchemy 2.x ORM definitions (10 model classes covering 11 tables) with DB-level constraints and cascades.
+  5. **Worker & CLI (`app/worker/transcription_worker.py`, `scripts/create_admin.py`):** Independent polling daemon (`python -m app.worker.transcription_worker`) sharing `app.core`, `app.db`, `app.models`, and `app.services`, plus secure Admin bootstrap CLI.
 
 ### 4.4 Complete Recording Lifecycle (End-to-End Sequence)
 
@@ -682,25 +713,26 @@ flowchart LR
 | User Registration, JWT Login & `/auth/me` | Implemented | Implemented | Argon2 + HS256 JWT (30 min expiry) |
 | Notes CRUD, Favourites & Recording Link | Implemented | Implemented | `GET /notes/` has no pagination & unescaped `LIKE` |
 | User Tags (Normalized `NFC + casefold`) & Assignment | Implemented | Implemented | Full CRUD + `PUT /notes/{id}/tags` |
-| Audio Upload, FFprobe Metadata, Stream & Delete | Implemented | Implemented | `.mp3`, `.wav`, `.m4a`, `.webm` (`<= 50 MB`, `<= 7200 s`) |
-| Browser Audio Recorder (`MediaRecorder` + Waveform) | Reuses upload | Implemented | Live Web Audio visualizer + local download |
-| Async Transcription & Worker (`SKIP LOCKED` + Leases) | Implemented | Implemented | Backend chunk counts not in `TranscriptionResponse` |
+| Audio Upload, FFprobe Metadata, Stream & Delete | Implemented | Implemented | `.mp3`, `.wav`, `.m4a`, `.webm` (`<= 50 MB`, `<= 7200 s`); drag-and-drop tray + inline playback |
+| Browser Audio Recorder (`MediaRecorder` + Waveform) | Reuses upload | Implemented | Live Web Audio visualizer + `tavya-<timestamp>` local download |
+| Async Transcription & Worker (`SKIP LOCKED` + Leases) | Implemented | Implemented | `GET /recordings/` exposes additive status/language/preview fields |
 | Long-Audio Chunking (300s) & Checkpointing | Implemented | Fallback status UI | UI supports chunk fields if exposed later |
-| Code-Mixed Speech (`hi-en`, `gu-en`) | Implemented | Implemented | In `RecordingDetail` (`status === null`) & `AudioRecorder` |
+| Constrained Multilingual Auto-Detect & Code-Mixed Speech (`hi-en`, `gu-en`) | Implemented | Implemented | Universal v2 Continuous LID constrained to `en-IN`/`hi-IN`/`gu-IN`; TTS forwards locale |
 | Speaker Diarization (`ConversationTranscriber`) | Implemented | Implemented | Opt-in; Azure short-clip cold start limitation applies |
-| Segment Timestamp Playback, Sync & Inline Editing | Implemented | Implemented | Updates `full_text`, re-indexes, invalidates segment translation cache |
+| Segment Timestamp Playback, Sync & Inline Editing | Implemented | Implemented | `Space`/`J`/`K` shortcuts, speed toggle, `StickyAudioBar`, follow-audio scroll, translation invalidation |
 | Subtitle Export (`TXT`, `SRT`, `VTT`) | Implemented | Implemented | Works on original and completed translations |
 | Segment-Aligned Translation (`en`, `hi`, `gu`) | Implemented | Implemented | Bilingual / Translated / Original toggle + race guards |
-| Azure Neural Text-to-Speech (6 Indian Voices) | Implemented | Implemented | Saves MP3 into Audio Library (`source="tts"`) |
+| Azure Neural Text-to-Speech (6 Indian Voices) | Implemented | Implemented | Saves MP3 (`source="tts"`) and forwards `suggestedLanguage` to `/recordings/:id` |
 | Cross-Recording Keyword Segment Search | Implemented | Implemented | Paginated, NFC, wildcard-escaped, timestamp deep-links |
 | AI Workspace (6 Tools + Structured `JSONB` Notes) | Implemented | Implemented | Notes, Summary, Rewrite, Translation, Questions, Flashcards |
 | Persistent Action Items (Extract, Save, Track, Delete) | Implemented | Implemented | Linked to Note or Recording timestamps |
 | Auto-Indexing (`pgvector` `Vector(3072)`) | Implemented | N/A (background/sync) | Runs on Note create/update & Transcript completion/edit |
-| **Semantic Search (`GET /search/semantic`)** | **Implemented** | **Not Implemented** | No frontend API module, page, or search tab yet |
-| **Ask My Recordings / RAG Q&A (`POST /ask`)** | **Implemented** | **Not Implemented** | No frontend chat page or citation viewer yet |
-| Automated Backend Test Suite (`pytest`) | Implemented | N/A | 24 modules, 289 tests (`376 passed, 1 skipped` collected) |
-| Automated Frontend Tests / Linter | N/A | Not Configured | Only `vite build` exists |
-| Role-Based Access Control (RBAC) | Not Implemented | Not Implemented | Flat per-user ownership only; planned for Phase 11 |
+| **Semantic Search (`GET /search/semantic`)** | **Implemented** | **Implemented** | `SemanticSearchPanel.jsx` in AI Workspace with client-side filters & timestamp deep-links |
+| **Ask My Recordings / RAG Q&A (`POST /ask`)** | **Implemented** | **Implemented** | `AskRecordingsPanel.jsx` with strict citation parsing & clickable timestamp links |
+| **Role-Based Access Control (RBAC) & Admin Console** | **Implemented** | **Implemented** | `USER`/`ADMIN`, `is_active`, lock-safe `/admin/*` APIs, `create_admin.py`, Admin UI (`/admin`, `/admin/users`, `/admin/profile`) |
+| **Immutable Admin Audit Logs (`admin_audit_logs`)** | **Implemented** | **Implemented** | Atomic audit writes, allowlist metadata sanitization, timezone-aware date/action/user filtering (`/admin/audit-logs`) |
+| Automated Backend Test Suite (`pytest`) | Implemented | N/A | 26 modules (`400 passed, 1 skipped` against `voicenote_test`) |
+| Frontend Verification (`lint:type` + Build) | N/A | Implemented | `npm run lint:type` (`0` violations) + `vite build`; no Vitest/Playwright runner committed |
 
 ---
 
@@ -734,10 +766,19 @@ flowchart LR
 | Method & Path | Auth | Request Input | Response (`Status`) | Router / Service & DB Operations | Error Cases |
 | --- | --- | --- | --- | --- | --- |
 | `POST /recordings/upload` | Yes | Multipart `file`, Form `title?`, Form `source="uploaded"\|"recorded"` | `RecordingResponse` (`201`) | `recordings.upload_recording`; `save_audio_file()`, `get_audio_metadata()`, inserts `Recording` | `400` bad extension/title/duration/FFprobe error, `500` unexpected save error |
-| `GET /recordings/` | Yes | None | `list[RecordingResponse]` (`200`) | `recordings.get_recordings`; user recordings newest first | `401` |
+| `GET /recordings/` | Yes | None | `list[RecordingListItemResponse]` (`200`) | `recordings.get_recordings`; eager-loads user recordings newest first with nullable `transcription_status`, `transcription_language`, `enable_diarization`, `transcript_preview` | `401`, `403` if deactivated |
 | `GET /recordings/{recording_id}/audio` | Yes | Path `recording_id` | Binary `FileResponse` (`200`) | `recordings.get_recording_audio`; checks ownership + `is_relative_to(AUDIO_STORAGE_DIR)` | `404` recording/file missing, `400` path containment failure |
 | `PATCH /recordings/{recording_id}` | Yes | Path `recording_id`; JSON `RecordingUpdate` (`title`) | `RecordingResponse` (`200`) | `recordings.rename_recording`; strips & updates `title` | `404` not found, `400` blank title |
 | `DELETE /recordings/{recording_id}` | Yes | Path `recording_id` | `{"message": "Recording deleted successfully."}` (`200`) | `recordings.delete_recording`; deletes DB row (cascades transcription/segments/action_items; `notes.recording_id -> NULL`) & disk file | `404` not found |
+
+#### Admin RBAC & Audit Logs (`app/routers/admin.py`, `require_admin`)
+| Method & Path | Auth | Request Input | Response (`Status`) | Router / Service & DB Operations | Error Cases |
+| --- | --- | --- | --- | --- | --- |
+| `GET /admin/users` | Admin | Query `q?`, `role?`, `is_active?`, `limit`, `offset` | `AdminUserListResponse` (`200`) | `admin.list_users`; escaped search, filter, paginated user directory (`User` fields only, no private content) | `401`, `403` non-admin or deactivated |
+| `PATCH /admin/users/{user_id}/role` | Admin | Path `user_id`; JSON `{ role: "USER" \| "ADMIN" }` | `AdminUserResponse` (`200`) | `admin.update_user_role`; locks actor + target `FOR UPDATE`, prevents self-demotion & last-active-admin removal, writes `admin_audit_logs` atomically | `400`/`409` invalid/last-admin/self, `403`, `404` |
+| `PATCH /admin/users/{user_id}/status` | Admin | Path `user_id`; JSON `{ is_active: bool }` | `AdminUserResponse` (`200`) | `admin.update_user_status`; locks actor + target `FOR UPDATE`, blocks self/last-active-admin deactivation, writes `admin_audit_logs` atomically | `400`/`409` invalid/last-admin/self, `403`, `404` |
+| `GET /admin/stats` | Admin | None | `AdminStatsResponse` (`200`) | `admin.get_application_stats`; returns aggregate platform counts (`total_users`, `active_users`, `inactive_users`, `admin_users`, `total_recordings`, `total_recording_duration`, `total_notes`, `total_transcriptions`, `transcriptions_by_status`, `total_action_items`, `total_tags`) | `401`, `403` |
+| `GET /admin/audit-logs` | Admin | Query `action?`, `actor_q?`, `target_q?`, `date_from?`, `date_to?`, `limit`, `offset` | `AdminAuditLogListResponse` (`200`) | `admin.list_audit_logs`; newest-first paginated query across `admin_audit_logs` with timezone-aware ISO or date bounds | `400`/`422` invalid date range, `403` |
 
 #### Transcriptions, Segments, Subtitles & Transcript AI (`app/routers/transcriptions.py`)
 | Method & Path | Auth | Request Input | Response (`Status`) | Router / Service & DB Operations | Error Cases |
@@ -775,7 +816,7 @@ flowchart LR
 
 ## 6. Database Design & Entity-Relationship Architecture
 
-VoiceNote stores all relational, structured (`JSONB`), and vector (`Vector(3072)`) data in a single PostgreSQL 16 database (`pgvector/pgvector:pg16`, exposed locally on host port `5433` backed by external Docker volume `voicenote_pgdata`).
+Tavya stores all relational, structured (`JSONB`), and vector (`Vector(3072)`) data in a single PostgreSQL 16 database (`pgvector/pgvector:pg16`, exposed locally on host port `5433` backed by external Docker volume `voicenote_pgdata`).
 
 ### 6.1 Entity-Relationship Diagram
 
@@ -785,6 +826,8 @@ erDiagram
     USERS ||--o{ RECORDINGS : "owns (CASCADE)"
     USERS ||--o{ TAGS : "owns (CASCADE)"
     USERS ||--o{ ACTION_ITEMS : "owns (CASCADE)"
+    USERS ||--o{ ADMIN_AUDIT_LOGS : "actor (RESTRICT)"
+    USERS ||--o{ ADMIN_AUDIT_LOGS : "target (SET NULL)"
     RECORDINGS ||--o| TRANSCRIPTIONS : "has one (CASCADE)"
     RECORDINGS ||--o{ NOTES : "optional source (SET NULL)"
     RECORDINGS ||--o{ ACTION_ITEMS : "optional source (CASCADE)"
@@ -796,7 +839,7 @@ erDiagram
     TRANSCRIPT_SEGMENTS ||--o{ KNOWLEDGE_CHUNKS : "optional source (CASCADE)"
 ```
 
-### 6.2 Complete Table & Column Inventory (10 Tables)
+### 6.2 Complete Table & Column Inventory (11 Tables)
 
 #### 1. `users` (`backend/app/models/user.py`)
 | Column | Type | Constraints & Indexes | Purpose |
@@ -805,6 +848,8 @@ erDiagram
 | `name` | `String(100)` | `NOT NULL` | Display name |
 | `email` | `String(255)` | `UNIQUE`, `index=True`, `NOT NULL` | Normalized lowercase login identifier |
 | `password_hash` | `String(255)` | `NOT NULL` | Argon2 password digest |
+| `role` | `String(20)` | Check `role IN ('USER', 'ADMIN')`, `server_default='USER'`, `index=True`, `NOT NULL` | Role-based access control role |
+| `is_active` | `Boolean` | `server_default=true()`, `index=True`, `NOT NULL` | Account activation state |
 | `created_at` | `DateTime(timezone=True)` | `server_default=now()`, `NOT NULL` | Registration timestamp |
 
 #### 2. `recordings` (`backend/app/models/recording.py`)
@@ -904,7 +949,19 @@ erDiagram
 | `created_at` | `DateTime(timezone=True)` | `server_default=now()`, `NOT NULL` | Indexing timestamp |
 | *Constraints* | XOR + Unique | `ck_knowledge_chunks_single_source`, `uq_knowledge_chunks_note_index`, `uq_knowledge_chunks_segment_index` | Exactly one source & deterministic chunk slot |
 
-### 6.3 Alembic Migration Chain (12 Revisions)
+#### 11. `admin_audit_logs` (`backend/app/models/admin_audit_log.py`)
+| Column | Type | Constraints & Indexes | Purpose |
+| --- | --- | --- | --- |
+| `id` | `Integer` | PK, `index=True` | Immutable audit log identifier |
+| `actor_user_id` | `Integer` | FK `users.id ON DELETE RESTRICT`, `index=True`, `NOT NULL` | Admin performing the action |
+| `action` | `String(64)` | `index=True`, `NOT NULL` | Action constant (`USER_PROMOTED_TO_ADMIN`, `USER_DEMOTED_TO_USER`, `ACCOUNT_DEACTIVATED`, `ACCOUNT_REACTIVATED`) |
+| `target_user_id` | `Integer` | FK `users.id ON DELETE SET NULL`, `index=True`, `NULL` allowed | Affected user account |
+| `previous_value` | `String(64)` | `NULL` allowed | Previous role or activation status |
+| `new_value` | `String(64)` | `NULL` allowed | New role or activation status |
+| `details` | `JSONB` | `NULL` allowed | Allowlisted metadata (`field`, `target_email`) sanitized by `audit_service.py` |
+| `created_at` | `DateTime(timezone=True)` | `server_default=now()`, `index=True`, `NOT NULL` | Event timestamp (`ix_admin_audit_logs_created_id_desc`) |
+
+### 6.3 Alembic Migration Chain (14 Revisions)
 
 1. `13d0192e2e1e` — Create `users` and `notes`
 2. `473dbcc16c8e` — Create `recordings`
@@ -917,10 +974,12 @@ erDiagram
 9. `6e04918be66b` — Create `action_items`
 10. `e7e32ead7635` — Add `total_chunks`, `completed_chunks`, `last_completed_chunk`, `heartbeat_at` to `transcriptions`
 11. `f3a8b91c4d02` — Create `transcript_segment_translations`
-12. `a7c9d21f4b18` (**head**) — Add `transcriptions.enable_diarization` and `transcript_segments.speaker_label`
+12. `a7c9d21f4b18` — Add `transcriptions.enable_diarization` and `transcript_segments.speaker_label`
+13. `b8f4c12e9a31` — Add `users.role`, `users.is_active`, and `ck_users_role`
+14. `c9e2a41d7f08` (**head**) — Create `admin_audit_logs` table and indexes
 
 **Schema / Migration Audit Findings:**
-- `backend/alembic/env.py` imports `User, Note, Recording, Tag, Transcription, TranscriptSegment, TranscriptSegmentTranslation, KnowledgeChunk`, omitting `ActionItem` (`action_items` migration `6e04918be66b` exists cleanly, though future `alembic revision --autogenerate` would ignore `ActionItem` unless added to `env.py`).
+- `backend/alembic/env.py` now imports all 10 ORM models (`User`, `Note`, `Recording`, `Tag`, `Transcription`, `TranscriptSegment`, `TranscriptSegmentTranslation`, `KnowledgeChunk`, `ActionItem`, `AdminAuditLog`) across all 11 database tables.
 - Migration `0b2ed959b641` does not run `op.execute("CREATE EXTENSION IF NOT EXISTS vector")`, assuming the `vector` extension is pre-created in Postgres.
 - `pgvector` Python package is omitted from `backend/requirements.txt`.
 - Because `Vector(3072)` exceeds pgvector's 2,000-dimension limit for `vector` HNSW/IVFFlat indexes (without `halfvec` casting), `knowledge_chunks.embedding` uses an exact sequential scan scoped per `user_id` rather than an ANN index.
@@ -931,31 +990,33 @@ erDiagram
 
 ### 7.1 Automated Backend Test Suite (`pytest`)
 - **Strict Isolation (`backend/tests/conftest.py`):** Requires `TEST_DATABASE_URL` pointing strictly to `voicenote_test` (exits `returncode=2` if missing or targeting `voicenote`), sets test env vars before importing `app.*`, verifies `current_database() == 'voicenote_test'` before truncating tables, clears Azure credentials, redirects `AUDIO_STORAGE_DIR` to `tmp_path`, and autouse-blocks real Azure Speech & Translator SDK/HTTP calls.
-- **Suite Inventory (24 modules, 289 `def test_*` functions -> 377 parametrized items):**
-  - Core & Auth: `test_health.py` (2), `test_auth.py` (11)
-  - Notes, Tags & Keyword Search: `test_notes_and_tags.py` (17), `test_search.py` (6)
-  - Audio & Subtitles: `test_recordings.py` (11), `test_audio_chunking_service.py` (5), `test_subtitle_service.py` (7)
-  - Speech, Languages, Worker & Transcriptions API: `test_transcription_languages.py` (5), `test_azure_speech_service.py` (17), `test_transcription_worker.py` (30), `test_transcriptions_api.py` (44)
-  - Translation: `test_azure_translation_service.py` (20), `test_segment_translation_service.py` (5)
-  - AI Services, Workspace & Action Items: `test_ai_errors.py` (6), `test_azure_openai_service.py` (4), `test_ai_notes_service.py` (12), `test_ai_summary_service.py` (6), `test_ai_rewrite_service.py` (12), `test_ai_question_service.py` (20), `test_ai_flashcard_service.py` (15), `test_ai_workspace_service.py` (8), `test_ai_workspace_api.py` (7), `test_action_item_service.py` (4), `test_action_items_api.py` (20)
-- **Latest Verified Result (observed at commit `7e42b95`):** `376 passed, 1 skipped` in `52.97s` against `voicenote_test` (the 1 skipped test is `test_w22_process_transcription_rejects_symlink_escape`, skipped cleanly on Windows when symlink creation lacks OS privilege `WinError 1314`).
+- **Suite Inventory (26 modules including RBAC, Audit Logs & Speech STT checks):**
+  - Core, Auth & RBAC: `test_health.py`, `test_auth.py`, `test_admin_api.py`, `test_admin_audit_logs.py`
+  - Notes, Tags & Keyword Search: `test_notes_and_tags.py`, `test_search.py`
+  - Audio & Subtitles: `test_recordings.py`, `test_audio_chunking_service.py`, `test_subtitle_service.py`
+  - Speech, Languages, Worker & Transcriptions API: `test_transcription_languages.py`, `test_azure_speech_service.py`, `test_transcription_worker.py`, `test_transcriptions_api.py`
+  - Translation: `test_azure_translation_service.py`, `test_segment_translation_service.py`
+  - AI Services, Workspace & Action Items: `test_ai_errors.py`, `test_azure_openai_service.py`, `test_ai_notes_service.py`, `test_ai_summary_service.py`, `test_ai_rewrite_service.py`, `test_ai_question_service.py`, `test_ai_flashcard_service.py`, `test_ai_workspace_service.py`, `test_ai_workspace_api.py`, `test_action_item_service.py`, `test_action_items_api.py`
+- **Latest Verified Result (after commit `bc390a6`):** **400 passed, 1 skipped** in `82.13s` against `voicenote_test` (the single skipped test is `test_w22_process_transcription_rejects_symlink_escape`, skipped cleanly on Windows when symlink creation lacks OS privilege `WinError 1314`).
+- *(Historical Phase 0–10 baseline at `7e42b95` was `376 passed, 1 skipped` across 24 test modules before adding `test_admin_api.py` and `test_admin_audit_logs.py`.)*
 
 ### 7.2 Frontend Verification Status
-- **Production Build:** `npm run build` (`vite build` in `voicenote/frontend`) **passed** (`1744 modules transformed`, `5.74s` -> `dist/assets/index-DFmcxQEQ.js`, `index-B5AjJUTc.css`).
-- **Missing Automation:** `frontend/package.json` has `dev`, `build`, and `preview` only—no unit tests (`vitest`), E2E suite (`playwright`), or linter (`eslint`) are configured.
+- **Typography Lint (`npm run lint:type`):** **Passed** with `0` typography rule violations (`scripts/lint-type.js`).
+- **Production Build:** `npm run build` (`vite build` in `voicenote/frontend`) **passed** (`1774 modules transformed`, `8.78s`).
+- **Missing Automation:** `frontend/package.json` includes `dev`, `build`, `preview`, and `lint:type`—no automated unit (`vitest`) or E2E (`playwright`) test runner is committed.
 
 ### 7.3 Automated vs. Manual vs. Unverified Coverage
 
-| Area | Automated Backend Tests | Manual / Historical Browser Checks | Unverified / Untested Gaps |
+| Area | Automated Backend Tests | Live / Manual Browser Checks | Unverified / Untested Gaps |
 | --- | --- | --- | --- |
-| Auth, Notes, Tags, Segment Search | Covered (`test_auth`, `test_notes_and_tags`, `test_search`) | Verified in live Chromium (Phases 1–9) | `GET /notes/` wildcard escaping & pagination gaps |
-| Recordings, Worker & Subtitles | Covered (`test_recordings`, `test_transcription_worker`, `test_subtitle_service`, `test_transcriptions_api`) with mocked FFmpeg/Azure | Verified end-to-end manually | Multi-chunk long-audio live Azure E2E; symlink test on Windows |
-| Diarization & Code-Mixed Speech | Covered with mocked Azure SDK (`test_azure_speech_service`, `test_transcription_worker`) | Live test observed `Guest-1` clustering on a 10s two-speaker clip | Multi-speaker accuracy on longer pauses/explicit locales; code-mixed live UI flow after adding recorder selector |
-| Segment Translation & Phase 10 UI | Backend services/API covered (`376 passed`) | Older phase checks only | Phase 10 frontend UI + newly updated `SegmentTranslationSection` & `SaveRecordingCard` not yet re-tested in live browser |
-| AI Workspace & AI Notes | Mocked OpenAI unit/API tests (`107 passed` in AI unit run) | Verified in live browser prior to Action Items; Meeting Notes 502 fix added in `7e42b95` | Live Azure OpenAI test of recording 228 Meeting Notes after `7e42b95` fix |
-| Action Items | Covered (`test_action_item_service`, `test_action_items_api`) | Backend HTTP verified; browser UI check paused early | Full Action Items frontend interactive QA |
-| **Text-to-Speech (`routers/tts.py`)** | **Zero dedicated tests** | Manually exercised per `README.md` | Needs dedicated mocked unit + API integration suite |
-| **Semantic Search & RAG (`POST /ask`)** | Indexing hook calls mocked & verified; **no dedicated `search/semantic` or `rag` tests** | Not verified via frontend (UI absent) | Needs `pgvector` cosine ordering tests, RAG citation tests, and React UI |
+| Auth, Notes, Tags, Favourites, Search | Covered (`test_auth`, `test_notes_and_tags`, `test_search`) | End-to-end CRUD & Favourites verified live against `:8000` + `:5173` | `GET /notes/` wildcard escaping & pagination gaps |
+| Recordings, Recorder, Upload & Subtitles | Covered (`test_recordings`, `test_transcription_worker`, `test_subtitle_service`, `test_transcriptions_api`) | Live record, playback, `tavya-*.webm` download, upload & delete verified | Multi-chunk long-audio live Azure E2E; symlink test on Windows |
+| Multilingual Auto-Detect, Gujarati TTS & Code-Mixed Speech | Mocked SDK + Continuous LID unit/API checks (`test_azure_speech_service`, `test_transcription_languages`) | Live TTS (`gu-IN` -> RecordingDetail language pre-select) + live Azure TTS/STT samples (`gu-IN`, `hi-IN`, `en-IN`, `gu-en`) verified | Real-world noisy multi-speaker meetings with rapid overlapping turns |
+| Diarization & Segment Translation | Covered with mocked Azure SDK (`400 passed`) | Historical live test noted `Guest-1` clustering on short 10s clips | Long multi-speaker live evaluation |
+| AI Workspace, Semantic Search & Ask My Recordings | Mocked OpenAI unit/API tests + indexing hook tests | Live browser verification of Semantic Search & Ask My Recordings (`bc390a6`) | Dedicated unit/integration tests directly for `rag_service.py` & `GET /search/semantic` cosine ordering |
+| Action Items | Covered (`test_action_item_service`, `test_action_items_api`) | Dashboard/AI extraction live HTTP verified | Full interactive Action Items edge-case QA |
+| **RBAC, Admin Console & Audit Logs** | Covered (`test_admin_api`, `test_admin_audit_logs`, cross-user isolation, `FOR UPDATE` guards) | Live Admin Dashboard, User Management mutations, Audit Log filters/pagination, and Admin Profile verified | Rate limiting & server-side JWT `token_version` revocation |
+| **Text-to-Speech (`routers/tts.py`)** | **Zero dedicated pytest modules** | Verified live via Gujarati TTS (`source="tts"`) & playback | Dedicated mocked `tts.py` unit + API integration tests |
 
 ### 7.4 Known Security, Error-Handling & Operational Risks
 1. **`pgvector` missing from `backend/requirements.txt`:** Fresh installs from `requirements.txt` fail on `KnowledgeChunk` import / Alembic migration `0b2ed959b641`.
@@ -970,10 +1031,10 @@ erDiagram
 
 ## 8. Phase 11 Preparation — Deployment & RBAC Analysis
 
-*(Recommendations only — no Phase 11 or RBAC changes have been implemented.)*
+*(RBAC and Admin Audit Logs from this analysis were subsequently implemented in commit `a541ad7`; production deployment hardening notes remain active recommendations.)*
 
 ### 8.1 Production Deployment Considerations
-- **Dependency & Migration Hygiene:** Add `pgvector` to `backend/requirements.txt`, add `op.execute("CREATE EXTENSION IF NOT EXISTS vector")` (safe preflight), import `ActionItem` in `backend/alembic/env.py`, and run `alembic upgrade head` in a release hook before starting API/worker containers.
+- **Dependency & Migration Hygiene:** Add `pgvector` to `backend/requirements.txt`, add `op.execute("CREATE EXTENSION IF NOT EXISTS vector")` (safe preflight), keep all ORM models registered in `backend/alembic/env.py` (which now imports `ActionItem` and `AdminAuditLog` alongside the earlier models), and run `alembic upgrade head` in a release hook before starting API/worker containers.
 - **Containerization & Process Topology:** Run separate containers/services behind a reverse proxy (HTTPS termination, e.g., Nginx/Caddy/Azure Container Apps):
   1. `frontend` static bundle served by CDN/Nginx (`dist/` built with production `VITE_API_BASE_URL`).
   2. `api` (`uvicorn`/`gunicorn` workers, configurable `CORS_ORIGINS` env setting).
@@ -982,14 +1043,16 @@ erDiagram
 - **Audio Storage Scaling:** Local `AUDIO_STORAGE_DIR` works for single-host Docker mounts; scaling API and worker across separate nodes requires shared network storage (NFS/Azure Files) or migrating `storage_service.py` to Azure Blob Storage with signed SAS or backend streaming.
 - **Observability & Background Indexing:** Consider moving `index_note` / `index_transcript` out of synchronous request threads into a lightweight job queue or FastAPI `BackgroundTasks` (with retry tracking), and add structured JSON logs + metrics for worker leases, queue depth, and Azure latency.
 
-### 8.2 Role-Based Access Control (RBAC) Analysis
+### 8.2 Role-Based Access Control (RBAC) Analysis & Implementation Summary
 
-#### Current Authentication & Authorization Baseline
-- **Authentication currently supports:** Stateless HS256 Bearer JWTs (`sub=user_id`, `exp=now + 30m`) backed by Argon2 password hashes in `users`.
-- **Authorization currently implemented:** **Ownership-only multi-tenant isolation**—no roles exist. Every resource query filters explicitly by `user_id == current_user.id` and returns `404` when another user requests an unowned ID.
-- **Ownership guarantee verified:** Users can read, modify, and delete **only** their own notes, tags, recordings, transcriptions, segments, translations, knowledge chunks, semantic search results, RAG answers, and action items.
+#### Implemented Authentication & Authorization (`a541ad7`)
+- **Authentication:** Stateless HS256 Bearer JWTs (`sub=user_id`, `exp=now + 30m`) backed by Argon2 password hashes in `users`.
+- **Authorization & Roles (`USER` / `ADMIN`):** Migration `b8f4c12e9a31` added `users.role` (`USER` default, `ck_users_role`) and `users.is_active` (`true` default), plus `admin_audit_logs` in `c9e2a41d7f08`. Public `/auth/register` always creates `USER` accounts; `get_current_user` reads `role` and `is_active` fresh from PostgreSQL and rejects deactivated accounts with `403 Forbidden`; `/admin/*` endpoints require `require_admin` with `FOR UPDATE` row locking and last-active-admin protection, bootstrapped via `scripts/create_admin.py`.
+- **Ownership guarantee preserved:** Even `ADMIN` users cannot inspect another user's private notes, tags, recordings, transcriptions, segments, translations, knowledge chunks, semantic search results, RAG answers, or action items through workspace routes (`user_id == current_user.id` still enforces `404` isolation).
 
-#### Is an Admin Role Needed? What Roles Make Sense?
+> **Historical Pre-Implementation Analysis Note:** The design subsections below (`Is an Admin Role Needed?`, `Recommended Role Permissions Matrix`, `Endpoints Requiring Authorization Enhancements`, and `Database Changes Required for RBAC`) reflect the pre-Phase-11 architectural proposal drafted before commit `a541ad7` (which originally proposed lowercase `"user"`/`"admin"` values, `String(32)`, and a generic `require_roles` helper). They are preserved for historical context alongside the actual implemented design above (`USER`/`ADMIN` uppercase roles, `String(20)`, `require_admin`, `b8f4c12e9a31`, and `c9e2a41d7f08`).
+
+#### Is an Admin Role Needed? What Roles Make Sense? *(Historical Pre-Implementation Proposal)*
 - **For a strictly personal workspace:** Only a single standard user role (`"user"`) is strictly required—owner-only filtering already isolates users securely.
 - **When scaling to managed production or shared/team deployments:** Adding RBAC prevents all users from needing host/DB shell access for operations and enables safe content governance. A clean 2-to-3 role hierarchy works best:
   - **`user` (default):** Full CRUD/AI/transcription access strictly on owned records (`user_id == current_user.id`), bounded by configurable quotas.
@@ -1035,8 +1098,9 @@ erDiagram
 2. **Live Azure Runtime Behavior:** Automated tests mock Azure Speech, Azure Translator, and Azure OpenAI SDK calls; live multi-speaker separation on longer recordings, live code-mixed (`hi-en`/`gu-en`) transcription, and live Recording 228 Meeting Notes output with real Azure services remain externally verified only when manually triggered against live Azure credentials.
 3. **Deleted Early Scripts:** `backend/test_azure_speech.py` appeared in initial commit `afa2ea2` and is no longer present at HEAD (`7e42b95`).
 
-### Verification Performed Before Writing This Document
-- **File Paths Verified:** Every backend model, schema, router, core utility, worker, migration, service, test module, config template, and frontend page/component/hook/API path cited in this document was directly verified in `c:/Users/hirva/Documents/Hirva_Project/VoiceNote/voicenote/`.
-- **API & Schema Parity:** All 42 documented API routes, HTTP methods, request schemas, response models, error status codes, and constraints were matched directly against `backend/app/routers/*.py` and `backend/app/schemas/*.py`.
-- **Database Parity:** All 10 database tables, column definitions, constraints, and all 12 Alembic migrations (`13d0192e2e1e` through `a7c9d21f4b18`) were verified directly against `backend/app/models/*.py` and `backend/alembic/versions/*.py`.
+### Verification Performed Before Updating This Document
+- **File Paths Verified:** Every backend model, schema, router, core utility, worker, migration, service, CLI script, test module, config template, and frontend page/component/hook/API path cited in this document was directly verified in `c:/Users/hirva/Documents/Hirva_Project/VoiceNote/voicenote/`.
+- **API & Schema Parity:** All REST endpoints (47 endpoints across 12 routers + `/health`), HTTP methods, request schemas, response models, error status codes, and constraints were matched directly against `backend/app/routers/*.py` and `backend/app/schemas/*.py`.
+- **Database Parity:** All 11 database tables, column definitions, constraints, and all 14 Alembic migrations (`13d0192e2e1e` through `c9e2a41d7f08`) were verified directly against `backend/app/models/*.py` and `backend/alembic/versions/*.py`.
+- **Test Parity (`bc390a6`):** Verified directly against `voicenote_test` (`400 passed, 1 skipped` in `82.13s`), `npm run lint:type` (`0` violations), and `npm run build` (`1774 modules transformed`, `8.78s`).
 - **Secrets Hygiene:** Real `.env` and `.env.test` contents were never opened or reproduced; only variable names and placeholder conventions from `.env.example` and `config.py` are documented.
