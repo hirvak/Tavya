@@ -199,7 +199,7 @@ export default function Register() {
             Create an account
           </h2>
           <p className="type-body-sm text-ink-secondary">
-            Set up your VoiceNote Studio workspace in seconds.
+            Set up your Tavya workspace in seconds.
           </p>
         </div>
 

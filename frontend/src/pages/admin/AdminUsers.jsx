@@ -51,7 +51,7 @@ function buildDialogMeta(pendingAction) {
   return {
     title: activating ? 'Reactivate user account?' : 'Deactivate user account?',
     description: activating
-      ? `${user.name} (${user.email}) will regain the ability to sign in and use VoiceNote.`
+      ? `${user.name} (${user.email}) will regain the ability to sign in and use Tavya.`
       : `${user.name} (${user.email}) will be blocked from signing in and any active sessions will be terminated with HTTP 403. Their notes and recordings are preserved.`,
     confirmLabel: activating ? 'Reactivate' : 'Deactivate',
     confirmVariant: activating ? 'primary' : 'danger',
@@ -238,7 +238,7 @@ export default function AdminUsers() {
             <CountBadge>{total} total</CountBadge>
           </div>
           <p className="type-body-sm text-ink-secondary max-w-2xl">
-            Manage registered VoiceNote accounts, assign USER or ADMIN roles,
+            Manage registered Tavya accounts, assign USER or ADMIN roles,
             and activate or deactivate access.
           </p>
         </div>
@@ -374,7 +374,7 @@ export default function AdminUsers() {
           description={
             hasActiveFilters
               ? 'Try clearing or adjusting your search query, role, or status filters.'
-              : 'Registered VoiceNote user accounts will appear here.'
+              : 'Registered Tavya user accounts will appear here.'
           }
           action={
             hasActiveFilters ? (

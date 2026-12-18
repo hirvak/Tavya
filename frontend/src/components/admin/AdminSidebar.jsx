@@ -51,7 +51,7 @@ export default function AdminSidebar({
   const { isDark, toggleTheme } = useTheme();
 
   const displayName = user?.name || 'Administrator';
-  const displayEmail = user?.email || 'admin@voicenote.local';
+  const displayEmail = user?.email || 'admin@tavya.local';
 
   const initials = displayName
     .split(' ')
@@ -84,7 +84,7 @@ export default function AdminSidebar({
         <NavLink
           to="/admin"
           onClick={onNavigate}
-          aria-label="VoiceNote Admin home"
+          aria-label="Tavya Admin home"
           className="rounded-lg inline-flex items-center min-w-0"
         >
           <BrandMark showLabel tone="shell" />

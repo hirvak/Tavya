@@ -33,6 +33,7 @@ def _build_fake_speechsdk(
         "speech_configs": [],
         "audio_configs": [],
         "auto_detect_calls": 0,
+        "auto_detect_languages": [],
         "recognizers": [],
         "start_calls": 0,
         "stop_calls": 0,
@@ -40,6 +41,10 @@ def _build_fake_speechsdk(
 
     class _FakePropertyId:
         SpeechServiceResponse_PostProcessingOption = "PostProcessingOption"
+        SpeechServiceConnection_LanguageIdMode = "LanguageIdMode"
+        SpeechServiceConnection_AutoDetectSourceLanguageResult = (
+            "AutoDetectSourceLanguageResult"
+        )
 
     class _FakeResultReason:
         NoMatch = "NoMatch"
@@ -50,9 +55,16 @@ def _build_fake_speechsdk(
         Error = "Error"
 
     class _FakeSpeechConfig:
-        def __init__(self, *, subscription: str, region: str) -> None:
+        def __init__(
+            self,
+            *,
+            subscription: str,
+            region: str | None = None,
+            endpoint: str | None = None,
+        ) -> None:
             self.subscription = subscription
             self.region = region
+            self.endpoint = endpoint
             self.speech_recognition_language = None
             self.properties = {}
             state["speech_configs"].append(self)
@@ -66,8 +78,9 @@ def _build_fake_speechsdk(
             state["audio_configs"].append(self)
 
     class _FakeAutoDetectConfig:
-        def __init__(self) -> None:
+        def __init__(self, languages=None) -> None:
             state["auto_detect_calls"] += 1
+            state["auto_detect_languages"].append(languages)
 
     class _FakeAsyncOp:
         def __init__(self, fn) -> None:
@@ -243,7 +256,9 @@ def test_manual_language_recognition_success_ticks_nomatch_and_end_of_stream(mon
     }
 
 
-def test_auto_detect_language_sets_post_refinement_and_extracts_languages(monkeypatch):
+def test_auto_detect_language_uses_constrained_continuous_lid_and_extracts_languages(
+    monkeypatch,
+):
     monkeypatch.setattr(settings, "AZURE_SPEECH_KEY", "test-speech-key")
     monkeypatch.setattr(settings, "AZURE_SPEECH_REGION", "centralindia")
 
@@ -290,8 +305,12 @@ def test_auto_detect_language_sets_post_refinement_and_extracts_languages(monkey
 
     speech_cfg = state["speech_configs"][0]
     assert speech_cfg.speech_recognition_language is None
-    assert speech_cfg.properties["PostProcessingOption"] == "PostRefinement"
+    assert speech_cfg.region is None
+    assert speech_cfg.endpoint == "wss://centralindia.stt.speech.microsoft.com/speech/universal/v2"
+    assert speech_cfg.properties["LanguageIdMode"] == "Continuous"
+    assert "PostProcessingOption" not in speech_cfg.properties
     assert state["auto_detect_calls"] == 1
+    assert state["auto_detect_languages"] == [["en-IN", "hi-IN", "gu-IN"]]
     assert state["recognizers"][0].auto_detect_source_language_config is not None
     assert state["start_calls"] == 1
     assert state["stop_calls"] == 1
@@ -786,8 +805,9 @@ def test_code_mixed_single_language_detected_honest_reporting_and_errors(monkeyp
         "wss://centralindia.stt.speech.microsoft.com/speech/universal/v2"
     )
 
-    # Open-range auto-detect preserves subscription+region + PostRefinement and omits LanguageIdMode.
-    def _emit_open_range(recognizer):
+    # Automatic detection (language=None) constrains candidates to SUPPORTED_LANGUAGES
+    # via Universal v2 Continuous LID instead of unconstrained open-range detection.
+    def _emit_auto_detected(recognizer):
         import azure.cognitiveservices.speech as real_speechsdk
 
         lang_prop = real_speechsdk.PropertyId.SpeechServiceConnection_AutoDetectSourceLanguageResult
@@ -804,28 +824,32 @@ def test_code_mixed_single_language_detected_honest_reporting_and_errors(monkeyp
         )
         recognizer.session_stopped.emit(SimpleNamespace())
 
-    open_sdk, open_state = _build_code_mixed_and_diarization_fake_sdk(actions=_emit_open_range)
-    monkeypatch.setattr(azure_speech_service, "speechsdk", open_sdk)
-    open_result = azure_speech_service.transcribe_audio("C:/virtual/open.wav", language=None)
-    assert open_result["language"] == "hi-IN"
-    assert open_state["speech_configs"][0].region == "centralindia"
-    assert open_state["speech_configs"][0].endpoint is None
+    auto_sdk, auto_state = _build_code_mixed_and_diarization_fake_sdk(actions=_emit_auto_detected)
+    monkeypatch.setattr(azure_speech_service, "speechsdk", auto_sdk)
+    auto_result = azure_speech_service.transcribe_audio("C:/virtual/auto.wav", language=None)
+    assert auto_result["language"] == "hi-IN"
+    assert auto_state["speech_configs"][0].region is None
+    assert auto_state["speech_configs"][0].endpoint == (
+        "wss://centralindia.stt.speech.microsoft.com/speech/universal/v2"
+    )
     assert (
-        open_state["speech_configs"][0].properties[
-            open_sdk.PropertyId.SpeechServiceResponse_PostProcessingOption
+        auto_sdk.PropertyId.SpeechServiceResponse_PostProcessingOption
+        not in auto_state["speech_configs"][0].properties
+    )
+    assert (
+        auto_state["speech_configs"][0].properties[
+            auto_sdk.PropertyId.SpeechServiceConnection_LanguageIdMode
         ]
-        == "PostRefinement"
+        == "Continuous"
     )
-    assert (
-        open_sdk.PropertyId.SpeechServiceConnection_LanguageIdMode
-        not in open_state["speech_configs"][0].properties
-    )
-    assert open_state["auto_detect_languages"] == [None]
+    assert auto_state["auto_detect_languages"] == [["en-IN", "hi-IN", "gu-IN"]]
 
     unsupported_sdk, _ = _build_code_mixed_and_diarization_fake_sdk(reject_candidate_list=True)
     monkeypatch.setattr(azure_speech_service, "speechsdk", unsupported_sdk)
     with pytest.raises(RuntimeError, match="candidate-list language detection"):
         azure_speech_service.transcribe_audio("C:/virtual/bad.wav", language="hi-en")
+    with pytest.raises(RuntimeError, match="candidate-list language detection"):
+        azure_speech_service.transcribe_audio("C:/virtual/bad.wav", language=None)
 
 
 def test_conversation_transcriber_diarization_collects_speakers_and_guards_network(

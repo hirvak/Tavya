@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import AuthSplitLayout from '../components/layout/AuthSplitLayout';
+import TavyaSplash, { shouldPlayIntroSplash } from '../components/layout/TavyaSplash';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import { useAuth } from '../context/AuthContext';
@@ -68,6 +69,11 @@ export default function Login() {
   const [fieldErrors, setFieldErrors] = useState({ email: '', password: '' });
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [heroReady, setHeroReady] = useState(() => !shouldPlayIntroSplash());
+
+  const handleRevealHero = useCallback(() => {
+    setHeroReady(true);
+  }, []);
 
   useEffect(() => {
     if (registeredEmail) {
@@ -137,7 +143,9 @@ export default function Login() {
   };
 
   return (
-    <AuthSplitLayout>
+    <>
+      <TavyaSplash onRevealHero={handleRevealHero} />
+      <AuthSplitLayout animateHero={heroReady}>
       <div className="space-y-6">
         <div className="space-y-1.5">
           <h2 className="type-page-title text-ink">
@@ -248,7 +256,7 @@ export default function Login() {
         </form>
 
         <p className="text-center text-sm text-ink-secondary">
-          New to VoiceNote?{' '}
+          New to Tavya?{' '}
           <Link
             to="/register"
             className="font-medium text-accent hover:text-accent-hover underline underline-offset-2"
@@ -258,5 +266,6 @@ export default function Login() {
         </p>
       </div>
     </AuthSplitLayout>
+    </>
   );
 }

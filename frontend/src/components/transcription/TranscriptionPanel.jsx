@@ -88,18 +88,25 @@ async function extractBlobApiError(err, fallback) {
   return fallback;
 }
 
-function readDefaultLanguagePref() {
+const VALID_LANGUAGE_VALUES = new Set(
+  TRANSCRIPTION_LANGUAGE_OPTIONS.map((opt) => opt.value).filter(Boolean)
+);
+
+function readDefaultLanguagePref(suggestedLanguage = '') {
   try {
-    return localStorage.getItem('voicenote_default_language') || '';
+    const saved = localStorage.getItem('voicenote_default_language') || '';
+    if (saved) return saved;
   } catch {
-    return '';
+    // Ignore storage read errors and fall back cleanly
   }
+  return VALID_LANGUAGE_VALUES.has(suggestedLanguage) ? suggestedLanguage : '';
 }
 
 export default function TranscriptionPanel({
   recording = null,
   recordingId,
   recordingTitle = '',
+  suggestedLanguage = '',
   transcriptionState = null,
   activeSegmentId = null,
   highlightedSegmentId = null,
@@ -111,7 +118,9 @@ export default function TranscriptionPanel({
 }) {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const [selectedLanguage, setSelectedLanguage] = useState(readDefaultLanguagePref);
+  const [selectedLanguage, setSelectedLanguage] = useState(() =>
+    readDefaultLanguagePref(suggestedLanguage)
+  );
   const [enableDiarization, setEnableDiarization] = useState(false);
   const [inspectorTab, setInspectorTab] = useState('notes');
   const [selectedIds, setSelectedIds] = useState([]);
@@ -167,6 +176,7 @@ export default function TranscriptionPanel({
 
   // Reset segment selection, search, and modals when switching recordings
   useEffect(() => {
+    setSelectedLanguage(readDefaultLanguagePref(suggestedLanguage));
     setEnableDiarization(false);
     setSelectedIds([]);
     setNoteModalMode(null);
@@ -177,7 +187,7 @@ export default function TranscriptionPanel({
     setFollowAudio(true);
     setTranscriptSearchQuery('');
     setActiveMatchIdx(0);
-  }, [recordingId]);
+  }, [recordingId, suggestedLanguage]);
 
   const trimmedSearchQuery = transcriptSearchQuery.trim();
 

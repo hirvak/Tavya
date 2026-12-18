@@ -1,23 +1,21 @@
-import { AudioLines, Mic, Moon, Sparkles, Sun, Users } from 'lucide-react';
+import { Mic, Moon, Sparkles, Sun, Users } from 'lucide-react';
 import { useTheme } from '../../hooks/useTheme';
 import BrandMark from './BrandMark';
 
 const HERO_WAVE_BARS = [
-  { x: 6, y: 24, h: 20, tone: 'shell-muted' },
-  { x: 20, y: 16, h: 36, tone: 'mint' },
-  { x: 34, y: 8, h: 52, tone: 'shell-ink' },
-  { x: 48, y: 20, h: 28, tone: 'mint' },
-  { x: 62, y: 4, h: 60, tone: 'shell-ink' },
-  { x: 76, y: 14, h: 40, tone: 'mint' },
-  { x: 90, y: 22, h: 24, tone: 'shell-muted' },
-  { x: 104, y: 10, h: 48, tone: 'mint' },
-  { x: 118, y: 18, h: 32, tone: 'shell-ink' },
-  { x: 132, y: 6, h: 56, tone: 'mint' },
-  { x: 146, y: 20, h: 28, tone: 'shell-muted' },
-  { x: 160, y: 12, h: 44, tone: 'shell-ink' },
-  { x: 174, y: 24, h: 20, tone: 'mint' },
-  { x: 188, y: 16, h: 36, tone: 'shell-ink' },
-  { x: 202, y: 26, h: 16, tone: 'shell-muted' },
+  { height: 12, delay: 0, accent: false },
+  { height: 22, delay: 140, accent: true },
+  { height: 30, delay: 280, accent: false },
+  { height: 18, delay: 420, accent: true },
+  { height: 34, delay: 560, accent: true },
+  { height: 24, delay: 700, accent: false },
+  { height: 38, delay: 840, accent: true },
+  { height: 26, delay: 980, accent: false },
+  { height: 18, delay: 1120, accent: true },
+  { height: 32, delay: 1260, accent: false },
+  { height: 20, delay: 1400, accent: true },
+  { height: 28, delay: 1540, accent: false },
+  { height: 14, delay: 1680, accent: true },
 ];
 
 const HERO_HIGHLIGHTS = [
@@ -41,7 +39,7 @@ const HERO_HIGHLIGHTS = [
 /**
  * Full-height deep gradient hero + floating form container for Login and Register.
  */
-export default function AuthSplitLayout({ children }) {
+export default function AuthSplitLayout({ children, animateHero = true }) {
   const { isDark, toggleTheme } = useTheme();
 
   return (
@@ -55,7 +53,7 @@ export default function AuthSplitLayout({ children }) {
         />
 
         <div className="relative flex items-center justify-between gap-4">
-          <BrandMark size="lg" tone="stage" />
+          <BrandMark size="lg" tone="stage" showTagline />
           <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-stage-active border border-stage-border type-pill text-mint">
             <span className="w-1.5 h-1.5 rounded-full bg-mint" aria-hidden="true" />
             English · Hindi · Gujarati
@@ -63,38 +61,36 @@ export default function AuthSplitLayout({ children }) {
         </div>
 
         <div className="relative max-w-xl space-y-6 my-auto py-8">
-          {/* Subtle animated studio waveform */}
-          <div className="inline-flex items-center gap-3 px-3.5 py-2.5 rounded-2xl bg-stage-card/85 border border-stage-border">
-            <span className="w-8 h-8 rounded-xl bg-stage-active border border-stage-border text-mint flex items-center justify-center shrink-0">
-              <AudioLines size={16} strokeWidth={1.85} aria-hidden="true" />
-            </span>
-            <svg
-              viewBox="0 0 214 68"
-              fill="none"
-              className="w-44 h-11"
-              aria-hidden="true"
-            >
-              {HERO_WAVE_BARS.map((bar, idx) => (
-                <rect
-                  key={bar.x}
-                  x={bar.x}
-                  y={bar.y}
-                  width="5"
-                  height={bar.h}
-                  rx="2.5"
-                  fill={`var(--color-${bar.tone === 'shell-ink' ? 'stage-ink' : 'stage-muted'})`}
-                  fillOpacity={bar.tone === 'shell-muted' ? 0.55 : 0.94}
-                  className="motion-safe:animate-pulse"
-                  style={{
-                    animationDelay: `${(idx % 5) * 180}ms`,
-                    animationDuration: '2.4s',
-                  }}
-                />
-              ))}
-            </svg>
+          {/* Minimal animated audio visualizer (no enclosing card or background) */}
+          <div
+            className={[
+              'flex items-center gap-2 h-10',
+              animateHero ? 'animate-hero-enter' : 'opacity-0',
+            ].join(' ')}
+            aria-hidden="true"
+          >
+            {HERO_WAVE_BARS.map((bar, idx) => (
+              <span
+                key={idx}
+                className={[
+                  'w-[3px] rounded-full animate-tavya-wave',
+                  bar.accent ? 'bg-mint' : 'bg-stage-ink/70',
+                ].join(' ')}
+                style={{
+                  height: `${bar.height}px`,
+                  animationDelay: `${bar.delay}ms`,
+                }}
+              />
+            ))}
           </div>
 
-          <div className="space-y-3.5">
+          <div
+            className={[
+              'space-y-3.5',
+              animateHero ? 'animate-hero-enter' : 'opacity-0',
+            ].join(' ')}
+            style={animateHero ? { animationDelay: '70ms' } : undefined}
+          >
             <h1 className="type-display text-stage-ink">
               Turn spoken ideas into{' '}
               <em className="italic text-mint">structured</em>{' '}
@@ -107,12 +103,20 @@ export default function AuthSplitLayout({ children }) {
           </div>
 
           <div className="grid grid-cols-3 gap-3 pt-2">
-            {HERO_HIGHLIGHTS.map((item) => {
+            {HERO_HIGHLIGHTS.map((item, idx) => {
               const Icon = item.icon;
               return (
                 <div
                   key={item.title}
-                  className="rounded-xl bg-stage-card/80 border border-stage-border p-3 space-y-1.5"
+                  className={[
+                    'rounded-xl bg-stage-card/80 border border-stage-border p-3 space-y-1.5',
+                    animateHero ? 'animate-hero-enter' : 'opacity-0',
+                  ].join(' ')}
+                  style={
+                    animateHero
+                      ? { animationDelay: `${140 + idx * 70}ms` }
+                      : undefined
+                  }
                 >
                   <Icon
                     size={15}
@@ -133,7 +137,7 @@ export default function AuthSplitLayout({ children }) {
         </div>
 
         <p className="relative type-eyebrow text-stage-muted">
-          VoiceNote Studio · Knowledge Workspace
+          Tavya · Knowledge Workspace
         </p>
       </div>
 
@@ -157,7 +161,7 @@ export default function AuthSplitLayout({ children }) {
         {/* Mobile dark gradient hero strip */}
         <div className="lg:hidden stage-surface w-full max-w-[440px] rounded-[20px] p-5 mb-5 bg-stage bg-[image:var(--gradient-feature)] border border-stage-border text-stage-ink shadow-[var(--shadow-card)] space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <BrandMark size="md" tone="stage" />
+            <BrandMark size="md" tone="stage" showTagline />
             <button
               type="button"
               onClick={toggleTheme}
@@ -185,7 +189,7 @@ export default function AuthSplitLayout({ children }) {
         </div>
 
         {/* Floating white/surface auth form card */}
-        <div className="w-full max-w-[440px] bg-surface border border-border rounded-[20px] p-6 sm:p-8 shadow-[var(--shadow-overlay)] animate-studio-fade">
+        <div className="w-full max-w-[440px] bg-surface border border-border rounded-[20px] p-6 sm:p-8 shadow-[var(--shadow-overlay)]">
           {children}
         </div>
       </div>

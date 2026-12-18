@@ -170,7 +170,7 @@ export default function AdminDashboard() {
             Admin Overview
           </h1>
           <p className="type-body-sm text-ink-secondary max-w-2xl">
-            Aggregate account and platform metrics across VoiceNote. Private user
+            Aggregate account and platform metrics across Tavya. Private user
             notes, recordings, and transcripts remain strictly isolated.
           </p>
         </div>

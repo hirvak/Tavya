@@ -29,10 +29,10 @@ const SPECIMEN_ROLES = [
     role: 'brand',
     className: 'type-brand text-ink',
     meta: 'Fraunces 600 · 20/24 · -0.01em',
-    rule: 'Sidebar / header VoiceNote logo wordmark only.',
-    sampleEn: 'VoiceNote',
-    sampleHi: 'वॉइसनोट',
-    sampleGu: 'વૉઇસનોટ',
+    rule: 'Sidebar / header Tavya logo wordmark only.',
+    sampleEn: 'Tavya',
+    sampleHi: 'तव्या',
+    sampleGu: 'તવ્યા',
   },
   {
     role: 'empty-title',
@@ -174,7 +174,7 @@ export default function TypographySpecimen() {
               Development Only · Type Specimen
             </p>
             <h1 className="type-page-title text-ink">
-              VoiceNote Typography System
+              Tavya Typography System
             </h1>
             <p className="type-body-sm text-ink-secondary max-w-2xl">
               Strict Inter, Fraunces (600 only), and JetBrains Mono (400 only)

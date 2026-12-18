@@ -1,4 +1,5 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import BrandMark from '../components/layout/BrandMark';
 import Skeleton from '../components/ui/Skeleton';
 import { useAuth } from '../context/AuthContext';
 
@@ -14,6 +15,7 @@ export default function ProtectedRoute() {
         aria-label="Checking authentication"
       >
         <div className="w-full max-w-sm bg-surface border border-border rounded-[16px] p-6 shadow-[var(--shadow-card)] space-y-4">
+          <BrandMark size="sm" tone="surface" />
           <Skeleton className="h-6 w-36" />
           <Skeleton className="h-4 w-full" />
           <Skeleton className="h-4 w-2/3" />

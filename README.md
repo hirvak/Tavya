@@ -1,6 +1,8 @@
-# VoiceNote
+# Tavya
 
-**An AI-powered speech productivity and knowledge workspace combining audio recording, multilingual transcription, neural text-to-speech, translation, structured note-taking, semantic vector retrieval, RAG Q&A, and action-item tracking.**
+**Text. Audio. Voice. You. Ask.**
+
+An AI-powered speech productivity and knowledge workspace combining audio recording, multilingual transcription, neural text-to-speech, translation, structured note-taking, semantic vector retrieval, RAG Q&A, and action-item tracking.
 
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.165.1-009688?logo=fastapi&logoColor=white)
@@ -30,7 +32,7 @@
 
 ## 1. Project Overview
 
-**VoiceNote** is a full-stack audio, transcription, and AI knowledge workspace built with React, FastAPI, PostgreSQL (`pgvector`), and Azure AI services. It brings spoken audio, timestamped multilingual transcripts, structured notes, AI study/productivity tools, semantic search, and persistent action items into one unified workflow.
+**Tavya** is a full-stack audio, transcription, and AI knowledge workspace built with React, FastAPI, PostgreSQL (`pgvector`), and Azure AI services. It brings spoken audio, timestamped multilingual transcripts, structured notes, AI study/productivity tools, semantic search, and persistent action items into one unified workflow.
 
 ### Problem It Solves
 Spoken meetings, lectures, and voice memos are difficult to skim, search, revise, and turn into trackable work. Switching between separate voice recorders, external transcription websites, translation apps, and note editors fragments context and strips timestamps away from the original audio.
@@ -44,7 +46,7 @@ Spoken meetings, lectures, and voice memos are difficult to skim, search, revise
 
 ## 2. Complete Technology Stack
 
-| Layer | Technologies & Libraries | Role in VoiceNote |
+| Layer | Technologies & Libraries | Role in Tavya |
 | --- | --- | --- |
 | **Frontend** | React `^19.0.0`, Vite `^6.2.0` (`6.4.6`), Tailwind CSS `^4.0.9`, React Router `^7.1.5`, Axios `^1.7.9`, Lucide React `^0.475.0` | Studio Paper UI (light & dark themes), protected/public-only routing, Axios JWT & 401 interceptors, MediaRecorder capture, interactive AI study tools & Action Items UI |
 | **Backend** | Python `3.13`, FastAPI `0.165.1`, Uvicorn `0.55.0`, SQLAlchemy `2.1.9`, Alembic `1.20.1`, Pydantic `2.14.4`, `pydantic-settings==2.16.4` | REST APIs, ORM models, request/response validation, schema migrations, and settings management |
@@ -80,7 +82,7 @@ Spoken meetings, lectures, and voice memos are difficult to skim, search, revise
 
 ## 4. System Architecture
 
-VoiceNote separates low-latency API requests, asynchronous audio transcoding/speech recognition, and AI embedding/retrieval workflows:
+Tavya separates low-latency API requests, asynchronous audio transcoding/speech recognition, and AI embedding/retrieval workflows:
 
 1. **Client (`React + Vite`):** Communicates over Axios with `Authorization: Bearer <token>` headers and `401` session-expiration handling. Polls active transcriptions every 3 seconds and renders structured AI notes (`JSONB`), interactive flashcards/quizzes, and action items using the Studio Paper design system.
 2. **API Server (`FastAPI`):** Validates payloads with Pydantic v2, enforces per-user `user_id` queries, streams stored audio blobs safely, exposes AI Workspace/Action Items/RAG/Semantic Search endpoints, and triggers synchronous `index_note()` on note create/update and `index_transcript()` on segment edits.
@@ -108,7 +110,7 @@ flowchart LR
 
 ## 5. Database Structure
 
-VoiceNote currently manages **9 PostgreSQL tables** across **9 Alembic revisions** (`13d0192e2e1e` through `6e04918be66b`):
+Tavya currently manages **9 PostgreSQL tables** across **9 Alembic revisions** (`13d0192e2e1e` through `6e04918be66b`):
 
 - **`users`**: Account credentials (`name`, unique `email`, Argon2 `password_hash`, `created_at`). Cascades deletes to owned notes, recordings, tags, and action items.
 - **`recordings`**: Audio metadata (`user_id`, `title`, `file_path`, `duration >= 0`, `source IN ('uploaded', 'recorded', 'tts')`, `created_at`).

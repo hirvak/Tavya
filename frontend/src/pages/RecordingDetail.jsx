@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -86,8 +86,13 @@ function findActiveSegmentId(segments, currentTimeSec, fallbackSegmentId = null)
 export default function RecordingDetail() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const suggestedLanguage =
+    typeof location.state?.suggestedLanguage === 'string'
+      ? location.state.suggestedLanguage
+      : '';
 
   const numericId = Number(id);
 
@@ -912,6 +917,7 @@ export default function RecordingDetail() {
         recording={recording}
         recordingId={recording.id}
         recordingTitle={recording.title}
+        suggestedLanguage={suggestedLanguage}
         transcriptionState={transcriptionState}
         activeSegmentId={activeSegmentId}
         highlightedSegmentId={parsedTargetSegmentId}

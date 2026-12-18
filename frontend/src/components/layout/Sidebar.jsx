@@ -174,7 +174,7 @@ export default function Sidebar({
         <NavLink
           to="/"
           onClick={onNavigate}
-          aria-label="VoiceNote home"
+          aria-label="Tavya home"
           className="rounded-lg inline-flex items-center"
         >
           <BrandMark showLabel tone="shell" />
@@ -249,7 +249,7 @@ export default function Sidebar({
 
         <div className="rounded-xl bg-shell-card border border-shell-border flex items-center gap-2 px-2.5 py-2">
           <div className="w-8 h-8 rounded-full bg-shell-active text-shell-indicator border border-shell-border type-label flex items-center justify-center shrink-0">
-            {initials || 'VN'}
+            {initials || 'TV'}
           </div>
 
           <div className="flex-1 min-w-0">

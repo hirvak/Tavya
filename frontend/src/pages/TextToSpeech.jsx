@@ -828,7 +828,11 @@ export default function TextToSpeech() {
               size="md"
               rightIcon={ArrowRight}
               onClick={() =>
-                navigate(`/recordings/${generatedResult.recording.id}`)
+                navigate(`/recordings/${generatedResult.recording.id}`, {
+                  state: generatedResult.voice?.locale
+                    ? { suggestedLanguage: generatedResult.voice.locale }
+                    : undefined,
+                })
               }
             >
               Open Recording

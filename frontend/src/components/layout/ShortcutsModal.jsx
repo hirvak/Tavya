@@ -59,7 +59,7 @@ export default function ShortcutsModal({ isOpen, onClose }) {
       isOpen={isOpen}
       onClose={onClose}
       title="Keyboard Shortcuts"
-      description="Quick keys for navigating VoiceNote and controlling audio playback."
+      description="Quick keys for navigating Tavya and controlling audio playback."
       maxWidthClass="max-w-xl"
     >
       <div className="space-y-5">

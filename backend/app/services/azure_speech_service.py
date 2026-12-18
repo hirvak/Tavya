@@ -19,6 +19,58 @@ TICKS_PER_SECOND = 10_000_000
 RECOGNITION_TIMEOUT_SECONDS = 300
 
 
+def _build_continuous_lid_speech_inputs(
+    audio_file_path: str,
+    candidate_languages: list[str],
+    *,
+    fallback_language: str | None,
+    is_code_mixed: bool,
+) -> tuple[object, object, object, str | None, bool]:
+    """
+    Construct Universal v2 SpeechConfig + AudioConfig + candidate-constrained
+    Continuous LID AutoDetectSourceLanguageConfig.
+
+    Open-range AutoDetectSourceLanguageConfig() is intended only for synthesis
+    and multilingual translation; standard STT requires explicit candidate
+    locales so unrelated global scripts (e.g., Arabic on Gujarati speech) are
+    never evaluated.
+    """
+    # Azure Speech Continuous LID requires SpeechConfig(endpoint=..., subscription=...)
+    # using the universal v2 endpoint, without mixing region= or PostRefinement.
+    v2_endpoint = (
+        f"wss://{settings.AZURE_SPEECH_REGION}.stt.speech.microsoft.com"
+        "/speech/universal/v2"
+    )
+    speech_config = speechsdk.SpeechConfig(
+        endpoint=v2_endpoint,
+        subscription=settings.AZURE_SPEECH_KEY,
+    )
+    audio_config = speechsdk.AudioConfig(filename=str(audio_file_path))
+
+    lang_id_mode_prop = getattr(
+        speechsdk.PropertyId,
+        "SpeechServiceConnection_LanguageIdMode",
+        None,
+    )
+    if lang_id_mode_prop is None:
+        raise RuntimeError(
+            "Installed Azure Speech SDK does not support LanguageIdMode."
+        )
+    speech_config.set_property(lang_id_mode_prop, "Continuous")
+
+    try:
+        auto_detect_config = speechsdk.languageconfig.AutoDetectSourceLanguageConfig(
+            languages=list(candidate_languages),
+        )
+    except TypeError as exc:
+        raise RuntimeError(
+            "Azure Speech SDK does not support candidate-list language detection "
+            "in the current configuration."
+        ) from exc
+
+    return speech_config, audio_config, auto_detect_config, fallback_language, is_code_mixed
+
+
 def _configure_speech_inputs(
     audio_file_path: str,
     language: str | None,
@@ -54,54 +106,21 @@ def _configure_speech_inputs(
         return speech_config, audio_config, None, normalized_language, False
 
     if normalized_language in CODE_MIXED_LANGUAGE_CANDIDATES:
-        # Azure Speech Continuous LID requires SpeechConfig(endpoint=..., subscription=...)
-        # using the universal v2 endpoint, without mixing region= or PostRefinement.
-        v2_endpoint = (
-            f"wss://{settings.AZURE_SPEECH_REGION}.stt.speech.microsoft.com"
-            "/speech/universal/v2"
+        return _build_continuous_lid_speech_inputs(
+            audio_file_path,
+            CODE_MIXED_LANGUAGE_CANDIDATES[normalized_language],
+            fallback_language=normalized_language,
+            is_code_mixed=True,
         )
-        speech_config = speechsdk.SpeechConfig(
-            endpoint=v2_endpoint,
-            subscription=settings.AZURE_SPEECH_KEY,
-        )
-        audio_config = speechsdk.AudioConfig(filename=str(audio_file_path))
 
-        lang_id_mode_prop = getattr(
-            speechsdk.PropertyId,
-            "SpeechServiceConnection_LanguageIdMode",
-            None,
-        )
-        if lang_id_mode_prop is None:
-            raise RuntimeError(
-                "Installed Azure Speech SDK does not support LanguageIdMode."
-            )
-        speech_config.set_property(lang_id_mode_prop, "Continuous")
-
-        candidates = CODE_MIXED_LANGUAGE_CANDIDATES[normalized_language]
-        try:
-            auto_detect_config = speechsdk.languageconfig.AutoDetectSourceLanguageConfig(
-                languages=candidates,
-            )
-        except TypeError as exc:
-            raise RuntimeError(
-                "Azure Speech SDK does not support candidate-list language detection "
-                "in the current configuration."
-            ) from exc
-
-        return speech_config, audio_config, auto_detect_config, normalized_language, True
-
-    # Open-range automatic language detection (language is None) uses PostRefinement.
-    speech_config = speechsdk.SpeechConfig(
-        subscription=settings.AZURE_SPEECH_KEY,
-        region=settings.AZURE_SPEECH_REGION,
+    # Automatic detection (language is None) uses Continuous LID constrained
+    # strictly to VoiceNote/Tavya supported languages across the universal v2 endpoint.
+    return _build_continuous_lid_speech_inputs(
+        audio_file_path,
+        SUPPORTED_LANGUAGES,
+        fallback_language=None,
+        is_code_mixed=False,
     )
-    audio_config = speechsdk.AudioConfig(filename=str(audio_file_path))
-    speech_config.set_property(
-        speechsdk.PropertyId.SpeechServiceResponse_PostProcessingOption,
-        "PostRefinement",
-    )
-    auto_detect_config = speechsdk.languageconfig.AutoDetectSourceLanguageConfig()
-    return speech_config, audio_config, auto_detect_config, None, False
 
 
 def _normalize_speaker_id(raw_speaker_id: object) -> str | None:

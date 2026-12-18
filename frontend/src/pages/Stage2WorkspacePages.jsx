@@ -554,7 +554,7 @@ export function SettingsPlaceholder() {
               </h2>
               <p className="text-xs sm:text-sm text-ink-secondary">
                 Your audio recordings, transcripts, and notes live on the
-                VoiceNote server under your account. Only UI preferences
+                Tavya server under your account. Only UI preferences
                 (theme, palette, motion, sound, sidebar layout, language
                 defaults) and your session token are stored locally.
               </p>

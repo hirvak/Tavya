@@ -207,8 +207,8 @@ export default function AudioRecorder() {
       .replace(/[:.]/g, '-')
       .slice(0, 19);
     const filename = recording.extension
-      ? `voicenote-${timestamp}.${recording.extension}`
-      : `voicenote-${timestamp}`;
+      ? `tavya-${timestamp}.${recording.extension}`
+      : `tavya-${timestamp}`;
 
     const anchor = document.createElement('a');
     anchor.href = recording.url;
@@ -410,7 +410,7 @@ export default function AudioRecorder() {
       .toISOString()
       .replace(/[:.]/g, '-')
       .slice(0, 19);
-    const filename = `voicenote-${timestamp}.${extension}`;
+    const filename = `tavya-${timestamp}.${extension}`;
     const audioFile = new File([recording.blob], filename, {
       type: recording.mimeType || recording.blob.type,
     });

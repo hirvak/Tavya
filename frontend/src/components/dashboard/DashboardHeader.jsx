@@ -34,7 +34,7 @@ export default function DashboardHeader({
           {getTimeGreeting()}, {displayName}
         </h1>
         <p className="type-body-sm text-ink-secondary max-w-xl">
-          Overview of your voice studio, completed transcripts, and open action items.
+          Overview of your Tavya workspace, completed transcripts, and open action items.
         </p>
       </div>
 
