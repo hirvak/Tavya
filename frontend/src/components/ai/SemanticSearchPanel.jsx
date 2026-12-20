@@ -12,6 +12,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { fetchAiSettings, isAiLockedError } from '../../api/aiConfig';
 import { extractAiApiError, isAiRequestCanceled } from '../../api/aiWorkspace';
 import {
   DEFAULT_SEMANTIC_LIMIT,
@@ -91,6 +92,7 @@ function HighlightedQueryTerms({ text, query }) {
 export default function SemanticSearchPanel({
   notesById = new Map(),
   recordingsById = new Map(),
+  onAiLocked,
 }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
@@ -162,6 +164,9 @@ export default function SemanticSearchPanel({
       if (isAiRequestCanceled(err) || controller.signal.aborted) return;
       if (requestIdRef.current !== currentId) return;
       if (err?.response?.status === 401) return;
+      if (isAiLockedError(err)) {
+        onAiLocked?.(err?.response?.data?.detail);
+      }
 
       setApiError(
         extractAiApiError(

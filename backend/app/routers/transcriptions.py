@@ -1,4 +1,5 @@
 
+from datetime import datetime, timezone
 import logging
 import re
 
@@ -36,11 +37,19 @@ from app.schemas.ai_summary import (
 
 from app.services.ai_summary_service import generate_summary
 
+from app.services.ai_config_service import (
+    handle_runtime_byok_failure,
+    resolve_custom_openai_config_if_enabled,
+)
 from app.services.ai_errors import (
     AIProviderResponseError,
     AIProviderUnavailableError,
     AIProviderTimeoutError,
+    AIWorkspaceLockedError,
+    UserAIConfigError,
+    sanitize_indexing_error,
 )
+from app.services.azure_openai_service import use_openai_config
 
 from app.schemas.ai_notes import (
     AINoteRequest,
@@ -248,6 +257,10 @@ def retry_transcription(
     transcription.completed_chunks = 0
     transcription.last_completed_chunk = None
     transcription.heartbeat_at = None
+    transcription.indexing_status = None
+    transcription.indexing_error = None
+    transcription.indexing_attempts = 0
+    transcription.indexed_at = None
 
     db.commit()
 
@@ -707,28 +720,59 @@ def create_ai_summary(
             detail="Transcript contains no text to summarize.",
         )
 
+    custom_config = None
     try:
-        return generate_summary(
-            transcript=transcript,
-            language=request.language,
+        custom_config = resolve_custom_openai_config_if_enabled(
+            db,
+            current_user.id,
         )
+        with use_openai_config(custom_config):
+            return generate_summary(
+                transcript=transcript,
+                language=request.language,
+            )
+
+    except AIWorkspaceLockedError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail=str(exc),
+        ) from exc
+
+    except UserAIConfigError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
 
     except AIProviderTimeoutError as exc:
         raise HTTPException(
             status_code=504,
-            detail="AI service request timed out.",
+            detail=(
+                str(exc)
+                if custom_config is not None
+                else "AI service request timed out."
+            ),
         ) from exc
 
     except AIProviderUnavailableError as exc:
         raise HTTPException(
             status_code=503,
-            detail="AI service is temporarily unavailable.",
+            detail=(
+                str(exc)
+                if custom_config is not None
+                else "AI service is temporarily unavailable."
+            ),
         ) from exc
 
     except AIProviderResponseError as exc:
+        handle_runtime_byok_failure(db, current_user.id, exc)
         raise HTTPException(
             status_code=502,
-            detail="Unable to generate the AI response.",
+            detail=(
+                str(exc)
+                if custom_config is not None
+                else "Unable to generate the AI response."
+            ),
         ) from exc
 
     except ValueError as exc:
@@ -793,28 +837,59 @@ def create_ai_notes(
             detail="Transcription contains no text.",
         )
 
+    custom_config = None
     try:
-        return generate_ai_notes(
-            transcript=transcript,
-            request=request,
+        custom_config = resolve_custom_openai_config_if_enabled(
+            db,
+            current_user.id,
         )
+        with use_openai_config(custom_config):
+            return generate_ai_notes(
+                transcript=transcript,
+                request=request,
+            )
+
+    except AIWorkspaceLockedError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail=str(exc),
+        ) from exc
+
+    except UserAIConfigError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
 
     except AIProviderTimeoutError as exc:
         raise HTTPException(
             status_code=504,
-            detail="AI service request timed out.",
+            detail=(
+                str(exc)
+                if custom_config is not None
+                else "AI service request timed out."
+            ),
         ) from exc
 
     except AIProviderUnavailableError as exc:
         raise HTTPException(
             status_code=503,
-            detail="AI service is temporarily unavailable.",
+            detail=(
+                str(exc)
+                if custom_config is not None
+                else "AI service is temporarily unavailable."
+            ),
         ) from exc
 
     except AIProviderResponseError as exc:
+        handle_runtime_byok_failure(db, current_user.id, exc)
         raise HTTPException(
             status_code=502,
-            detail="Unable to generate the AI response.",
+            detail=(
+                str(exc)
+                if custom_config is not None
+                else "Unable to generate the AI response."
+            ),
         ) from exc
 
     except ValueError as exc:
@@ -828,6 +903,77 @@ def create_ai_notes(
             status_code=503,
             detail="AI service is not properly configured.",
         ) from exc
+
+
+# --------------------------------------------------
+# 8B. RETRY / RE-INDEX COMPLETED TRANSCRIPT KNOWLEDGE
+# --------------------------------------------------
+
+@router.post(
+    "/{recording_id}/transcription/reindex",
+    response_model=TranscriptionResponse,
+    status_code=status.HTTP_200_OK,
+)
+def reindex_recording_transcript(
+    recording_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Explicitly re-index a completed recording transcript using the owner's active AI config."""
+    _, transcription = _get_completed_recording_transcription(
+        db=db,
+        recording_id=recording_id,
+        user_id=current_user.id,
+        incomplete_detail="Only completed transcriptions can be re-indexed.",
+    )
+
+    from app.services.knowledge_service import index_transcript
+
+    try:
+        index_transcript(db, recording_id, current_user.id)
+        transcription.indexing_status = "completed"
+        transcription.indexing_error = None
+        transcription.indexing_attempts = (transcription.indexing_attempts or 0) + 1
+        transcription.indexed_at = datetime.now(timezone.utc)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        failed_tx = (
+            db.query(Transcription)
+            .filter(Transcription.id == transcription.id)
+            .first()
+        )
+        if failed_tx is not None:
+            failed_tx.indexing_status = "failed"
+            failed_tx.indexing_error = sanitize_indexing_error(exc)
+            failed_tx.indexing_attempts = (failed_tx.indexing_attempts or 0) + 1
+            db.commit()
+
+        if isinstance(exc, AIWorkspaceLockedError):
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        if isinstance(exc, UserAIConfigError):
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if isinstance(exc, AIProviderTimeoutError):
+            raise HTTPException(status_code=504, detail=str(exc)) from exc
+        if isinstance(exc, AIProviderResponseError):
+            handle_runtime_byok_failure(db, current_user.id, exc)
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        if isinstance(exc, AIProviderUnavailableError):
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        if isinstance(exc, ValueError):
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=503,
+            detail="Transcript indexing failed.",
+        ) from exc
+
+    updated = (
+        db.query(Transcription)
+        .options(selectinload(Transcription.segments))
+        .filter(Transcription.id == transcription.id)
+        .first()
+    )
+    return updated
 
 
 # --------------------------------------------------

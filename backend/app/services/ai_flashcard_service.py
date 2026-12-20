@@ -9,6 +9,9 @@ from app.services.ai_errors import (
     raise_ai_provider_error,
 )
 from app.services.azure_openai_service import (
+    ResolvedAzureOpenAIConfig,
+    close_openai_client,
+    get_active_openai_config,
     get_azure_openai_client,
 )
 
@@ -57,6 +60,8 @@ def generate_flashcards(
     text: str,
     flashcard_count: int,
     language: str,
+    *,
+    openai_config: ResolvedAzureOpenAIConfig | None = None,
 ) -> dict:
     """
     Generate educational question-and-answer flashcards
@@ -83,7 +88,18 @@ def generate_flashcards(
     if language not in LANGUAGE_NAMES:
         raise ValueError("Unsupported language.")
 
-    client: OpenAI = get_azure_openai_client()
+    active_config = openai_config or get_active_openai_config()
+    error_source = active_config.source if active_config is not None else "default"
+    client: OpenAI = (
+        get_azure_openai_client(openai_config)
+        if openai_config is not None
+        else get_azure_openai_client()
+    )
+    chat_deployment = (
+        active_config.chat_deployment
+        if active_config is not None
+        else settings.AZURE_OPENAI_CHAT_DEPLOYMENT
+    )
 
     selected_language = LANGUAGE_NAMES[language]
 
@@ -107,7 +123,7 @@ def generate_flashcards(
     # Call Azure OpenAI.
     try:
         response = client.responses.create(
-            model=settings.AZURE_OPENAI_CHAT_DEPLOYMENT,
+            model=chat_deployment,
             input=[
                 {
                     "role": "system",
@@ -131,12 +147,15 @@ def generate_flashcards(
             },
         )
     except APIError as exc:
-        raise_ai_provider_error(exc)
+        raise_ai_provider_error(exc, source=error_source)
+    finally:
+        close_openai_client(client)
 
     # Validate provider response.
     if not response.output_text:
         raise AIProviderResponseError(
-            "Azure OpenAI returned an empty flashcards response."
+            "Azure OpenAI returned an empty flashcards response.",
+            source=error_source,
         )
 
     try:

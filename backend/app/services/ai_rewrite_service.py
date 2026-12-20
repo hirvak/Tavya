@@ -9,6 +9,9 @@ from app.services.ai_errors import (
     raise_ai_provider_error,
 )
 from app.services.azure_openai_service import (
+    ResolvedAzureOpenAIConfig,
+    close_openai_client,
+    get_active_openai_config,
     get_azure_openai_client,
 )
 
@@ -72,6 +75,8 @@ def rewrite_text(
     text: str,
     tone: str,
     language: str,
+    *,
+    openai_config: ResolvedAzureOpenAIConfig | None = None,
 ) -> dict:
     """
     Rewrite user-provided text in the requested tone
@@ -95,7 +100,18 @@ def rewrite_text(
     if language not in LANGUAGE_NAMES:
         raise ValueError("Unsupported language.")
 
-    client: OpenAI = get_azure_openai_client()
+    active_config = openai_config or get_active_openai_config()
+    error_source = active_config.source if active_config is not None else "default"
+    client: OpenAI = (
+        get_azure_openai_client(openai_config)
+        if openai_config is not None
+        else get_azure_openai_client()
+    )
+    chat_deployment = (
+        active_config.chat_deployment
+        if active_config is not None
+        else settings.AZURE_OPENAI_CHAT_DEPLOYMENT
+    )
 
     selected_language = LANGUAGE_NAMES[language]
     tone_instruction = TONE_INSTRUCTIONS[tone]
@@ -116,7 +132,7 @@ def rewrite_text(
     # Call Azure OpenAI and convert provider errors.
     try:
         response = client.responses.create(
-            model=settings.AZURE_OPENAI_CHAT_DEPLOYMENT,
+            model=chat_deployment,
             input=[
                 {
                     "role": "system",
@@ -141,12 +157,15 @@ def rewrite_text(
         )
 
     except APIError as exc:
-        raise_ai_provider_error(exc)
+        raise_ai_provider_error(exc, source=error_source)
+    finally:
+        close_openai_client(client)
 
     # Validate provider response.
     if not response.output_text:
         raise AIProviderResponseError(
-            "Azure OpenAI returned an empty rewrite response."
+            "Azure OpenAI returned an empty rewrite response.",
+            source=error_source,
         )
 
     try:
@@ -154,29 +173,34 @@ def rewrite_text(
 
     except json.JSONDecodeError as exc:
         raise AIProviderResponseError(
-            "Azure OpenAI returned invalid rewrite JSON."
+            "Azure OpenAI returned invalid rewrite JSON.",
+            source=error_source,
         ) from exc
 
     if not isinstance(result, dict):
         raise AIProviderResponseError(
-            "Azure OpenAI returned an invalid rewrite response."
+            "Azure OpenAI returned an invalid rewrite response.",
+            source=error_source,
         )
 
     rewritten_text = result.get("rewritten_text")
 
     if not isinstance(rewritten_text, str) or not rewritten_text.strip():
         raise AIProviderResponseError(
-            "Azure OpenAI returned empty rewritten text."
+            "Azure OpenAI returned empty rewritten text.",
+            source=error_source,
         )
 
     if result.get("tone") != tone:
         raise AIProviderResponseError(
-            "AI returned a different tone than requested."
+            "AI returned a different tone than requested.",
+            source=error_source,
         )
 
     if result.get("language") != language:
         raise AIProviderResponseError(
-            "AI returned a different language than requested."
+            "AI returned a different language than requested.",
+            source=error_source,
         )
 
     return {

@@ -9,8 +9,8 @@ from app.services.ai_errors import (
 ENDPOINT = "/ai-workspace/generate"
 
 
-def test_ai_workspace_generate_success(client, authenticated_user, monkeypatch):
-    _, headers = authenticated_user
+def test_ai_workspace_generate_success(client, ai_unlocked_user, monkeypatch):
+    _, headers = ai_unlocked_user
 
     expected_response = AIWorkspaceResponse(
         tool="rewrite",
@@ -80,9 +80,9 @@ def test_ai_workspace_rejects_invalid_input(client, authenticated_user):
 
 
 def test_ai_workspace_handles_invalid_ai_response(
-    client, authenticated_user, monkeypatch
+    client, ai_unlocked_user, monkeypatch
 ):
-    _, headers = authenticated_user
+    _, headers = ai_unlocked_user
 
     def raise_invalid_response(request):
         raise AIProviderResponseError("Invalid AI output.")
@@ -105,9 +105,9 @@ def test_ai_workspace_handles_invalid_ai_response(
 
 
 def test_ai_workspace_handles_provider_unavailable(
-    client, authenticated_user, monkeypatch
+    client, ai_unlocked_user, monkeypatch
 ):
-    _, headers = authenticated_user
+    _, headers = ai_unlocked_user
 
     def raise_unavailable(request):
         raise AIProviderUnavailableError("Provider unavailable.")
@@ -130,9 +130,9 @@ def test_ai_workspace_handles_provider_unavailable(
 
 
 def test_ai_workspace_handles_provider_timeout(
-    client, authenticated_user, monkeypatch
+    client, ai_unlocked_user, monkeypatch
 ):
-    _, headers = authenticated_user
+    _, headers = ai_unlocked_user
 
     def raise_timeout(request):
         raise AIProviderTimeoutError("Provider timed out.")
@@ -155,9 +155,9 @@ def test_ai_workspace_handles_provider_timeout(
 
 
 def test_ai_workspace_handles_missing_provider_configuration(
-    client, authenticated_user, monkeypatch
+    client, ai_unlocked_user, monkeypatch
 ):
-    _, headers = authenticated_user
+    _, headers = ai_unlocked_user
 
     def raise_configuration_error(request):
         raise RuntimeError("Azure OpenAI is not configured.")

@@ -31,6 +31,9 @@ class RAGSource(BaseModel):
     end_sec: float | None = None
 
     similarity: float
+    embedding_compatible: bool = True
+    embedding_provider: str | None = None
+    embedding_model: str | None = None
 
 
 class RAGResponse(BaseModel):
@@ -38,3 +41,5 @@ class RAGResponse(BaseModel):
     answer: str
     sources: list[RAGSource] = Field(default_factory=list)
     total_sources: int
+    needs_reindex: bool = False
+    outdated_chunks_count: int = 0

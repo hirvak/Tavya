@@ -6,6 +6,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    String,
     Text,
     UniqueConstraint,
     func,
@@ -82,6 +83,25 @@ class KnowledgeChunk(Base):
     embedding: Mapped[list[float]] = mapped_column(
         Vector(3072),
         nullable=False,
+    )
+
+    embedding_provider: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="default",
+        server_default="default",
+        index=True,
+    )
+
+    embedding_model: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
+    )
+
+    embedding_profile_hash: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        index=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(

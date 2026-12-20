@@ -9,21 +9,43 @@ from app.core.config import settings
 from app.models.note import Note
 from app.models.recording import Recording
 from app.schemas.action_items import ExtractedActionItem
+from app.services.ai_config_service import resolve_custom_openai_config_if_enabled
 from app.services.ai_errors import raise_ai_provider_error
-from app.services.azure_openai_service import get_azure_openai_client
+from app.services.azure_openai_service import (
+    ResolvedAzureOpenAIConfig,
+    close_openai_client,
+    get_active_openai_config,
+    get_azure_openai_client,
+    use_openai_config,
+)
 
 
 # Maximum number of transcript characters sent in one extraction request.
 TRANSCRIPT_GROUP_SIZE = 3000
 
 
-def extract_action_items(text: str) -> list[dict]:
+def extract_action_items(
+    text: str,
+    *,
+    openai_config: ResolvedAzureOpenAIConfig | None = None,
+) -> list[dict]:
     cleaned_text = text.strip()
 
     if not cleaned_text:
         raise ValueError("Text cannot be empty.")
 
-    client = get_azure_openai_client()
+    active_config = openai_config or get_active_openai_config()
+    error_source = active_config.source if active_config is not None else "default"
+    client = (
+        get_azure_openai_client(openai_config)
+        if openai_config is not None
+        else get_azure_openai_client()
+    )
+    chat_deployment = (
+        active_config.chat_deployment
+        if active_config is not None
+        else settings.AZURE_OPENAI_CHAT_DEPLOYMENT
+    )
 
     system_prompt = """
     You are VoiceNote's action-item extraction assistant.
@@ -66,7 +88,7 @@ def extract_action_items(text: str) -> list[dict]:
 
     try:
         response = client.chat.completions.create(
-            model=settings.AZURE_OPENAI_CHAT_DEPLOYMENT,
+            model=chat_deployment,
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -99,12 +121,14 @@ def extract_action_items(text: str) -> list[dict]:
         ]
 
     except APIError as exc:
-        raise_ai_provider_error(exc)
+        raise_ai_provider_error(exc, source=error_source)
 
     except (json.JSONDecodeError, ValidationError) as exc:
         raise RuntimeError(
             "Azure OpenAI returned invalid action-item data."
         ) from exc
+    finally:
+        close_openai_client(client)
 
 
 def extract_action_items_from_note(
@@ -129,7 +153,9 @@ def extract_action_items_from_note(
     if not note.content or not note.content.strip():
         raise ValueError("Note has no content.")
 
-    items = extract_action_items(text)
+    custom_config = resolve_custom_openai_config_if_enabled(db, user_id)
+    with use_openai_config(custom_config):
+        items = extract_action_items(text)
 
     return [
         {
@@ -206,30 +232,32 @@ def extract_action_items_from_recording(
         raise ValueError("No transcript segments found.")
 
     groups = group_transcript_segments(segments)
+    custom_config = resolve_custom_openai_config_if_enabled(db, user_id)
 
     results = []
 
-    for group in groups:
-        combined_text = "\n".join(
-            segment.text.strip()
-            for segment in group
-            if segment.text and segment.text.strip()
-        )
+    with use_openai_config(custom_config):
+        for group in groups:
+            combined_text = "\n".join(
+                segment.text.strip()
+                for segment in group
+                if segment.text and segment.text.strip()
+            )
 
-        items = extract_action_items(combined_text)
+            items = extract_action_items(combined_text)
 
-        group_start = group[0].start_sec
-        group_end = group[-1].end_sec
+            group_start = group[0].start_sec
+            group_end = group[-1].end_sec
 
-        for item in items:
-            results.append({
-                **item,
-                "source_type": "recording",
-                "note_id": None,
-                "recording_id": recording.id,
-                "recording_title": recording.title,
-                "start_sec": group_start,
-                "end_sec": group_end,
-            })
+            for item in items:
+                results.append({
+                    **item,
+                    "source_type": "recording",
+                    "note_id": None,
+                    "recording_id": recording.id,
+                    "recording_title": recording.title,
+                    "start_sec": group_start,
+                    "end_sec": group_end,
+                })
 
     return results

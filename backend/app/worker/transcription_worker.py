@@ -2,6 +2,7 @@
 import hashlib
 import logging
 import shutil
+import signal
 import threading
 import time
 
@@ -42,6 +43,14 @@ _SAFE_FFMPEG_VALUE_ERRORS = frozenset({
     "Unable to convert this audio file.",
     "Audio conversion timed out.",
 })
+
+_shutdown_requested = threading.Event()
+
+
+def _handle_shutdown_signal(signum, _frame):
+    """Mark shutdown requested on SIGINT/SIGTERM so active jobs pause safely."""
+    logger.info("Shutdown signal %s received; stopping worker gracefully.", signum)
+    _shutdown_requested.set()
 
 
 class _MissingSourceAudioError(FileNotFoundError):
@@ -351,9 +360,18 @@ def _format_chunk_speaker_label(
 
 
 def _index_completed_transcript(recording_id: int):
-    """Index a completed transcript independently of completion persistence."""
+    """
+    Index a completed transcript independently of completion persistence.
+
+    Uses the recording owner's active AI credentials via index_transcript(db, recording_id, user_id),
+    persists indexing_status/attempts/error safely, and never falls back to Tavya default on BYOK failure.
+    """
+    from app.services.ai_config_service import handle_runtime_byok_failure
+    from app.services.ai_errors import sanitize_indexing_error
+    from app.services.knowledge_service import index_transcript
 
     db = SessionLocal()
+    user_id: int | None = None
 
     try:
         user_id = (
@@ -367,24 +385,102 @@ def _index_completed_transcript(recording_id: int):
                 f"Could not find owner for recording {recording_id}"
             )
 
-        from app.services.knowledge_service import index_transcript
-
         index_transcript(db, recording_id, user_id)
+
+        transcription = (
+            db.query(Transcription)
+            .filter(Transcription.recording_id == recording_id)
+            .first()
+        )
+        if transcription is not None:
+            transcription.indexing_status = "completed"
+            transcription.indexing_error = None
+            transcription.indexing_attempts = (
+                transcription.indexing_attempts or 0
+            ) + 1
+            transcription.indexed_at = datetime.now(timezone.utc)
+            db.commit()
 
         logger.info(
             "Successfully indexed transcript for recording %s",
             recording_id,
         )
 
-    except Exception:
+    except Exception as exc:
         db.rollback()
+        if user_id is not None:
+            handle_runtime_byok_failure(db, user_id, exc)
         logger.exception(
             "Transcript indexing failed for recording %s",
             recording_id,
         )
+        try:
+            transcription = (
+                db.query(Transcription)
+                .filter(Transcription.recording_id == recording_id)
+                .first()
+            )
+            if transcription is not None:
+                transcription.indexing_status = "failed"
+                transcription.indexing_error = sanitize_indexing_error(exc)
+                transcription.indexing_attempts = (
+                    transcription.indexing_attempts or 0
+                ) + 1
+                db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception(
+                "Unable to persist indexing failure metadata for recording %s",
+                recording_id,
+            )
 
     finally:
         db.close()
+
+
+def retry_failed_transcript_indexing(max_jobs: int = 5) -> int:
+    """
+    Retry completed transcripts whose knowledge indexing failed, up to MAX_RETRIES.
+
+    Uses FOR UPDATE SKIP LOCKED so concurrent workers never retry the same job,
+    and resolves the recording owner's active AI credentials without fallback.
+    """
+    db = SessionLocal()
+    claimed_recording_ids: list[int] = []
+
+    try:
+        candidates = (
+            db.query(Transcription)
+            .filter(
+                Transcription.status == "completed",
+                Transcription.indexing_status == "failed",
+                Transcription.indexing_attempts < MAX_RETRIES,
+            )
+            .order_by(
+                Transcription.created_at.asc(),
+                Transcription.id.asc(),
+            )
+            .with_for_update(skip_locked=True)
+            .limit(max_jobs)
+            .all()
+        )
+
+        for tx in candidates:
+            tx.indexing_status = "processing"
+            claimed_recording_ids.append(tx.recording_id)
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Failed to claim failed transcript indexing jobs")
+        raise
+    finally:
+        db.close()
+
+    for recording_id in claimed_recording_ids:
+        _index_completed_transcript(recording_id)
+
+    return len(claimed_recording_ids)
 
 
 # ---------------------------------------------------------------------
@@ -1129,43 +1225,83 @@ def recover_interrupted_jobs(
 # ---------------------------------------------------------------------
 
 def run_worker(max_iterations: int | None = None):
-    """Continuously claim, process and recover transcription jobs."""
+    """Continuously claim, process and recover transcription and re-index jobs."""
+    from app.worker.reindex_worker import (
+        claim_next_reindex_job,
+        process_reindex_job,
+        recover_interrupted_reindex_jobs,
+    )
 
     logger.info("VoiceNote transcription worker started.")
+    _shutdown_requested.clear()
 
-    recover_interrupted_jobs()
+    previous_sigint = None
+    previous_sigterm = None
+    install_signals = threading.current_thread() is threading.main_thread()
+    if install_signals:
+        previous_sigint = signal.getsignal(signal.SIGINT)
+        signal.signal(signal.SIGINT, _handle_shutdown_signal)
+        if hasattr(signal, "SIGTERM"):
+            previous_sigterm = signal.getsignal(signal.SIGTERM)
+            signal.signal(signal.SIGTERM, _handle_shutdown_signal)
 
-    last_recovery_at = time.monotonic()
-    iterations = 0
+    try:
+        recover_interrupted_jobs()
+        recover_interrupted_reindex_jobs()
+        retry_failed_transcript_indexing()
 
-    while max_iterations is None or iterations < max_iterations:
-        iterations += 1
+        last_recovery_at = time.monotonic()
+        iterations = 0
 
-        try:
-            now_mono = time.monotonic()
+        while (
+            not _shutdown_requested.is_set()
+            and (max_iterations is None or iterations < max_iterations)
+        ):
+            iterations += 1
 
-            if (
-                now_mono - last_recovery_at
-                >= settings.WORKER_RECOVERY_INTERVAL_SECONDS
-            ):
-                recover_interrupted_jobs()
-                last_recovery_at = now_mono
+            try:
+                now_mono = time.monotonic()
 
-            transcription_id = claim_next_job()
+                if (
+                    now_mono - last_recovery_at
+                    >= settings.WORKER_RECOVERY_INTERVAL_SECONDS
+                ):
+                    recover_interrupted_jobs()
+                    recover_interrupted_reindex_jobs()
+                    retry_failed_transcript_indexing()
+                    last_recovery_at = now_mono
 
-            if transcription_id is None:
+                transcription_id = claim_next_job()
+
+                if transcription_id is not None:
+                    process_transcription(transcription_id)
+                    continue
+
+                reindex_job_id = claim_next_reindex_job()
+                if reindex_job_id is not None:
+                    process_reindex_job(
+                        reindex_job_id,
+                        should_stop=_shutdown_requested.is_set,
+                        yield_on_pending_transcription=True,
+                    )
+                    continue
+
                 time.sleep(settings.WORKER_POLL_INTERVAL_SECONDS)
-                continue
 
-            process_transcription(transcription_id)
+            except KeyboardInterrupt:
+                logger.info("Worker shutting down.")
+                break
 
-        except KeyboardInterrupt:
-            logger.info("Worker shutting down.")
-            break
-
-        except Exception:
-            logger.exception("Unexpected worker error")
-            time.sleep(settings.WORKER_POLL_INTERVAL_SECONDS)
+            except Exception:
+                logger.exception("Unexpected worker error")
+                time.sleep(settings.WORKER_POLL_INTERVAL_SECONDS)
+    finally:
+        if install_signals:
+            if previous_sigint is not None:
+                signal.signal(signal.SIGINT, previous_sigint)
+            if hasattr(signal, "SIGTERM") and previous_sigterm is not None:
+                signal.signal(signal.SIGTERM, previous_sigterm)
+        _shutdown_requested.clear()
 
 
 if __name__ == "__main__":

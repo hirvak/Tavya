@@ -781,11 +781,11 @@ def test_transcriptions_cross_user_isolation_returns_404(
 def test_generate_ai_summary_success(
     client,
     db_session,
-    authenticated_user,
+    ai_unlocked_user,
     temp_audio_storage,
     monkeypatch,
 ):
-    user, headers = authenticated_user
+    user, headers = ai_unlocked_user
 
     recording, _ = _seed_recording(
         db_session,
@@ -1017,11 +1017,11 @@ def test_generate_ai_summary_rejects_unsupported_language(
 def test_generate_ai_summary_handles_timeout(
     client,
     db_session,
-    authenticated_user,
+    ai_unlocked_user,
     temp_audio_storage,
     monkeypatch,
 ):
-    user, headers = authenticated_user
+    user, headers = ai_unlocked_user
 
     recording, _ = _seed_recording(
         db_session,
@@ -1058,11 +1058,11 @@ def test_generate_ai_summary_handles_timeout(
 def test_generate_ai_summary_handles_connection_error(
     client,
     db_session,
-    authenticated_user,
+    ai_unlocked_user,
     temp_audio_storage,
     monkeypatch,
 ):
-    user, headers = authenticated_user
+    user, headers = ai_unlocked_user
 
     recording, _ = _seed_recording(
         db_session,
@@ -1099,11 +1099,11 @@ def test_generate_ai_summary_handles_connection_error(
 def test_generate_ai_summary_handles_rate_limit(
     client,
     db_session,
-    authenticated_user,
+    ai_unlocked_user,
     temp_audio_storage,
     monkeypatch,
 ):
-    user, headers = authenticated_user
+    user, headers = ai_unlocked_user
 
     recording, _ = _seed_recording(
         db_session,
@@ -1140,11 +1140,11 @@ def test_generate_ai_summary_handles_rate_limit(
 def test_generate_ai_summary_handles_invalid_response(
     client,
     db_session,
-    authenticated_user,
+    ai_unlocked_user,
     temp_audio_storage,
     monkeypatch,
 ):
-    user, headers = authenticated_user
+    user, headers = ai_unlocked_user
 
     recording, _ = _seed_recording(
         db_session,
@@ -1183,10 +1183,10 @@ def test_generate_ai_summary_handles_invalid_response(
 def test_generate_ai_notes_success(
     client,
     db_session,
-    authenticated_user,
+    ai_unlocked_user,
     temp_audio_storage,
 ):
-    user, headers = authenticated_user
+    user, headers = ai_unlocked_user
 
     recording, _ = _seed_recording(
         db_session,
@@ -1397,11 +1397,11 @@ def test_generate_ai_notes_requires_authentication(client):
 def test_generate_ai_notes_handles_timeout(
     client,
     db_session,
-    authenticated_user,
+    ai_unlocked_user,
     temp_audio_storage,
     monkeypatch,
 ):
-    user, headers = authenticated_user
+    user, headers = ai_unlocked_user
 
     recording, _ = _seed_recording(
         db_session,
@@ -1439,11 +1439,11 @@ def test_generate_ai_notes_handles_timeout(
 def test_generate_ai_notes_handles_connection_error(
     client,
     db_session,
-    authenticated_user,
+    ai_unlocked_user,
     temp_audio_storage,
     monkeypatch,
 ):
-    user, headers = authenticated_user
+    user, headers = ai_unlocked_user
 
     recording, _ = _seed_recording(
         db_session,
@@ -1481,11 +1481,11 @@ def test_generate_ai_notes_handles_connection_error(
 def test_generate_ai_notes_handles_rate_limit(
     client,
     db_session,
-    authenticated_user,
+    ai_unlocked_user,
     temp_audio_storage,
     monkeypatch,
 ):
-    user, headers = authenticated_user
+    user, headers = ai_unlocked_user
 
     recording, _ = _seed_recording(
         db_session,

@@ -8,11 +8,14 @@ from app.models.user import User
 
 from app.schemas.rag import RAGRequest, RAGResponse
 
+from app.services.ai_config_service import handle_runtime_byok_failure
 from app.services.rag_service import generate_rag_answer
 from app.services.ai_errors import (
     AIProviderResponseError,
     AIProviderUnavailableError,
     AIProviderTimeoutError,
+    AIWorkspaceLockedError,
+    UserAIConfigError,
 )
 
 
@@ -50,6 +53,18 @@ def ask_my_recordings(
             **result,
         )
 
+    except AIWorkspaceLockedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+
+    except UserAIConfigError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -57,21 +72,22 @@ def ask_my_recordings(
         ) from exc
 
     except AIProviderResponseError as exc:
+        handle_runtime_byok_failure(db, current_user.id, exc)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="The AI service returned an invalid response.",
+            detail=str(exc) or "The AI service returned an invalid response.",
         ) from exc
 
     except AIProviderUnavailableError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The AI service is temporarily unavailable.",
+            detail=str(exc) or "The AI service is temporarily unavailable.",
         ) from exc
 
     except AIProviderTimeoutError as exc:
         raise HTTPException(
             status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            detail="The AI service request timed out.",
+            detail=str(exc) or "The AI service request timed out.",
         ) from exc
 
     except RuntimeError as exc:

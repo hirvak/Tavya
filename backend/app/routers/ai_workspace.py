@@ -1,18 +1,27 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
 
+from app.db import get_db
 from app.dependencies import get_current_user
 from app.models.user import User
 from app.schemas.ai_workspace import (
     AIWorkspaceRequest,
     AIWorkspaceResponse,
 )
+from app.services.ai_config_service import (
+    handle_runtime_byok_failure,
+    resolve_custom_openai_config_if_enabled,
+)
 from app.services.ai_errors import (
     AIProviderResponseError,
     AIProviderUnavailableError,
     AIProviderTimeoutError,
+    AIWorkspaceLockedError,
+    UserAIConfigError,
 )
 from app.services.ai_workspace_service import run_ai_workspace
+from app.services.azure_openai_service import use_openai_config
 
 
 router = APIRouter(
@@ -28,6 +37,7 @@ router = APIRouter(
 )
 def generate_workspace_content(
     request: AIWorkspaceRequest,
+    db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """
@@ -36,9 +46,29 @@ def generate_workspace_content(
     Authentication is required.
     Generated content is returned but not automatically saved.
     """
-
+    custom_config = None
     try:
-        return run_ai_workspace(request)
+        resolved_config = resolve_custom_openai_config_if_enabled(
+            db,
+            current_user.id,
+        )
+        if request.tool != "translation":
+            custom_config = resolved_config
+
+        with use_openai_config(custom_config):
+            return run_ai_workspace(request)
+
+    except AIWorkspaceLockedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+
+    except UserAIConfigError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
 
     except ValueError as exc:
         raise HTTPException(
@@ -47,21 +77,34 @@ def generate_workspace_content(
         ) from exc
 
     except AIProviderResponseError as exc:
+        handle_runtime_byok_failure(db, current_user.id, exc)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="The AI service returned an invalid response.",
+            detail=(
+                str(exc)
+                if custom_config is not None
+                else "The AI service returned an invalid response."
+            ),
         ) from exc
 
     except AIProviderUnavailableError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The AI service is temporarily unavailable.",
+            detail=(
+                str(exc)
+                if custom_config is not None
+                else "The AI service is temporarily unavailable."
+            ),
         ) from exc
 
     except AIProviderTimeoutError as exc:
         raise HTTPException(
             status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            detail="The AI service request timed out.",
+            detail=(
+                str(exc)
+                if custom_config is not None
+                else "The AI service request timed out."
+            ),
         ) from exc
 
     except RuntimeError as exc:

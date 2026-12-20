@@ -10,6 +10,8 @@ import pytest
 EXPECTED_TEST_DB_NAME = "voicenote_test"
 APP_TABLES = (
     "admin_audit_logs",
+    "knowledge_reindex_jobs",
+    "user_ai_configs",
     "knowledge_chunks",
     "action_items",
     "note_tags",
@@ -91,6 +93,10 @@ os.environ["AZURE_TRANSLATOR_KEY"] = ""
 os.environ["AZURE_TRANSLATOR_REGION"] = ""
 os.environ["AZURE_OPENAI_API_KEY"] = ""
 os.environ["AZURE_OPENAI_ENDPOINT"] = ""
+os.environ.setdefault(
+    "AI_CREDENTIALS_ENCRYPTION_KEY",
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+)
 
 import azure.cognitiveservices.speech as speechsdk  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -273,6 +279,36 @@ def authenticated_user(create_authenticated_user):
 def second_authenticated_user(create_authenticated_user):
     """Provide a second independent authenticated user for isolation checks."""
     return create_authenticated_user(name="Secondary User", email="secondary.user@example.com")
+
+
+@pytest.fixture
+def ai_unlocked_user(authenticated_user, db_session, monkeypatch):
+    """Provide an authenticated user who selected Tavya Default AI with configured server defaults."""
+    from app.core.config import settings
+    from app.models.user_ai_config import UserAIConfig
+
+    user, headers = authenticated_user
+    monkeypatch.setattr(settings, "AZURE_OPENAI_API_KEY", "test-tavya-default-key")
+    monkeypatch.setattr(
+        settings,
+        "AZURE_OPENAI_ENDPOINT",
+        "https://test-tavya-default.openai.azure.com",
+    )
+    monkeypatch.setattr(settings, "AZURE_OPENAI_CHAT_DEPLOYMENT", "gpt-4.1-mini")
+    monkeypatch.setattr(
+        settings,
+        "AZURE_OPENAI_EMBEDDING_DEPLOYMENT",
+        "text-embedding-3-large",
+    )
+    db_session.add(
+        UserAIConfig(
+            user_id=user["id"],
+            selected_provider="default",
+            use_custom_openai=False,
+        )
+    )
+    db_session.commit()
+    return user, headers
 
 
 @pytest.fixture

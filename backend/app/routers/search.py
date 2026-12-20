@@ -9,7 +9,21 @@ from app.schemas.knowledge import (
     SemanticSearchResponse,
 )
 
-from app.services.knowledge_service import semantic_search
+from app.services.ai_config_service import (
+    handle_runtime_byok_failure,
+    resolve_custom_openai_config_if_enabled,
+)
+from app.services.ai_errors import (
+    AIProviderResponseError,
+    AIProviderTimeoutError,
+    AIProviderUnavailableError,
+    AIWorkspaceLockedError,
+    UserAIConfigError,
+)
+from app.services.knowledge_service import (
+    count_outdated_chunks_for_user,
+    semantic_search,
+)
 from app.db import get_db
 from app.dependencies import get_current_user
 
@@ -165,12 +179,52 @@ def search_semantic(
         )
 
     try:
+        custom_config = resolve_custom_openai_config_if_enabled(
+            db,
+            current_user.id,
+        )
         results = semantic_search(
             db=db,
             query=search_text,
             user_id=current_user.id,
             limit=limit,
         )
+        outdated_chunks_count = count_outdated_chunks_for_user(
+            db,
+            user_id=current_user.id,
+            openai_config=custom_config,
+        )
+
+    except AIWorkspaceLockedError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail=str(exc),
+        ) from exc
+
+    except UserAIConfigError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
+
+    except AIProviderTimeoutError as exc:
+        raise HTTPException(
+            status_code=504,
+            detail=str(exc),
+        ) from exc
+
+    except AIProviderResponseError as exc:
+        handle_runtime_byok_failure(db, current_user.id, exc)
+        raise HTTPException(
+            status_code=502,
+            detail=str(exc),
+        ) from exc
+
+    except AIProviderUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc),
+        ) from exc
 
     except RuntimeError as exc:
         raise HTTPException(
@@ -185,4 +239,6 @@ def search_semantic(
             for result in results
         ],
         total=len(results),
+        needs_reindex=outdated_chunks_count > 0,
+        outdated_chunks_count=outdated_chunks_count,
     )

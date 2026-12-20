@@ -24,6 +24,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { fetchAiSettings } from '../../api/aiConfig';
 import { exportTranscription } from '../../api/transcriptions';
 import { useSegmentTranslations } from '../../hooks/useSegmentTranslations';
 import { useTranscription } from '../../hooks/useTranscription';
@@ -41,6 +42,7 @@ import { Select } from '../ui/Input';
 import Skeleton from '../ui/Skeleton';
 import Tabs from '../ui/Tabs';
 import { useToast } from '../ui/Toast';
+import AiLockedState from '../ai/AiLockedState';
 import AiNotesModal from './AiNotesModal';
 import AiSummaryModal from './AiSummaryModal';
 import SaveTranscriptNoteModal from './SaveTranscriptNoteModal';
@@ -133,7 +135,38 @@ export default function TranscriptionPanel({
   const [followAudio, setFollowAudio] = useState(true);
   const [transcriptSearchQuery, setTranscriptSearchQuery] = useState('');
   const [activeMatchIdx, setActiveMatchIdx] = useState(0);
+  const [aiAccess, setAiAccess] = useState({
+    loading: true,
+    unlocked: false,
+    mode: 'unset',
+    reason: '',
+  });
   const isExportingRef = useRef(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchAiSettings({ signal: controller.signal })
+      .then((cfg) => {
+        if (controller.signal.aborted) return;
+        setAiAccess({
+          loading: false,
+          unlocked: Boolean(cfg?.ai_access_unlocked),
+          mode: cfg?.mode || cfg?.selected_provider || 'unset',
+          reason: cfg?.ai_lock_reason || '',
+        });
+      })
+      .catch((err) => {
+        if (
+          controller.signal.aborted ||
+          err?.code === 'ERR_CANCELED' ||
+          err?.name === 'CanceledError'
+        ) {
+          return;
+        }
+        setAiAccess((prev) => ({ ...prev, loading: false }));
+      });
+    return () => controller.abort();
+  }, []);
 
   // Use lifted hook state from RecordingDetail when provided, or fallback safely
   const internalState = useTranscription(
@@ -1125,49 +1158,60 @@ export default function TranscriptionPanel({
                 </div>
               ) : (
                 <div className="space-y-4">
-                  <Card variant="ai" padding="sm" className="space-y-2.5">
-                    <Button
-                      variant="ai"
-                      leftIcon={Sparkles}
-                      disabled={!hasTranscriptText}
-                      onClick={() => setAiNotesModalOpen(true)}
-                      className="w-full justify-start"
-                    >
-                      Generate AI Notes
-                    </Button>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {aiAccess.loading ? (
+                    <Skeleton className="h-24 w-full" />
+                  ) : !aiAccess.unlocked ? (
+                    <AiLockedState
+                      compact
+                      mode={aiAccess.mode}
+                      reason={aiAccess.reason}
+                      title="AI Notes & Summary locked"
+                    />
+                  ) : (
+                    <Card variant="ai" padding="sm" className="space-y-2.5">
                       <Button
-                        variant="secondary"
-                        size="sm"
-                        leftIcon={ClipboardList}
+                        variant="ai"
+                        leftIcon={Sparkles}
                         disabled={!hasTranscriptText}
-                        onClick={() => setAiSummaryModalOpen(true)}
-                        className="justify-start"
+                        onClick={() => setAiNotesModalOpen(true)}
+                        className="w-full justify-start"
                       >
-                        Summarize
+                        Generate AI Notes
                       </Button>
 
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        leftIcon={CheckSquare}
-                        disabled={!hasTranscriptText}
-                        onClick={() =>
-                          navigate('/ai-workspace?tool=action_items', {
-                            state: {
-                              prefillTool: 'action_items',
-                              prefillSourceType: 'recording',
-                              prefillSourceId: recordingId,
-                            },
-                          })
-                        }
-                        className="justify-start"
-                      >
-                        Action Items
-                      </Button>
-                    </div>
-                  </Card>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          leftIcon={ClipboardList}
+                          disabled={!hasTranscriptText}
+                          onClick={() => setAiSummaryModalOpen(true)}
+                          className="justify-start"
+                        >
+                          Summarize
+                        </Button>
+
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          leftIcon={CheckSquare}
+                          disabled={!hasTranscriptText}
+                          onClick={() =>
+                            navigate('/ai-workspace?tool=action_items', {
+                              state: {
+                                prefillTool: 'action_items',
+                                prefillSourceType: 'recording',
+                                prefillSourceId: recordingId,
+                              },
+                            })
+                          }
+                          className="justify-start"
+                        >
+                          Action Items
+                        </Button>
+                      </div>
+                    </Card>
+                  )}
 
                   <SegmentTranslationSection
                     selectedTargetLanguage={translationState.selectedTargetLanguage}

@@ -58,6 +58,10 @@ class TranscriptionResponse(BaseModel):
     full_text: str | None
     created_at: datetime
     completed_at: datetime | None
+    indexing_status: str | None = None
+    indexing_error: str | None = None
+    indexing_attempts: int = 0
+    indexed_at: datetime | None = None
     segments: list[TranscriptionSegmentItem] = Field(
         default_factory=list
     )

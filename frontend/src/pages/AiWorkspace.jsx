@@ -24,6 +24,7 @@ import {
   fetchActionItems,
   MAX_ACTION_ITEM_TEXT_LENGTH,
 } from '../api/actionItems';
+import { fetchAiSettings, isAiLockedError } from '../api/aiConfig';
 import {
   extractAiApiError,
   generateWorkspaceContent,
@@ -44,6 +45,7 @@ import {
 } from '../api/aiWorkspace';
 import { fetchNotes } from '../api/notes';
 import { fetchRecordings } from '../api/recordings';
+import AiLockedState from '../components/ai/AiLockedState';
 import AiWorkspaceResult from '../components/ai/AiWorkspaceResult';
 import AskRecordingsPanel from '../components/ai/AskRecordingsPanel';
 import ExtractedActionItemsList from '../components/ai/ExtractedActionItemsList';
@@ -53,6 +55,7 @@ import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import Card from '../components/ui/Card';
 import Input, { Select, Textarea } from '../components/ui/Input';
+import Skeleton from '../components/ui/Skeleton';
 import { useToast } from '../components/ui/Toast';
 
 const DISCOVERY_TOOLS = [
@@ -152,6 +155,12 @@ export default function AiWorkspace() {
   const [savedActionItems, setSavedActionItems] = useState([]);
   const [savedItemsLoading, setSavedItemsLoading] = useState(true);
   const [savedItemsError, setSavedItemsError] = useState('');
+  const [aiAccess, setAiAccess] = useState({
+    loading: true,
+    unlocked: false,
+    mode: 'unset',
+    reason: '',
+  });
 
   // Generation state — keep generatedOutput / extractedActionResult intact if a later retry fails
   const [isGenerating, setIsGenerating] = useState(false);
@@ -192,9 +201,46 @@ export default function AiWorkspace() {
     }
   }, []);
 
-  // Load saved action items + notes/recordings catalogs on mount
+  const refreshAiAccess = useCallback(async (signal) => {
+    try {
+      const cfg = await fetchAiSettings({ signal });
+      if (signal?.aborted) return;
+      setAiAccess({
+        loading: false,
+        unlocked: Boolean(cfg?.ai_access_unlocked),
+        mode: cfg?.mode || cfg?.selected_provider || 'unset',
+        reason: cfg?.ai_lock_reason || '',
+      });
+    } catch (err) {
+      if (signal?.aborted || isAiRequestCanceled(err)) return;
+      if (err?.response?.status === 401) return;
+      setAiAccess((prev) => ({
+        ...prev,
+        loading: false,
+      }));
+    }
+  }, []);
+
+  const handleAiLocked = useCallback(
+    (detailMessage) => {
+      setAiAccess((prev) => ({
+        loading: false,
+        unlocked: false,
+        mode: prev.mode,
+        reason:
+          (typeof detailMessage === 'string' && detailMessage.trim()) ||
+          prev.reason ||
+          'AI Workspace is locked. Check Settings -> AI & API Key.',
+      }));
+      refreshAiAccess();
+    },
+    [refreshAiAccess]
+  );
+
+  // Load AI provider status, saved action items, and notes/recordings catalogs on mount
   useEffect(() => {
     const controller = new AbortController();
+    refreshAiAccess(controller.signal);
     loadSavedActionItems(controller.signal);
 
     setCatalogLoading(true);
@@ -222,7 +268,7 @@ export default function AiWorkspace() {
     });
 
     return () => controller.abort();
-  }, [loadSavedActionItems]);
+  }, [loadSavedActionItems, refreshAiAccess]);
 
   // Apply optional route prefill (e.g., shortcuts from NoteDetail or TranscriptionPanel)
   useEffect(() => {
@@ -451,6 +497,9 @@ export default function AiWorkspace() {
       if (isAiRequestCanceled(err) || controller.signal.aborted) return;
       if (generationRequestIdRef.current !== requestId) return;
       if (err?.response?.status === 401) return;
+      if (isAiLockedError(err)) {
+        handleAiLocked(err?.response?.data?.detail);
+      }
 
       const message = extractAiApiError(
         err,
@@ -524,7 +573,20 @@ export default function AiWorkspace() {
         </Badge>
       </header>
 
-      {/* 1. Tool Selector (Knowledge Discovery + Content Generators) */}
+      {aiAccess.loading ? (
+        <Card padding="lg" className="space-y-4">
+          <Skeleton className="h-5 w-44" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Skeleton className="h-20 w-full" />
+            <Skeleton className="h-20 w-full" />
+          </div>
+          <Skeleton className="h-40 w-full" />
+        </Card>
+      ) : !aiAccess.unlocked ? (
+        <AiLockedState mode={aiAccess.mode} reason={aiAccess.reason} />
+      ) : (
+        <>
+          {/* 1. Tool Selector (Knowledge Discovery + Content Generators) */}
       <Card
         as="section"
         padding="md"
@@ -635,11 +697,13 @@ export default function AiWorkspace() {
         <AskRecordingsPanel
           notesById={notesById}
           recordingsById={recordingsById}
+          onAiLocked={handleAiLocked}
         />
       ) : selectedTool === 'semantic' ? (
         <SemanticSearchPanel
           notesById={notesById}
           recordingsById={recordingsById}
+          onAiLocked={handleAiLocked}
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1173,6 +1237,8 @@ export default function AiWorkspace() {
             )}
           </div>
         </div>
+      )}
+        </>
       )}
 
       {/* Persistent Saved Action Items Section */}

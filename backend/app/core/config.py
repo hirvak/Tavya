@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     AZURE_OPENAI_TIMEOUT_SECONDS: int = Field(default=60, ge=1)
 
     AZURE_OPENAI_EMBEDDING_DEPLOYMENT: str = "text-embedding-3-large"
+    AI_CREDENTIALS_ENCRYPTION_KEY: str | None = None
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",

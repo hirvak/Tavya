@@ -24,9 +24,9 @@ SAMPLE_ITEMS = [
 
 
 def test_extract_action_items_success(
-    client, authenticated_user, monkeypatch
+    client, ai_unlocked_user, monkeypatch
 ):
-    _, headers = authenticated_user
+    _, headers = ai_unlocked_user
 
     from app.routers import action_items
 
@@ -83,12 +83,12 @@ def test_extract_action_items_invalid_input(client, authenticated_user):
 )
 def test_extract_action_items_provider_errors(
     client,
-    authenticated_user,
+    ai_unlocked_user,
     monkeypatch,
     error,
     expected_status,
 ):
-    _, headers = authenticated_user
+    _, headers = ai_unlocked_user
 
     from app.routers import action_items
 

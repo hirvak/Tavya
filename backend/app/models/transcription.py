@@ -112,6 +112,29 @@ class Transcription(Base):
         nullable=True,
     )
 
+    indexing_status: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
+        index=True,
+    )
+
+    indexing_error: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+    )
+
+    indexing_attempts: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+
+    indexed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
     recording: Mapped["Recording"] = relationship(
         back_populates="transcription",
     )

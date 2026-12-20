@@ -1,10 +1,16 @@
 
+from typing import TYPE_CHECKING
+
 from sqlalchemy import Boolean, CheckConstraint, DateTime, String, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
 from app.core.constants import ROLE_USER
 from app.db import Base
+
+if TYPE_CHECKING:
+    from app.models.knowledge_reindex_job import KnowledgeReindexJob
+    from app.models.user_ai_config import UserAIConfig
 
 
 class User(Base):
@@ -76,6 +82,17 @@ class User(Base):
     )
 
     action_items: Mapped[list["ActionItem"]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+
+    ai_config: Mapped["UserAIConfig | None"] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+
+    reindex_jobs: Mapped[list["KnowledgeReindexJob"]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
     )

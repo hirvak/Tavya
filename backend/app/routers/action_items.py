@@ -22,11 +22,18 @@ from app.services.action_item_service import (
     extract_action_items_from_note,
     extract_action_items_from_recording,
 )
+from app.services.ai_config_service import (
+    handle_runtime_byok_failure,
+    resolve_custom_openai_config_if_enabled,
+)
 from app.services.ai_errors import (
     AIProviderResponseError,
     AIProviderUnavailableError,
     AIProviderTimeoutError,
+    AIWorkspaceLockedError,
+    UserAIConfigError,
 )
+from app.services.azure_openai_service import use_openai_config
 
 
 router = APIRouter(
@@ -35,25 +42,58 @@ router = APIRouter(
 )
 
 
-def handle_ai_provider_error(exc: Exception) -> HTTPException:
+def handle_ai_provider_error(
+    exc: Exception,
+    *,
+    is_custom: bool | None = None,
+) -> HTTPException:
     """Convert custom AI provider exceptions into HTTP errors."""
+    custom_mode = (
+        (getattr(exc, "source", None) == "custom")
+        if is_custom is None
+        else is_custom
+    )
+
+    if isinstance(exc, AIWorkspaceLockedError):
+        return HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        )
+
+    if isinstance(exc, UserAIConfigError):
+        return HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        )
 
     if isinstance(exc, AIProviderTimeoutError):
         return HTTPException(
             status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            detail="AI service request timed out.",
+            detail=(
+                str(exc)
+                if custom_mode
+                else "AI service request timed out."
+            ),
         )
 
     if isinstance(exc, AIProviderUnavailableError):
         return HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="AI service is temporarily unavailable.",
+            detail=(
+                str(exc)
+                if custom_mode
+                else "AI service is temporarily unavailable."
+            ),
         )
 
     if isinstance(exc, AIProviderResponseError):
         return HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="AI service returned an invalid response.",
+            detail=(
+                str(exc)
+                if custom_mode
+                else "AI service returned an invalid response."
+            ),
         )
 
     return HTTPException(
@@ -69,15 +109,34 @@ def handle_ai_provider_error(exc: Exception) -> HTTPException:
 )
 def extract_action_items_endpoint(
     request: ActionItemRequest,
+    db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    custom_config = None
     try:
-        items = extract_action_items(request.text)
+        custom_config = resolve_custom_openai_config_if_enabled(
+            db,
+            current_user.id,
+        )
+        with use_openai_config(custom_config):
+            items = extract_action_items(request.text)
 
         return ActionItemResponse(
             action_items=items,
             total=len(items),
         )
+
+    except AIWorkspaceLockedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+
+    except UserAIConfigError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
 
     except ValueError as exc:
         raise HTTPException(
@@ -90,7 +149,11 @@ def extract_action_items_endpoint(
         AIProviderUnavailableError,
         AIProviderResponseError,
     ) as exc:
-        raise handle_ai_provider_error(exc) from exc
+        handle_runtime_byok_failure(db, current_user.id, exc)
+        raise handle_ai_provider_error(
+            exc,
+            is_custom=custom_config is not None,
+        ) from exc
 
     except RuntimeError as exc:
         raise HTTPException(
@@ -120,6 +183,18 @@ def extract_from_note(
             total=len(items),
         )
 
+    except AIWorkspaceLockedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+
+    except UserAIConfigError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
     except ValueError as exc:
         message = str(exc)
 
@@ -139,6 +214,7 @@ def extract_from_note(
         AIProviderUnavailableError,
         AIProviderResponseError,
     ) as exc:
+        handle_runtime_byok_failure(db, current_user.id, exc)
         raise handle_ai_provider_error(exc) from exc
 
     except RuntimeError as exc:
@@ -169,6 +245,18 @@ def extract_from_recording(
             total=len(items),
         )
 
+    except AIWorkspaceLockedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+
+    except UserAIConfigError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
     except ValueError as exc:
         message = str(exc)
 
@@ -188,6 +276,7 @@ def extract_from_recording(
         AIProviderUnavailableError,
         AIProviderResponseError,
     ) as exc:
+        handle_runtime_byok_failure(db, current_user.id, exc)
         raise handle_ai_provider_error(exc) from exc
 
     except RuntimeError as exc:

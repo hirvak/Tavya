@@ -14,6 +14,7 @@ import {
   Send,
   Sparkles,
 } from 'lucide-react';
+import { isAiLockedError } from '../../api/aiConfig';
 import {
   askRecordings,
   extractAiApiError,
@@ -207,6 +208,7 @@ function renderAnswerWithCitations(answer, sources, notesById, recordingsById) {
 export default function AskRecordingsPanel({
   notesById = new Map(),
   recordingsById = new Map(),
+  onAiLocked,
 }) {
   const [question, setQuestion] = useState('');
   const [limit, setLimit] = useState(5);
@@ -284,6 +286,9 @@ export default function AskRecordingsPanel({
       if (isAiRequestCanceled(err) || controller.signal.aborted) return;
       if (requestIdRef.current !== currentId) return;
       if (err?.response?.status === 401) return;
+      if (isAiLockedError(err)) {
+        onAiLocked?.(err?.response?.data?.detail);
+      }
 
       setApiError(
         extractAiApiError(

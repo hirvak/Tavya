@@ -12,6 +12,9 @@ from app.services.ai_errors import (
     raise_ai_provider_error,
 )
 from app.services.azure_openai_service import (
+    ResolvedAzureOpenAIConfig,
+    close_openai_client,
+    get_active_openai_config,
     get_azure_openai_client,
 )
 
@@ -58,6 +61,8 @@ LANGUAGE_NAMES = {
 def generate_summary(
     transcript: str,
     language: SupportedLanguage,
+    *,
+    openai_config: ResolvedAzureOpenAIConfig | None = None,
 ) -> AISummaryResponse:
     """
     Generate a structured summary using Azure OpenAI.
@@ -70,12 +75,23 @@ def generate_summary(
     if not cleaned_transcript:
         raise ValueError("Transcript cannot be empty.")
 
-    client: OpenAI = get_azure_openai_client()
+    active_config = openai_config or get_active_openai_config()
+    error_source = active_config.source if active_config is not None else "default"
+    client: OpenAI = (
+        get_azure_openai_client(openai_config)
+        if openai_config is not None
+        else get_azure_openai_client()
+    )
+    chat_deployment = (
+        active_config.chat_deployment
+        if active_config is not None
+        else settings.AZURE_OPENAI_CHAT_DEPLOYMENT
+    )
     selected_language = LANGUAGE_NAMES[language]
 
     try:
         response = client.responses.create(
-            model=settings.AZURE_OPENAI_CHAT_DEPLOYMENT,
+            model=chat_deployment,
             input=[
                 {
                     "role": "system",
@@ -113,11 +129,14 @@ def generate_summary(
             },
         )
     except APIError as exc:
-        raise_ai_provider_error(exc)
+        raise_ai_provider_error(exc, source=error_source)
+    finally:
+        close_openai_client(client)
 
     if not response.output_text:
         raise AIProviderResponseError(
-            "Azure OpenAI returned an empty response."
+            "Azure OpenAI returned an empty response.",
+            source=error_source,
         )
 
     try:
@@ -126,13 +145,15 @@ def generate_summary(
         )
     except ValidationError as exc:
         raise AIProviderResponseError(
-            "Azure OpenAI returned an invalid summary response."
+            "Azure OpenAI returned an invalid summary response.",
+            source=error_source,
         ) from exc
 
     if result.language != language:
         raise AIProviderResponseError(
             "Azure OpenAI returned a different language "
-            "than the requested language."
+            "than the requested language.",
+            source=error_source,
         )
 
     return result

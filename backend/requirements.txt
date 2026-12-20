@@ -15,9 +15,10 @@ pydantic-settings==2.16.4
 email-validator==2.4.0
 python-dotenv==1.2.4
 
-# Auth & multipart uploads
+# Auth, security & multipart uploads
 PyJWT==2.15.1
 argon2-cffi==25.1.0
+cryptography==51.0.1
 python-multipart==0.0.34
 
 # External AI services

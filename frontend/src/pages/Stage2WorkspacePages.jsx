@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Check,
   FileText,
+  KeyRound,
   Languages,
   LogOut,
   Moon,
@@ -16,6 +17,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import AiCredentialsSection from '../components/settings/AiCredentialsSection';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import Card from '../components/ui/Card';
@@ -82,6 +84,7 @@ const SETTINGS_SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'language', label: 'Language', icon: Languages },
   { id: 'audio', label: 'Audio', icon: Volume2 },
+  { id: 'ai', label: 'AI & API Key', icon: KeyRound },
   { id: 'privacy', label: 'Data & Privacy', icon: Shield },
 ];
 
@@ -541,7 +544,10 @@ export function SettingsPlaceholder() {
             </div>
           </Card>
 
-          {/* 5. Data & Privacy / Session */}
+          {/* 5. AI & API Key (BYOK) */}
+          <AiCredentialsSection />
+
+          {/* 6. Data & Privacy / Session */}
           <Card
             as="section"
             id="settings-privacy"
