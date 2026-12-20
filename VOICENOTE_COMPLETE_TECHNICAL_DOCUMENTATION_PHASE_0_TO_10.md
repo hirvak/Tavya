@@ -1,7 +1,7 @@
 # Tavya (formerly VoiceNote) — Complete Technical Documentation (Phase 0 to Phase 10)
 
 > **Product Identity:** **Tavya** — *Text. Audio. Voice. You. Ask.*
-> **Baseline:** Historical Phase 0–10 baseline at `7e42b95` updated through local commit `bc390a6` (`master`), covering the Phase 0–10 architecture, frontend interactivity & Deep Teal Studio UI, Role-Based Access Control (RBAC) & Admin Audit Logs (`a541ad7`), Tavya rebrand, and the multilingual Continuous LID STT fix (`bc390a6`).
+> **Baseline:** Historical Phase 0–10 baseline at `7e42b95` updated through commit `7ca6df1` (`master`), covering the Phase 0–10 architecture, frontend interactivity & Deep Teal Studio UI, Role-Based Access Control (RBAC) & Admin Audit Logs (`a541ad7`), Tavya rebrand & multilingual Continuous LID STT fix (`bc390a6`), and BYOK Azure OpenAI, Background Re-Indexing & AI Provider Access Gating (`7ca6df1`).
 > **Scope:** Strictly verified against actual source code, Alembic migrations, configuration templates, test modules, and Git history inside `voicenote/`. All secrets, API keys, passwords, JWT signing keys, and real `.env` values are intentionally omitted. *(Note: Internal repository directories, container/database names `voicenote` / `voicenote_test`, `.env` keys, and browser storage keys remain unchanged for compatibility.)*
 
 ---
@@ -44,14 +44,14 @@
 | **Frontend Runtime** | React `19.0.0`, React DOM `19.0.0`, Vite `6.2.0` (`6.4.6`), `@vitejs/plugin-react` `4.3.4` | Single-page application, dev server (`localhost:5173`), production bundler |
 | **Frontend UI & Styling** | Tailwind CSS `4.0.9` (`@tailwindcss/vite`), Lucide React `0.475.0` | **Deep Teal Studio** (default) & **Paper** dual-palette light/dark UI, custom Tavya SVG mark/splash/favicon, strict `Fraunces` / `Inter` / `JetBrains Mono` type roles (`npm run lint:type`) |
 | **Frontend Routing & HTTP** | React Router `7.1.5`, Axios `1.7.9` | Role-aware protected/admin/public-only routes, Bearer JWT attachment, `401` / deactivated-account `403` interceptors, Blob downloads |
-| **Backend Framework** | Python `3.13`, FastAPI `0.165.1`, Uvicorn `0.55.0`, `python-multipart` `0.0.34` | REST APIs (12 domain routers), dependency injection (`get_current_user`, `require_admin`), file streaming/uploads |
-| **ORM, Migrations & Settings** | SQLAlchemy `2.1.9`, Alembic `1.20.1`, Pydantic `2.14.4`, `pydantic-settings` `2.16.4`, `email-validator` `2.4.0`, `python-dotenv` `1.2.4` | Typed ORM models (11 tables), 14 PostgreSQL migrations, strict request/response schemas |
-| **Database & Vector Extension** | PostgreSQL 16 (`pgvector/pgvector:pg16` Docker image), `psycopg` `3.3.9` / `psycopg-binary` `3.3.9`, `pgvector` Python package *(missing from `requirements.txt`)* | Relational storage, `JSONB` structured AI notes & audit details, `Vector(3072)` cosine similarity |
-| **AI & LLM / Embeddings** | Azure OpenAI via `openai` SDK `2.54.0` (`gpt-4.1-mini`, `text-embedding-3-large`) | AI Notes, Summaries, Rewriting, Questions, Flashcards, Action Items, RAG Q&A, Embeddings |
-| **Speech Services** | `azure-cognitiveservices-speech` `1.53.1` | Single-locale STT (`en-IN`, `hi-IN`, `gu-IN`), Universal v2 Continuous LID (auto-detect & code-mixed `hi-en`/`gu-en`), `ConversationTranscriber` diarization, Neural MP3 TTS |
-| **Translation Service** | Azure AI Translator REST API `v3.0` (`urllib.request`) | Single/batched translation (`en`, `hi`, `gu`) + cached segment translation |
+| **Backend Framework** | Python `3.13`, FastAPI `0.165.1`, Uvicorn `0.55.0`, `python-multipart` `0.0.34` | REST APIs (13 domain routers + `/health`), dependency injection (`get_current_user`, `require_admin`), file streaming/uploads |
+| **ORM, Migrations & Settings** | SQLAlchemy `2.1.9`, Alembic `1.20.1`, Pydantic `2.14.4`, `pydantic-settings` `2.16.4`, `email-validator` `2.4.0`, `python-dotenv` `1.2.4` | Typed ORM models (12 models across 13 tables), 17 PostgreSQL migrations, strict request/response schemas |
+| **Database & Vector Extension** | PostgreSQL 16 (`pgvector/pgvector:pg16` Docker image), `psycopg` `3.3.9` / `psycopg-binary` `3.3.9`, `pgvector` Python package *(missing from `requirements.txt`)* | Relational storage, `JSONB` structured AI notes & audit details, `Vector(3072)` cosine similarity, background re-index job queue |
+| **AI & LLM / Embeddings** | Azure OpenAI via `openai` SDK `2.54.0` (`gpt-4.1-mini`, `text-embedding-3-large`) | AI Notes, Summaries, Rewriting, Questions, Flashcards, Action Items, RAG Q&A, 3,072-dim Embeddings *(governed per-user by provider selection & verified BYOK)* |
+| **Speech Services** | `azure-cognitiveservices-speech` `1.53.1` | Single-locale STT (`en-IN`, `hi-IN`, `gu-IN`), Universal v2 Continuous LID (auto-detect & code-mixed `hi-en`/`gu-en`), `ConversationTranscriber` diarization, Neural MP3 TTS *(server-managed)* |
+| **Translation Service** | Azure AI Translator REST API `v3.0` (`urllib.request`) | Single/batched translation (`en`, `hi`, `gu`) + cached segment translation *(server-managed)* |
 | **Audio Tooling** | System `ffmpeg` and `ffprobe` binaries | Stream/packet metadata validation, 16 kHz mono 16-bit PCM WAV transcoding, fixed-duration chunk splitting |
-| **Authentication & Security** | `PyJWT` `2.15.1` (`HS256`), `argon2-cffi` `25.1.0`, FastAPI `OAuth2PasswordBearer` | Argon2 password hashing, stateless JWT access tokens, `USER`/`ADMIN` RBAC enforcement, per-user isolation, immutable audit logging |
+| **Authentication & Security** | `PyJWT` `2.15.1` (`HS256`), `argon2-cffi` `25.1.0`, `cryptography` `51.0.1`, FastAPI `OAuth2PasswordBearer` | Argon2 password hashing, HS256 JWTs, `USER`/`ADMIN` RBAC enforcement, AES-256-GCM BYOK encryption, SSRF validation, immutable audit logging |
 | **Testing** | `pytest` `9.2.0`, `httpx` `0.29.0`, `watchfiles` `1.3.0`, Node `scripts/lint-type.js` | Isolated `voicenote_test` PostgreSQL integration suite + mocked Azure/FFmpeg unit tests + frontend typography lint |
 
 ---
@@ -731,8 +731,11 @@ flowchart LR
 | **Ask My Recordings / RAG Q&A (`POST /ask`)** | **Implemented** | **Implemented** | `AskRecordingsPanel.jsx` with strict citation parsing & clickable timestamp links |
 | **Role-Based Access Control (RBAC) & Admin Console** | **Implemented** | **Implemented** | `USER`/`ADMIN`, `is_active`, lock-safe `/admin/*` APIs, `create_admin.py`, Admin UI (`/admin`, `/admin/users`, `/admin/profile`) |
 | **Immutable Admin Audit Logs (`admin_audit_logs`)** | **Implemented** | **Implemented** | Atomic audit writes, allowlist metadata sanitization, timezone-aware date/action/user filtering (`/admin/audit-logs`) |
-| Automated Backend Test Suite (`pytest`) | Implemented | N/A | 26 modules (`400 passed, 1 skipped` against `voicenote_test`) |
-| Frontend Verification (`lint:type` + Build) | N/A | Implemented | `npm run lint:type` (`0` violations) + `vite build`; no Vitest/Playwright runner committed |
+| **BYOK Azure OpenAI Configuration & Connection Testing** | **Implemented** | **Implemented** | Per-user AES-256-GCM encrypted credentials (`user_ai_configs`), SSRF endpoint allowlist, live Responses API + 3,072-dim embedding test |
+| **AI Provider Selection & Access Gating (`403`)** | **Implemented** | **Implemented** | `unset` / `default` / `custom` states enforced on backend AI routes & workers; `AiLockedState` UI preserving non-AI routes |
+| **Background Knowledge Re-Indexing (`knowledge_reindex_jobs`)** | **Implemented** | **Implemented** | Batched embeddings (`16` / `24k` chars), `Retry-After` backoff, lease heartbeat, transcription priority yield & Settings progress polling |
+| Automated Backend Test Suite (`pytest`) | Implemented | N/A | 30 modules (`457 passed, 1 skipped` against `voicenote_test`) |
+| Frontend Verification (`lint:type` + Build) | N/A | Implemented | `npm run lint:type` (`0` violations) + `vite build` (`1777` modules); no Vitest/Playwright runner committed |
 
 ---
 
@@ -791,8 +794,20 @@ flowchart LR
 | `GET /recordings/{recording_id}/transcription/export` | Yes | Path `recording_id`; Query `format="txt"\|"srt"\|"vtt"`, `target_language?` (`en`\|`hi`\|`gu`) | `PlainTextResponse` attachment (`200`) | `transcriptions.export_transcription`; `build_translated_export()` or `generate_srt()`/`generate_vtt()`/`full_text` | `422` invalid params, `404` missing/no translations, `409` incomplete/empty/partial translation |
 | `POST /recordings/{recording_id}/transcription/translate` | Yes | Path `recording_id`; JSON `SegmentTranslationRequest` (`target_language`, `source_language?`, `force_refresh=false`) | `TranscriptionTranslationResponse` (`200`) | `transcriptions.translate_recording_segments`; calls `translate_transcription_segments()` (caches per batch) | `404` missing, `409` incomplete/no segments, `422`, `502`/`503`/`504` |
 | `GET /recordings/{recording_id}/transcription/translations` | Yes | Path `recording_id`; Query `target_language` (`en`\|`hi`\|`gu`) | `TranscriptionTranslationResponse` (`200`) | `transcriptions.get_recording_segment_translations`; calls `get_transcription_translations()` | `404` missing or no stored translations, `409` incomplete/empty |
-| `POST /recordings/{recording_id}/transcription/summary` | Yes | Path `recording_id`; JSON `AISummaryRequest` (`language`) | `AISummaryResponse` (`200`) | `transcriptions.create_ai_summary`; calls `generate_summary()` | `404`, `409` incomplete/empty, `422`, `502`/`503`/`504` |
-| `POST /recordings/{recording_id}/transcription/ai-notes` | Yes | Path `recording_id`; JSON `AINoteRequest` (`note_type`, `language`, `title?`) | `AINoteResponse` (`200`) | `transcriptions.create_ai_notes`; calls `generate_ai_notes()` | `404`, `409` incomplete/empty, `422`, `502`/`503`/`504` |
+| `POST /recordings/{recording_id}/transcription/summary` | Yes | Path `recording_id`; JSON `AISummaryRequest` (`language`) | `AISummaryResponse` (`200`) | `transcriptions.create_ai_summary`; verifies owner (`404`), resolves provider, calls `generate_summary()` | `403` AI locked, `404`, `409` incomplete/empty, `422`, `502`/`503`/`504` |
+| `POST /recordings/{recording_id}/transcription/ai-notes` | Yes | Path `recording_id`; JSON `AINoteRequest` (`note_type`, `language`, `title?`) | `AINoteResponse` (`200`) | `transcriptions.create_ai_notes`; verifies owner (`404`), resolves provider, calls `generate_ai_notes()` | `403` AI locked, `404`, `409` incomplete/empty, `422`, `502`/`503`/`504` |
+| `POST /recordings/{recording_id}/transcription/reindex` | Yes | Path `recording_id` | `TranscriptionResponse` (`200`) | `transcriptions.reindex_recording_transcript`; verifies owner (`404`), calls `index_transcript()`, updates `indexing_status`/`indexed_at` | `403` AI locked, `404`, `409` incomplete, `422`, `502`/`503`/`504` |
+
+#### AI Provider & BYOK Settings (`app/routers/ai_config.py`)
+| Method & Path | Auth | Request Input | Response (`Status`) | Router / Service & DB Operations | Error Cases |
+| --- | --- | --- | --- | --- | --- |
+| `GET /settings/ai` | Yes | None | `UserAIConfigResponse` (`200`) | `ai_config.get_ai_settings`; returns `mode` (`unset`/`default`/`custom`), `ai_access_unlocked`, `ai_lock_reason`, masked key, & `embedding_status` | `401` |
+| `PUT /settings/ai` | Yes | JSON `UserAIConfigUpdateRequest` (`extra="forbid"`) | `UserAIConfigResponse` (`200`) | `ai_config.upsert_ai_settings`; SSRF check + AES-256-GCM encrypt (`user_id` AAD), resets `last_test_status = None` on credential/deployment change | `422` validation, `503` missing `AI_CREDENTIALS_ENCRYPTION_KEY` |
+| `PATCH /settings/ai/mode` | Yes | JSON `UserAIConfigModeRequest` (`mode` and/or `use_custom_openai`) | `UserAIConfigResponse` (`200`) | `ai_config.switch_ai_mode`; persists `selected_provider` (`default`/`custom`) while keeping saved BYOK creds & chunks | `422` incomplete BYOK / invalid body |
+| `POST /settings/ai/test` | Yes | JSON `UserAIConfigTestRequest` (`extra="forbid"`) | `UserAIConfigTestResponse` (`200`) | `ai_config.test_ai_settings_connection`; tests Responses API strict JSON + `3,072`-dim embedding; updates `last_test_status` only on exact saved match (`tested_source == "saved"`) | `422` validation/decrypt, `503` missing encryption key |
+| `DELETE /settings/ai` | Yes | None | `UserAIConfigResponse` (`200`) | `ai_config.remove_ai_settings`; deletes `user_ai_configs` row (`mode = "unset"`); preserves notes & `knowledge_chunks` | `401` |
+| `POST /settings/ai/reindex` | Yes | Optional JSON `{ force?: bool }` | `KnowledgeReindexJobResponse` (`202`) | `ai_config.reindex_my_knowledge`; enforces unlocked provider, guards one active job per user, queues background re-index job | `403` AI locked, `422`, `503` |
+| `GET /settings/ai/reindex/status` | Yes | None | `KnowledgeReindexJobResponse \| null` (`200`) | `ai_config.get_my_reindex_status`; returns latest `KnowledgeReindexJob` for `current_user.id` | `401` |
 
 #### Text-to-Speech, Translation, Search, AI Workspace, RAG & Action Items
 | Method & Path | Auth | Request Input | Response (`Status`) | Router / Service & DB Operations | Error Cases |
@@ -801,12 +816,12 @@ flowchart LR
 | `POST /tts/synthesize` | Yes | JSON `TTSSynthesizeRequest` (`text` <= 5000, `voice_name`, `title?`, `source_language?`) | `TTSSynthesizeResponse` (`201`) | `tts.synthesize_speech`; translates if needed, synthesizes MP3, saves disk + `Recording(source="tts")` | `400` empty text/title, `422` bad voice/duration, `502` upstream synthesis failure |
 | `POST /translation/translate` | Yes | JSON `TranslationRequest` (`text` <= 5000, `source_language?`, `target_language`) | `TranslationResponse` (`200`) | `translation.translate`; calls `translate_text()` | `422`, `502`, `503`, `504` |
 | `GET /search/segments` | Yes | Query `q` (1–200), `page` (>= 1), `page_size` (1–100) | `TranscriptSearchResponse` (`200`) | `search.search_transcript_segments`; NFC + escaped `ilike` on completed user recordings | `422` empty query |
-| `GET /search/semantic` | Yes | Query `q` (1–500), `limit` (1–50) | `SemanticSearchResponse` (`200`) | `search.search_semantic`; `semantic_search()` cosine query over `knowledge_chunks` | `422` empty query, `503` unconfigured |
-| `POST /ai-workspace/generate` | Yes | JSON `AIWorkspaceRequest` (`tool`, `text` <= 20000, tool options) | `AIWorkspaceResponse` (`200`) | `ai_workspace.generate_workspace_content`; `run_ai_workspace()` | `422`, `502`, `503`, `504` |
-| `POST /ask` | Yes | JSON `RAGRequest` (`question` 1–2000, `limit` 1–10) | `RAGResponse` (`200`) | `rag.ask_my_recordings`; `generate_rag_answer()` (`semantic_search` + LLM citations) | `422`, `502`, `503`, `504` |
-| `POST /action-items/extract` | Yes | JSON `ActionItemRequest` (`text` 1–15000) | `ActionItemResponse` (`200`) | `action_items.extract_action_items_endpoint`; `extract_action_items()` | `422`, `502`, `503`, `504` |
-| `POST /action-items/extract/note/{note_id}` | Yes | Path `note_id` | `SavedContentActionItemResponse` (`200`) | `action_items.extract_from_note`; loads owned note, calls `extract_action_items_from_note()` | `404` note missing, `422` empty note, `502`/`503`/`504` |
-| `POST /action-items/extract/recording/{recording_id}` | Yes | Path `recording_id` | `SavedContentActionItemResponse` (`200`) | `action_items.extract_from_recording`; requires completed transcript + segments, extracts with `start_sec`/`end_sec` | `404` recording missing, `422` incomplete/empty, `502`/`503`/`504` |
+| `GET /search/semantic` | Yes | Query `q` (1–500), `limit` (1–50) | `SemanticSearchResponse` (`200`) | `search.search_semantic`; resolves unlocked provider (`403` if locked), runs `semantic_search()` cosine query & computes `outdated_chunks_count` | `403` AI locked, `422` empty/config, `502`/`503`/`504` |
+| `POST /ai-workspace/generate` | Yes | JSON `AIWorkspaceRequest` (`tool`, `text` <= 20000, tool options) | `AIWorkspaceResponse` (`200`) | `ai_workspace.generate_workspace_content`; resolves provider (`403` if locked), scopes `use_openai_config()`, calls `run_ai_workspace()` | `403` AI locked, `422`, `502`/`503`/`504` |
+| `POST /ask` | Yes | JSON `RAGRequest` (`question` 1–2000, `limit` 1–10) | `RAGResponse` (`200`) | `rag.ask_my_recordings`; resolves provider inside `generate_rag_answer()` (`semantic_search` + LLM citations) | `403` AI locked, `422`, `502`/`503`/`504` |
+| `POST /action-items/extract` | Yes | JSON `ActionItemRequest` (`text` 1–15000) | `ActionItemResponse` (`200`) | `action_items.extract_action_items_endpoint`; resolves provider (`403` if locked), calls `extract_action_items()` | `403` AI locked, `422`, `502`/`503`/`504` |
+| `POST /action-items/extract/note/{note_id}` | Yes | Path `note_id` | `SavedContentActionItemResponse` (`200`) | `action_items.extract_from_note`; verifies owned note (`404`), resolves provider, calls `extract_action_items_from_note()` | `403` AI locked, `404` note missing, `422` empty note, `502`/`503`/`504` |
+| `POST /action-items/extract/recording/{recording_id}` | Yes | Path `recording_id` | `SavedContentActionItemResponse` (`200`) | `action_items.extract_from_recording`; verifies owned recording (`404`), requires completed transcript + segments, resolves provider, extracts with `start_sec`/`end_sec` | `403` AI locked, `404` recording missing, `422` incomplete/empty, `502`/`503`/`504` |
 | `POST /action-items/save` | Yes | JSON `ActionItemCreate` (`note_id` XOR `recording_id`) | `ActionItemRead` (`201`) | `action_items.save_action_item`; validates XOR source & ownership, inserts `ActionItem` | `422` source/timestamp error, `404` target missing, `500` DB error |
 | `GET /action-items` | Yes | None | `list[ActionItemRead]` (`200`) | `action_items.get_action_items`; user items newest first | `401` |
 | `PATCH /action-items/{action_item_id}` | Yes | Path `action_item_id`; JSON `ActionItemStatusUpdate` (`"pending"\|"completed"`) | `ActionItemRead` (`200`) | `action_items.update_action_item_status`; updates status | `404` missing, `500` DB error |
@@ -828,6 +843,8 @@ erDiagram
     USERS ||--o{ ACTION_ITEMS : "owns (CASCADE)"
     USERS ||--o{ ADMIN_AUDIT_LOGS : "actor (RESTRICT)"
     USERS ||--o{ ADMIN_AUDIT_LOGS : "target (SET NULL)"
+    USERS ||--o| USER_AI_CONFIGS : "configures BYOK / provider (CASCADE)"
+    USERS ||--o{ KNOWLEDGE_REINDEX_JOBS : "queues re-index (CASCADE)"
     RECORDINGS ||--o| TRANSCRIPTIONS : "has one (CASCADE)"
     RECORDINGS ||--o{ NOTES : "optional source (SET NULL)"
     RECORDINGS ||--o{ ACTION_ITEMS : "optional source (CASCADE)"
@@ -839,7 +856,7 @@ erDiagram
     TRANSCRIPT_SEGMENTS ||--o{ KNOWLEDGE_CHUNKS : "optional source (CASCADE)"
 ```
 
-### 6.2 Complete Table & Column Inventory (11 Tables)
+### 6.2 Complete Table & Column Inventory (13 Tables)
 
 #### 1. `users` (`backend/app/models/user.py`)
 | Column | Type | Constraints & Indexes | Purpose |
@@ -882,6 +899,10 @@ erDiagram
 | `created_at` | `DateTime(timezone=True)` | `server_default=now()`, `NOT NULL` | Queue timestamp |
 | `processing_started_at` | `DateTime(timezone=True)` | `NULL` allowed | Claimed lease timestamp / fencing token |
 | `completed_at` | `DateTime(timezone=True)` | `NULL` allowed | Completion timestamp |
+| `indexing_status` | `String(20)` | `NULL` allowed, `index=True` | Knowledge indexing outcome (`completed` / `failed` / `NULL`) |
+| `indexing_error` | `String(500)` | `NULL` allowed | Secret-free sanitized indexing failure message |
+| `indexing_attempts` | `Integer` | `server_default="0"`, `NOT NULL` | Auto/retry/manual indexing attempts counter |
+| `indexed_at` | `DateTime(timezone=True)` | `NULL` allowed | Last successful knowledge-indexing timestamp |
 
 #### 4. `transcript_segments` (`backend/app/models/transcript_segment.py`)
 | Column | Type | Constraints & Indexes | Purpose |
@@ -946,6 +967,9 @@ erDiagram
 | `chunk_index` | `Integer` | `NOT NULL` | Zero-based chunk position within note/segment |
 | `content` | `Text` | `NOT NULL` | Indexed text chunk (`<= 1000` chars) |
 | `embedding` | `Vector(3072)` | `pgvector.sqlalchemy.Vector(3072)`, `NOT NULL` | `text-embedding-3-large` embedding vector |
+| `embedding_provider` | `String(16)` | `server_default="default"`, `index=True`, `NOT NULL` | Embedding provider (`"default"` or `"custom"`) |
+| `embedding_model` | `String(128)` | `NULL` allowed | Embedding deployment/model name used |
+| `embedding_profile_hash` | `String(64)` | `index=True`, `NULL` allowed | Deterministic `SHA-256` of `source\|endpoint\|deployment` |
 | `created_at` | `DateTime(timezone=True)` | `server_default=now()`, `NOT NULL` | Indexing timestamp |
 | *Constraints* | XOR + Unique | `ck_knowledge_chunks_single_source`, `uq_knowledge_chunks_note_index`, `uq_knowledge_chunks_segment_index` | Exactly one source & deterministic chunk slot |
 
@@ -961,7 +985,36 @@ erDiagram
 | `details` | `JSONB` | `NULL` allowed | Allowlisted metadata (`field`, `target_email`) sanitized by `audit_service.py` |
 | `created_at` | `DateTime(timezone=True)` | `server_default=now()`, `index=True`, `NOT NULL` | Event timestamp (`ix_admin_audit_logs_created_id_desc`) |
 
-### 6.3 Alembic Migration Chain (14 Revisions)
+#### 12. `user_ai_configs` (`backend/app/models/user_ai_config.py`)
+| Column | Type | Constraints & Indexes | Purpose |
+| --- | --- | --- | --- |
+| `id` | `Integer` | PK, `index=True` | Config identifier |
+| `user_id` | `Integer` | FK `users.id ON DELETE CASCADE`, `UNIQUE`, `index=True`, `NOT NULL` | Owning user |
+| `selected_provider` | `String(16)` | Check `selected_provider IS NULL OR selected_provider IN ('default', 'custom')` | Explicit provider selection (`NULL` = unset/locked) |
+| `use_custom_openai` | `Boolean` | `server_default=false()`, `NOT NULL` | Legacy/compatibility flag mirroring `selected_provider == 'custom'` |
+| `azure_openai_endpoint` | `String(500)` | `NULL` allowed | Normalized SSRF-validated HTTPS Azure OpenAI base URL |
+| `encrypted_api_key` | `Text` | `NULL` allowed | AES-256-GCM ciphertext token (`v1:<base64(nonce+ct)>`) bound to `user_id` |
+| `api_key_last4` | `String(8)` | `NULL` allowed | Last 4 characters used for masked display |
+| `chat_deployment` | `String(128)` | `NULL` allowed | Custom chat deployment name |
+| `embedding_deployment` | `String(128)` | `NULL` allowed | Custom embedding deployment name |
+| `last_tested_at` | `DateTime(timezone=True)` | `NULL` allowed | Last saved-credential verification timestamp |
+| `last_test_status` | `String(32)` | `NULL` allowed | Verification state (`"valid"`, `"invalid"`, or `NULL`) |
+| `created_at` / `updated_at` | `DateTime(timezone=True)` | `server_default=now()`, `onupdate=now()` | Audit timestamps |
+
+#### 13. `knowledge_reindex_jobs` (`backend/app/models/knowledge_reindex_job.py`)
+| Column | Type | Constraints & Indexes | Purpose |
+| --- | --- | --- | --- |
+| `id` | `Integer` | PK, `index=True` | Re-index job identifier |
+| `user_id` | `Integer` | FK `users.id ON DELETE CASCADE`, `index=True`, `NOT NULL` | Owning user (unique active partial index `ix_knowledge_reindex_jobs_one_active_per_user`) |
+| `status` | `String(20)` | Check `status IN ('pending', 'processing', 'completed', 'failed')`, `server_default='pending'`, `index=True` | Job lifecycle state |
+| `force` | `Boolean` | `server_default=false()`, `NOT NULL` | Whether all items or only outdated/failed items are queued |
+| `target_provider` / `target_model` / `target_profile_hash` | `String(16/128/64)` | `NOT NULL` | Embedding profile snapshot enforced across all items in the job |
+| `total_items` / `processed_items` / `succeeded_items` / `failed_items` | `Integer` | `server_default="0"`, `NOT NULL` | Item-level progress counters |
+| `total_chunks` / `processed_chunks` | `Integer` | `server_default="0"`, `NOT NULL` | Chunk-level progress counters |
+| `error_message` / `retry_count` | `String(500)` / `Integer` | `NULL` / `server_default="0"` | Sanitized error detail and recovery retry count |
+| `processing_started_at` / `heartbeat_at` / `created_at` / `completed_at` | `DateTime(timezone=True)` | `created_at server_default=now()` | Worker lease fencing, heartbeat, and completion timestamps |
+
+### 6.3 Alembic Migration Chain (17 Revisions)
 
 1. `13d0192e2e1e` — Create `users` and `notes`
 2. `473dbcc16c8e` — Create `recordings`
@@ -976,10 +1029,13 @@ erDiagram
 11. `f3a8b91c4d02` — Create `transcript_segment_translations`
 12. `a7c9d21f4b18` — Add `transcriptions.enable_diarization` and `transcript_segments.speaker_label`
 13. `b8f4c12e9a31` — Add `users.role`, `users.is_active`, and `ck_users_role`
-14. `c9e2a41d7f08` (**head**) — Create `admin_audit_logs` table and indexes
+14. `c9e2a41d7f08` — Create `admin_audit_logs` table and indexes
+15. `d4f1a8c2b903` — Create `user_ai_configs` and add embedding/indexing tracking columns to `knowledge_chunks` and `transcriptions`
+16. `e5a7c91f3b24` — Create `knowledge_reindex_jobs` table with one-active-job-per-user partial unique index
+17. `f6b8d30a1c42` (**head**) — Add `user_ai_configs.selected_provider` (`ck_user_ai_configs_selected_provider`) and backfill existing rows
 
 **Schema / Migration Audit Findings:**
-- `backend/alembic/env.py` now imports all 10 ORM models (`User`, `Note`, `Recording`, `Tag`, `Transcription`, `TranscriptSegment`, `TranscriptSegmentTranslation`, `KnowledgeChunk`, `ActionItem`, `AdminAuditLog`) across all 11 database tables.
+- `backend/alembic/env.py` imports all 12 ORM model classes (`User`, `Note`, `Recording`, `Tag`, `Transcription`, `TranscriptSegment`, `TranscriptSegmentTranslation`, `KnowledgeChunk`, `KnowledgeReindexJob`, `ActionItem`, `AdminAuditLog`, `UserAIConfig`) across all 13 database tables.
 - Migration `0b2ed959b641` does not run `op.execute("CREATE EXTENSION IF NOT EXISTS vector")`, assuming the `vector` extension is pre-created in Postgres.
 - `pgvector` Python package is omitted from `backend/requirements.txt`.
 - Because `Vector(3072)` exceeds pgvector's 2,000-dimension limit for `vector` HNSW/IVFFlat indexes (without `halfvec` casting), `knowledge_chunks.embedding` uses an exact sequential scan scoped per `user_id` rather than an ANN index.
@@ -990,19 +1046,20 @@ erDiagram
 
 ### 7.1 Automated Backend Test Suite (`pytest`)
 - **Strict Isolation (`backend/tests/conftest.py`):** Requires `TEST_DATABASE_URL` pointing strictly to `voicenote_test` (exits `returncode=2` if missing or targeting `voicenote`), sets test env vars before importing `app.*`, verifies `current_database() == 'voicenote_test'` before truncating tables, clears Azure credentials, redirects `AUDIO_STORAGE_DIR` to `tmp_path`, and autouse-blocks real Azure Speech & Translator SDK/HTTP calls.
-- **Suite Inventory (26 modules including RBAC, Audit Logs & Speech STT checks):**
+- **Suite Inventory (30 modules including RBAC, Audit Logs, Speech STT, BYOK, Re-Indexing & Access Gating):**
   - Core, Auth & RBAC: `test_health.py`, `test_auth.py`, `test_admin_api.py`, `test_admin_audit_logs.py`
   - Notes, Tags & Keyword Search: `test_notes_and_tags.py`, `test_search.py`
   - Audio & Subtitles: `test_recordings.py`, `test_audio_chunking_service.py`, `test_subtitle_service.py`
   - Speech, Languages, Worker & Transcriptions API: `test_transcription_languages.py`, `test_azure_speech_service.py`, `test_transcription_worker.py`, `test_transcriptions_api.py`
   - Translation: `test_azure_translation_service.py`, `test_segment_translation_service.py`
   - AI Services, Workspace & Action Items: `test_ai_errors.py`, `test_azure_openai_service.py`, `test_ai_notes_service.py`, `test_ai_summary_service.py`, `test_ai_rewrite_service.py`, `test_ai_question_service.py`, `test_ai_flashcard_service.py`, `test_ai_workspace_service.py`, `test_ai_workspace_api.py`, `test_action_item_service.py`, `test_action_items_api.py`
-- **Latest Verified Result (after commit `bc390a6`):** **400 passed, 1 skipped** in `82.13s` against `voicenote_test` (the single skipped test is `test_w22_process_transcription_rejects_symlink_escape`, skipped cleanly on Windows when symlink creation lacks OS privilege `WinError 1314`).
-- *(Historical Phase 0–10 baseline at `7e42b95` was `376 passed, 1 skipped` across 24 test modules before adding `test_admin_api.py` and `test_admin_audit_logs.py`.)*
+  - BYOK, Re-Indexing & Access Gating: `test_user_ai_config.py`, `test_byok_integration.py`, `test_reindex_jobs.py`, `test_ai_access_gating.py`
+- **Latest Verified Result (at commit `7ca6df1`):** **457 passed, 1 skipped** in `125.17s` against `voicenote_test` (the single skipped test is `test_w22_process_transcription_rejects_symlink_escape`, skipped cleanly on Windows when symlink creation lacks OS privilege `WinError 1314`).
+- *(Earlier milestones: `400 passed, 1 skipped` across 26 modules at `bc390a6`, and `376 passed, 1 skipped` across 24 modules at `7e42b95`.)*
 
 ### 7.2 Frontend Verification Status
 - **Typography Lint (`npm run lint:type`):** **Passed** with `0` typography rule violations (`scripts/lint-type.js`).
-- **Production Build:** `npm run build` (`vite build` in `voicenote/frontend`) **passed** (`1774 modules transformed`, `8.78s`).
+- **Production Build:** `npm run build` (`vite build` in `voicenote/frontend`) **passed** (`1777 modules transformed`, `5.77s`).
 - **Missing Automation:** `frontend/package.json` includes `dev`, `build`, `preview`, and `lint:type`—no automated unit (`vitest`) or E2E (`playwright`) test runner is committed.
 
 ### 7.3 Automated vs. Manual vs. Unverified Coverage
@@ -1016,6 +1073,7 @@ erDiagram
 | AI Workspace, Semantic Search & Ask My Recordings | Mocked OpenAI unit/API tests + indexing hook tests | Live browser verification of Semantic Search & Ask My Recordings (`bc390a6`) | Dedicated unit/integration tests directly for `rag_service.py` & `GET /search/semantic` cosine ordering |
 | Action Items | Covered (`test_action_item_service`, `test_action_items_api`) | Dashboard/AI extraction live HTTP verified | Full interactive Action Items edge-case QA |
 | **RBAC, Admin Console & Audit Logs** | Covered (`test_admin_api`, `test_admin_audit_logs`, cross-user isolation, `FOR UPDATE` guards) | Live Admin Dashboard, User Management mutations, Audit Log filters/pagination, and Admin Profile verified | Rate limiting & server-side JWT `token_version` revocation |
+| **BYOK, Re-Indexing & Access Gating** | Covered (`test_user_ai_config`, `test_byok_integration`, `test_reindex_jobs`, `test_ai_access_gating`) | Settings BYOK UI & real Azure Test Connection verified | Dedicated frontend unit/E2E assertions for `AiLockedState` |
 | **Text-to-Speech (`routers/tts.py`)** | **Zero dedicated pytest modules** | Verified live via Gujarati TTS (`source="tts"`) & playback | Dedicated mocked `tts.py` unit + API integration tests |
 
 ### 7.4 Known Security, Error-Handling & Operational Risks
@@ -1025,15 +1083,20 @@ erDiagram
 4. **Broad `502` error catching in `POST /tts/synthesize`:** `routers/tts.py` catches generic `Exception` instead of distinguishing timeouts/unavailable states or cleaning partial translation issues carefully.
 5. **No rate limiting:** Registration, login, upload, TTS, and expensive Azure OpenAI/Translator endpoints have no throttling/quota checks.
 6. **Sample audio / dump files in workspace:** Non-code artifacts (`voicenote/voicenote_backup.dump`, sample `.wav`/`.m4a` files in `voicenote/backend/`) exist in the local workspace and are gitignored by `*.dump`/`*.wav`/`*.m4a`.
-7. **Sync vector indexing during CRUD requests:** `index_note()` and `index_transcript()` make synchronous `text-embedding-3-large` calls inside HTTP handlers (mitigated by catch-and-rollback, though adding HTTP latency when OpenAI is slow).
+7. **Best-effort sync indexing during single-item CRUD:** Full-library re-indexing now runs asynchronously via PostgreSQL `knowledge_reindex_jobs` (`reindex_worker.py` + `embedding_service.py` batching), while single-note create/update and transcript segment edit still attempt best-effort indexing inline (caught & rolled back on failure/lock so edits succeed).
 
 ---
 
 ## 8. Phase 11 Preparation — Deployment & RBAC Analysis
 
-*(RBAC and Admin Audit Logs from this analysis were subsequently implemented in commit `a541ad7`; production deployment hardening notes remain active recommendations.)*
+*(RBAC and Admin Audit Logs from this analysis were implemented in commit `a541ad7`, followed by BYOK, background re-indexing, and AI access gating in `7ca6df1`; production Azure cloud deployment remains a future task.)*
 
-### 8.1 Production Deployment Considerations
+### 8.1 Post-Phase-10 Implementation — BYOK, Background Re-Indexing & AI Access Gating (`7ca6df1`)
+- **Provider Selection & Gating:** `user_ai_configs.selected_provider` (`'default'` | `'custom'` | `NULL`) enforces explicit provider opt-in before unlocking OpenAI endpoints or background embedding workers (`403 Forbidden` via `AIWorkspaceLockedError`, without signing users out). Non-OpenAI routes (auth, notes/tags, audio upload/stream/playback, transcription CRUD/export/translation, `/search/segments`, Neural TTS, saved action items) stay unlocked.
+- **Encrypted BYOK & SSRF Safeguards:** Saved API keys use AES-256-GCM bound to `user_id` (`AI_CREDENTIALS_ENCRYPTION_KEY`) and fail closed if unconfigured. User endpoints are restricted to HTTPS Azure OpenAI / Cognitive Services suffixes with private/loopback DNS blocking and redirects disabled. Connection tests verify both v1 Responses JSON schema output and 3,072-dim embeddings; credential edits clear verification (`last_test_status = None`), runtime `401`/`403`/`404` failures invalidate BYOK (`last_test_status = 'invalid'`) across routes and workers without fallback to Default AI, while transient timeouts/`429`/`5xx` leave BYOK valid.
+- **Asynchronous Batched Re-Indexing:** `knowledge_reindex_jobs` queues per-user re-indexing via `POST /settings/ai/reindex` (`202 Accepted`), processed inside `transcription_worker.run_worker()` via `reindex_worker.py` using bounded batches (`16` items / `24,000` chars), `Retry-After` backoff, 3,072-dim checks, lease heartbeats, mid-job config-change detection, and automatic yielding when pending transcriptions arrive.
+
+### 8.2 Production Deployment Considerations
 - **Dependency & Migration Hygiene:** Add `pgvector` to `backend/requirements.txt`, add `op.execute("CREATE EXTENSION IF NOT EXISTS vector")` (safe preflight), keep all ORM models registered in `backend/alembic/env.py` (which now imports `ActionItem` and `AdminAuditLog` alongside the earlier models), and run `alembic upgrade head` in a release hook before starting API/worker containers.
 - **Containerization & Process Topology:** Run separate containers/services behind a reverse proxy (HTTPS termination, e.g., Nginx/Caddy/Azure Container Apps):
   1. `frontend` static bundle served by CDN/Nginx (`dist/` built with production `VITE_API_BASE_URL`).
@@ -1043,7 +1106,7 @@ erDiagram
 - **Audio Storage Scaling:** Local `AUDIO_STORAGE_DIR` works for single-host Docker mounts; scaling API and worker across separate nodes requires shared network storage (NFS/Azure Files) or migrating `storage_service.py` to Azure Blob Storage with signed SAS or backend streaming.
 - **Observability & Background Indexing:** Consider moving `index_note` / `index_transcript` out of synchronous request threads into a lightweight job queue or FastAPI `BackgroundTasks` (with retry tracking), and add structured JSON logs + metrics for worker leases, queue depth, and Azure latency.
 
-### 8.2 Role-Based Access Control (RBAC) Analysis & Implementation Summary
+### 8.3 Role-Based Access Control (RBAC) Analysis & Implementation Summary
 
 #### Implemented Authentication & Authorization (`a541ad7`)
 - **Authentication:** Stateless HS256 Bearer JWTs (`sub=user_id`, `exp=now + 30m`) backed by Argon2 password hashes in `users`.
@@ -1100,7 +1163,7 @@ erDiagram
 
 ### Verification Performed Before Updating This Document
 - **File Paths Verified:** Every backend model, schema, router, core utility, worker, migration, service, CLI script, test module, config template, and frontend page/component/hook/API path cited in this document was directly verified in `c:/Users/hirva/Documents/Hirva_Project/VoiceNote/voicenote/`.
-- **API & Schema Parity:** All REST endpoints (47 endpoints across 12 routers + `/health`), HTTP methods, request schemas, response models, error status codes, and constraints were matched directly against `backend/app/routers/*.py` and `backend/app/schemas/*.py`.
-- **Database Parity:** All 11 database tables, column definitions, constraints, and all 14 Alembic migrations (`13d0192e2e1e` through `c9e2a41d7f08`) were verified directly against `backend/app/models/*.py` and `backend/alembic/versions/*.py`.
-- **Test Parity (`bc390a6`):** Verified directly against `voicenote_test` (`400 passed, 1 skipped` in `82.13s`), `npm run lint:type` (`0` violations), and `npm run build` (`1774 modules transformed`, `8.78s`).
+- **API & Schema Parity:** All REST endpoints (55 router endpoints across 13 routers + `/health`), HTTP methods, request schemas, response models, error status codes, and constraints were matched directly against `backend/app/routers/*.py` and `backend/app/schemas/*.py`.
+- **Database Parity:** All 13 database tables (`12` ORM model classes + `note_tags`), column definitions, constraints, and all 17 Alembic migrations (`13d0192e2e1e` through `f6b8d30a1c42`) were verified directly against `backend/app/models/*.py` and `backend/alembic/versions/*.py`.
+- **Test Parity (`7ca6df1`):** Verified directly against `voicenote_test` (`457 passed, 1 skipped` in `125.17s`), `npm run lint:type` (`0` violations), and `npm run build` (`1777 modules transformed`, `5.77s`).
 - **Secrets Hygiene:** Real `.env` and `.env.test` contents were never opened or reproduced; only variable names and placeholder conventions from `.env.example` and `config.py` are documented.
