@@ -296,6 +296,9 @@ def test_byok_lifecycle_test_gating_runtime_invalidation_delete_and_switch(
     monkeypatch.setattr(socket, "getaddrinfo", _fake_public_getaddrinfo)
     monkeypatch.setattr(settings, "AZURE_OPENAI_API_KEY", "tavya-default-key")
     monkeypatch.setattr(settings, "AZURE_OPENAI_ENDPOINT", "https://tavya-default.openai.azure.com")
+    # This lifecycle test probes all AI endpoints repeatedly across 6 state transitions.
+    monkeypatch.setattr(settings, "RATE_LIMIT_AI_MAX", 200)
+    monkeypatch.setattr(settings, "RATE_LIMIT_BYOK_ADMIN_MAX", 100)
 
     user_a, headers_a = create_authenticated_user(name="Alpha", email="alpha.gating@example.com")
     user_b, headers_b = create_authenticated_user(name="Beta", email="beta.gating@example.com")
@@ -499,6 +502,9 @@ def test_transcription_worker_byok_error_handling(
     monkeypatch.setattr(socket, "getaddrinfo", _fake_public_getaddrinfo)
     monkeypatch.setattr(settings, "AZURE_OPENAI_API_KEY", "tavya-default-key")
     monkeypatch.setattr(settings, "AZURE_OPENAI_ENDPOINT", "https://tavya-default.openai.azure.com")
+    # This lifecycle test probes all AI endpoints repeatedly across 6 state transitions.
+    monkeypatch.setattr(settings, "RATE_LIMIT_AI_MAX", 200)
+    monkeypatch.setattr(settings, "RATE_LIMIT_BYOK_ADMIN_MAX", 100)
 
     user, headers = create_authenticated_user(name="Worker User", email="worker.byok@example.com")
     _, rec = _seed_user_resources(db_session, user_id=user["id"])

@@ -14,6 +14,7 @@ from app.models.transcription import Transcription
 from app.worker import transcription_worker
 from app.worker.transcription_worker import (
     claim_next_job,
+    process_pending_item_indexing,
     process_transcription,
     recover_interrupted_jobs,
     run_worker,
@@ -391,11 +392,11 @@ def test_w3_process_transcription_success_persists_segments_and_cleans_temp_wav(
 
 def test_w23_process_transcription_triggers_knowledge_indexing(
     db_session,
-    authenticated_user,
+    ai_unlocked_user,
     temp_audio_storage,
     monkeypatch,
 ):
-    user, _ = authenticated_user
+    user, _ = ai_unlocked_user
 
     recording, job, audio_path = _create_recording_and_job(
         db_session,
@@ -426,9 +427,14 @@ def test_w23_process_transcription_triggers_knowledge_indexing(
             ],
         }
 
-    def mock_index_transcript(db, recording_id, user_id):
+    from app.services import embedding_service, knowledge_service
+
+    real_prepare = knowledge_service._prepare_transcript_embeddings
+
+    def tracked_prepare_transcript(db, recording_id, user_id):
         recorded_calls["recording_id"] = recording_id
         recorded_calls["user_id"] = user_id
+        return real_prepare(db, recording_id, user_id)
 
     monkeypatch.setattr(
         transcription_worker,
@@ -440,13 +446,20 @@ def test_w23_process_transcription_triggers_knowledge_indexing(
         "transcribe_audio",
         mock_transcribe_audio,
     )
-
-    from app.services import knowledge_service
-
     monkeypatch.setattr(
         knowledge_service,
-        "index_transcript",
-        mock_index_transcript,
+        "_prepare_transcript_embeddings",
+        tracked_prepare_transcript,
+    )
+    monkeypatch.setattr(
+        embedding_service,
+        "generate_embeddings_batch",
+        lambda texts, **_kw: [[0.01] * 3072 for _ in texts],
+    )
+    monkeypatch.setattr(
+        knowledge_service,
+        "generate_embeddings_batch",
+        lambda texts, **_kw: [[0.01] * 3072 for _ in texts],
     )
 
     claimed_id = claim_next_job()
@@ -462,8 +475,15 @@ def test_w23_process_transcription_triggers_knowledge_indexing(
         .one()
     )
 
+    # Transcription completion queues indexing cleanly without blocking on Azure OpenAI.
     assert completed_job.status == "completed"
+    assert completed_job.indexing_status == "pending"
+    assert recorded_calls == {}
 
+    assert process_pending_item_indexing() is True
+    db_session.expire_all()
+    db_session.refresh(completed_job)
+    assert completed_job.indexing_status == "completed"
     assert recorded_calls == {
         "recording_id": recording.id,
         "user_id": user["id"],
@@ -472,11 +492,11 @@ def test_w23_process_transcription_triggers_knowledge_indexing(
 
 def test_w24_process_transcription_survives_knowledge_indexing_failure(
     db_session,
-    authenticated_user,
+    ai_unlocked_user,
     temp_audio_storage,
     monkeypatch,
 ):
-    user, _ = authenticated_user
+    user, _ = ai_unlocked_user
 
     recording, job, audio_path = _create_recording_and_job(
         db_session,
@@ -505,7 +525,7 @@ def test_w24_process_transcription_survives_knowledge_indexing_failure(
             ],
         }
 
-    def mock_index_transcript(db, recording_id, user_id):
+    def fail_embeddings(*_args, **_kwargs):
         raise RuntimeError("Simulated knowledge indexing failure")
 
     monkeypatch.setattr(
@@ -519,12 +539,17 @@ def test_w24_process_transcription_survives_knowledge_indexing_failure(
         mock_transcribe_audio,
     )
 
-    from app.services import knowledge_service
+    from app.services import embedding_service, knowledge_service
 
     monkeypatch.setattr(
+        embedding_service,
+        "generate_embeddings_batch",
+        fail_embeddings,
+    )
+    monkeypatch.setattr(
         knowledge_service,
-        "index_transcript",
-        mock_index_transcript,
+        "generate_embeddings_batch",
+        fail_embeddings,
     )
 
     claimed_id = claim_next_job()
@@ -541,10 +566,17 @@ def test_w24_process_transcription_survives_knowledge_indexing_failure(
     )
 
     assert completed_job.status == "completed"
+    assert completed_job.indexing_status == "pending"
     assert completed_job.full_text == (
         "Transcription should remain completed."
     )
     assert completed_job.error_message is None
+
+    assert process_pending_item_indexing() is True
+    db_session.expire_all()
+    db_session.refresh(completed_job)
+    assert completed_job.status == "completed"
+    assert completed_job.indexing_status == "failed"
 
     segments = (
         db_session.query(TranscriptSegment)
@@ -1953,7 +1985,10 @@ def test_w30_manual_retry_after_partial_multi_chunk_failure_restarts_from_chunk_
     assert failed.language == "en-IN"
     assert len(failed.segments) == 1
 
-    # Manual retry clears old segments AND resets checkpoint/language counters.
+    # Manual retry clears old segments AND resets checkpoint/language counters + indexing lease.
+    failed.indexing_started_at = datetime.now(timezone.utc)
+    db_session.commit()
+
     retry_resp = client.post(
         f"/recordings/{recording.id}/transcription/retry",
         headers=headers,
@@ -1963,6 +1998,7 @@ def test_w30_manual_retry_after_partial_multi_chunk_failure_restarts_from_chunk_
     db_session.expire_all()
     retried = db_session.query(Transcription).filter(Transcription.id == job.id).one()
     assert retried.status == "pending"
+    assert retried.indexing_started_at is None
     assert retried.enable_diarization is True
     assert retried.retry_count == 1
     assert retried.completed_chunks == 0

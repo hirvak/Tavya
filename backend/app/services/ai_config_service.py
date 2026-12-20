@@ -293,6 +293,38 @@ def get_user_ai_config_status(db: Session, user_id: int) -> dict:
     return _serialize_user_ai_config(db, user_id=user_id, config=config)
 
 
+def is_ai_provider_unset(db: Session, user_id: int) -> bool:
+    """Return True when the user has not selected any AI provider yet ('unset')."""
+    config = (
+        db.query(UserAIConfig)
+        .filter(UserAIConfig.user_id == user_id)
+        .first()
+    )
+    return config is None or config.selected_provider is None
+
+
+def should_queue_background_indexing(db: Session, user_id: int) -> bool:
+    """
+    Return True when background indexing should be queued for this user's content.
+
+    When the user's AI provider selection is still 'unset' (selected_provider IS NULL)
+    or uses an unverified/invalidated custom BYOK key, ordinary note creation and
+    transcript completion leave indexing_status unset so we do not create spurious
+    failed indexing jobs. Once a valid provider is configured, existing unindexed
+    content remains eligible for background re-indexing.
+    """
+    config = (
+        db.query(UserAIConfig)
+        .filter(UserAIConfig.user_id == user_id)
+        .first()
+    )
+    if config is None or config.selected_provider is None:
+        return False
+    if config.selected_provider == "custom" and config.last_test_status != "valid":
+        return False
+    return True
+
+
 def invalidate_user_byok_status(db: Session, user_id: int) -> None:
     """Mark a user's active BYOK configuration invalid after a runtime auth/deployment error."""
     config = (

@@ -53,6 +53,23 @@ class Settings(BaseSettings):
 
     AZURE_OPENAI_EMBEDDING_DEPLOYMENT: str = "text-embedding-3-large"
     AI_CREDENTIALS_ENCRYPTION_KEY: str | None = None
+
+    # Rate limiting & reverse-proxy settings
+    RATE_LIMIT_ENABLED: bool = True
+    TRUSTED_PROXY_COUNT: int = Field(default=0, ge=0)
+    RATE_LIMIT_AUTH_LOGIN_MAX: int = Field(default=15, ge=1)
+    RATE_LIMIT_AUTH_LOGIN_WINDOW_SECONDS: int = Field(default=60, ge=1)
+    RATE_LIMIT_AUTH_REGISTER_MAX: int = Field(default=10, ge=1)
+    RATE_LIMIT_AUTH_REGISTER_WINDOW_SECONDS: int = Field(default=300, ge=1)
+    RATE_LIMIT_UPLOAD_MAX: int = Field(default=20, ge=1)
+    RATE_LIMIT_UPLOAD_WINDOW_SECONDS: int = Field(default=300, ge=1)
+    RATE_LIMIT_TTS_MAX: int = Field(default=20, ge=1)
+    RATE_LIMIT_TTS_WINDOW_SECONDS: int = Field(default=300, ge=1)
+    RATE_LIMIT_BYOK_ADMIN_MAX: int = Field(default=12, ge=1)
+    RATE_LIMIT_BYOK_ADMIN_WINDOW_SECONDS: int = Field(default=300, ge=1)
+    RATE_LIMIT_AI_MAX: int = Field(default=30, ge=1)
+    RATE_LIMIT_AI_WINDOW_SECONDS: int = Field(default=60, ge=1)
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",

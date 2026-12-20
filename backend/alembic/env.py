@@ -3,6 +3,8 @@ from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config
 from sqlalchemy import pool
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from alembic import context
 
@@ -18,6 +20,7 @@ from app.models import (
     TranscriptSegmentTranslation,
     KnowledgeChunk,
     KnowledgeReindexJob,
+    RateLimitBucket,
     ActionItem,
     AdminAuditLog,
     UserAIConfig,
@@ -84,6 +87,24 @@ def run_migrations_online() -> None:
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
+
+    with connectable.connect() as preflight_conn:
+        has_vector = preflight_conn.execute(
+            text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+        ).scalar()
+        if not has_vector:
+            try:
+                preflight_conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+                preflight_conn.commit()
+            except SQLAlchemyError as exc:
+                preflight_conn.rollback()
+                raise RuntimeError(
+                    "PostgreSQL 'vector' extension (pgvector) is not installed in the "
+                    "target database and could not be created automatically. Verify "
+                    "pgvector is available and allowed (for example, 'azure.extensions' "
+                    "on Azure PostgreSQL Flexible Server) or run 'CREATE EXTENSION IF "
+                    "NOT EXISTS vector;' with an admin role before migrating."
+                ) from exc
 
     with connectable.connect() as connection:
         context.configure(

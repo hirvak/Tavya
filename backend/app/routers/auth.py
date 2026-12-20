@@ -4,6 +4,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from app.core.constants import ROLE_USER
+from app.core.rate_limit import rate_limit_ip
 from app.db import get_db
 from app.models.user import User
 from app.schemas.user import UserRegister, UserResponse
@@ -26,7 +27,16 @@ router = APIRouter(
 @router.post(
     "/register",
     response_model=UserResponse,
-    status_code=status.HTTP_201_CREATED
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[
+        Depends(
+            rate_limit_ip(
+                "auth_register",
+                max_requests_attr="RATE_LIMIT_AUTH_REGISTER_MAX",
+                window_seconds_attr="RATE_LIMIT_AUTH_REGISTER_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def register_user(
     user_data: UserRegister,
@@ -67,7 +77,19 @@ def register_user(
     return new_user
     
 
-@router.post("/login", response_model=Token)
+@router.post(
+    "/login",
+    response_model=Token,
+    dependencies=[
+        Depends(
+            rate_limit_ip(
+                "auth_login",
+                max_requests_attr="RATE_LIMIT_AUTH_LOGIN_MAX",
+                window_seconds_attr="RATE_LIMIT_AUTH_LOGIN_WINDOW_SECONDS",
+            )
+        )
+    ],
+)
 def login_user(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db)

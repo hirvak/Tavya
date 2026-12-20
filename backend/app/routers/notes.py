@@ -17,6 +17,7 @@ from app.schemas.note import (
 from app.dependencies import get_current_user
 from app.models.tag import Tag
 from app.schemas.tag import NoteTagsUpdate
+from app.services.ai_config_service import should_queue_background_indexing
 
 
 router = APIRouter(
@@ -49,6 +50,8 @@ def create_note(
                 detail="Recording not found.",
             )
 
+    queue_indexing = should_queue_background_indexing(db, current_user.id)
+
     new_note = Note(
         title=note_data.title,
         content=note_data.content,
@@ -56,26 +59,15 @@ def create_note(
         recording_id=recording_id,
         content_type=note_data.content_type,
         structured_content=note_data.structured_content,
+        indexing_status="pending" if queue_indexing else None,
+        indexing_error=None,
+        indexing_attempts=0,
+        indexing_started_at=None,
     )
 
     db.add(new_note)
     db.commit()
     db.refresh(new_note)
-
-    # Automatically index the newly created note
-    try:
-        from app.services.knowledge_service import index_note
-
-        index_note(db, new_note.id, current_user.id)
-        logger.info("Successfully indexed note %s", new_note.id)
-
-    except Exception:
-        db.rollback()
-        logger.exception(
-            "Knowledge indexing failed for note %s",
-            new_note.id,
-        )
-        db.refresh(new_note)
 
     return new_note
 
@@ -171,26 +163,23 @@ def update_note(
     if raw_update.get("content_type") == "normal":
         update_data["structured_content"] = None
 
+    content_changed = (
+        ("title" in update_data and update_data["title"] != note.title)
+        or ("content" in update_data and update_data["content"] != note.content)
+    )
+
     for key, value in update_data.items():
         setattr(note, key, value)
 
+    if content_changed:
+        queue_indexing = should_queue_background_indexing(db, current_user.id)
+        note.indexing_status = "pending" if queue_indexing else None
+        note.indexing_error = None
+        note.indexing_attempts = 0
+        note.indexing_started_at = None
+
     db.commit()
     db.refresh(note)
-
-    # Automatically reindex the updated note
-    try:
-        from app.services.knowledge_service import index_note
-
-        index_note(db, note.id, current_user.id)
-        logger.info("Successfully reindexed note %s", note.id)
-
-    except Exception:
-        db.rollback()
-        logger.exception(
-            "Knowledge reindexing failed for note %s",
-            note.id,
-        )
-        db.refresh(note)
 
     return note
 

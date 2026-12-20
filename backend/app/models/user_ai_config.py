@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     String,
     Text,
+    UniqueConstraint,
     false,
     func,
 )
@@ -29,6 +30,7 @@ class UserAIConfig(Base):
             "selected_provider IS NULL OR selected_provider IN ('default', 'custom')",
             name="ck_user_ai_configs_selected_provider",
         ),
+        UniqueConstraint("user_id", name="uq_user_ai_configs_user_id"),
     )
 
     id: Mapped[int] = mapped_column(

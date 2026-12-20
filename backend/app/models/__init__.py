@@ -9,4 +9,5 @@ from app.models.knowledge_chunk import KnowledgeChunk
 from app.models.action_item import ActionItem
 from app.models.admin_audit_log import AdminAuditLog
 from app.models.knowledge_reindex_job import KnowledgeReindexJob
+from app.models.rate_limit_bucket import RateLimitBucket
 from app.models.user_ai_config import UserAIConfig

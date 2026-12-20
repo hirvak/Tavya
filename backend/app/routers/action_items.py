@@ -9,6 +9,7 @@ from app.schemas.action_items import (
     ActionItemCreate,
     ActionItemRead,
 )
+from app.core.rate_limit import rate_limit_user
 from app.db import get_db
 from app.dependencies import get_current_user
 from app.models.user import User
@@ -106,6 +107,15 @@ def handle_ai_provider_error(
     "/extract",
     response_model=ActionItemResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "ai_requests",
+                max_requests_attr="RATE_LIMIT_AI_MAX",
+                window_seconds_attr="RATE_LIMIT_AI_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def extract_action_items_endpoint(
     request: ActionItemRequest,
@@ -165,6 +175,15 @@ def extract_action_items_endpoint(
 @router.post(
     "/extract/note/{note_id}",
     response_model=SavedContentActionItemResponse,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "ai_requests",
+                max_requests_attr="RATE_LIMIT_AI_MAX",
+                window_seconds_attr="RATE_LIMIT_AI_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def extract_from_note(
     note_id: int,
@@ -227,6 +246,15 @@ def extract_from_note(
 @router.post(
     "/extract/recording/{recording_id}",
     response_model=SavedContentActionItemResponse,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "ai_requests",
+                max_requests_attr="RATE_LIMIT_AI_MAX",
+                window_seconds_attr="RATE_LIMIT_AI_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def extract_from_recording(
     recording_id: int,

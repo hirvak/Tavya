@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import rate_limit_user
 from app.db import get_db
 from app.dependencies import get_current_user
 from app.models.user import User
@@ -34,6 +35,15 @@ router = APIRouter(
     "/generate",
     response_model=AIWorkspaceResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "ai_requests",
+                max_requests_attr="RATE_LIMIT_AI_MAX",
+                window_seconds_attr="RATE_LIMIT_AI_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def generate_workspace_content(
     request: AIWorkspaceRequest,

@@ -10,15 +10,17 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import or_
+from sqlalchemy import exists, or_
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.core.config import settings
 from app.core.constants import MAX_RETRIES
 from app.db import SessionLocal
+from app.models.note import Note
 from app.models.recording import Recording
 from app.models.transcription import Transcription
 from app.models.transcript_segment import TranscriptSegment
+from app.models.user_ai_config import UserAIConfig
 from app.core.transcription_languages import (
     CODE_MIXED_LANGUAGE_CANDIDATES,
     normalize_transcription_language,
@@ -45,6 +47,20 @@ _SAFE_FFMPEG_VALUE_ERRORS = frozenset({
 })
 
 _shutdown_requested = threading.Event()
+_indexing_turn_lock = threading.Lock()
+_prefer_transcript_next = False
+
+
+def _retry_eligible_user_exists(user_id_col):
+    """Return a SQL EXISTS filter matching users with an active retry-eligible AI provider."""
+    return exists().where(
+        UserAIConfig.user_id == user_id_col,
+        UserAIConfig.selected_provider.is_not(None),
+        or_(
+            UserAIConfig.selected_provider != "custom",
+            UserAIConfig.last_test_status == "valid",
+        ),
+    )
 
 
 def _handle_shutdown_signal(signum, _frame):
@@ -359,16 +375,201 @@ def _format_chunk_speaker_label(
     return f"{label[:prefix_len]}-{digest}"
 
 
-def _index_completed_transcript(recording_id: int):
+def _lease_matches(
+    current_status: str | None,
+    current_started_at: datetime | None,
+    claimed_lease: datetime | None,
+) -> bool:
+    """Return True when the database row still holds the caller's active lease."""
+    if claimed_lease is None:
+        return True
+    return (
+        current_status == "processing"
+        and current_started_at is not None
+        and _as_utc(current_started_at) == claimed_lease
+    )
+
+
+def _persist_indexing_failure(
+    db,
+    row: Note | Transcription | None,
+    *,
+    user_id: int,
+    exc: Exception,
+    claimed_lease: datetime | None,
+    should_queue_fn,
+) -> None:
+    """Record sanitized failure or unset-provider state while preserving active lease fencing."""
+    if row is None or not _lease_matches(
+        row.indexing_status,
+        row.indexing_started_at,
+        claimed_lease,
+    ):
+        db.rollback()
+        return
+
+    from app.services.ai_errors import AIWorkspaceLockedError, sanitize_indexing_error
+
+    row.indexing_started_at = None
+    if isinstance(exc, AIWorkspaceLockedError) and should_queue_fn(db, user_id):
+        row.indexing_status = None
+        row.indexing_error = None
+    else:
+        row.indexing_status = "failed"
+        row.indexing_error = sanitize_indexing_error(exc)
+        row.indexing_attempts = (row.indexing_attempts or 0) + 1
+    db.commit()
+
+
+def _index_note_job(
+    note_id: int,
+    *,
+    claimed_lease: datetime | None = None,
+) -> None:
+    """
+    Generate and atomically commit embeddings for a single Note.
+
+    When claimed_lease is supplied, embeddings are computed before acquiring a row lock
+    on Note, and KnowledgeChunk replacement + 'completed' status commit only if the
+    lease is still active (discarding stale results if the user edited the note mid-flight).
+    """
+    from app.services.ai_config_service import (
+        handle_runtime_byok_failure,
+        is_ai_provider_unset,
+    )
+    from app.services.knowledge_service import (
+        _prepare_note_embeddings,
+        _write_note_chunks,
+        index_note,
+    )
+
+    db = SessionLocal()
+    user_id: int | None = None
+
+    try:
+        user_id = (
+            db.query(Note.user_id)
+            .filter(Note.id == note_id)
+            .scalar()
+        )
+        if user_id is None:
+            logger.warning("Skipping note indexing; note %s no longer exists", note_id)
+            return
+
+        if claimed_lease is None:
+            index_note(db, note_id, user_id)
+            note = (
+                db.query(Note)
+                .filter(Note.id == note_id)
+                .with_for_update()
+                .first()
+            )
+            if note is not None:
+                note.indexing_status = "completed"
+                note.indexing_error = None
+                note.indexing_attempts = (note.indexing_attempts or 0) + 1
+                note.indexing_started_at = None
+                note.indexed_at = datetime.now(timezone.utc)
+                db.commit()
+            return
+
+        (
+            chunks,
+            embeddings,
+            provider,
+            model,
+            profile_hash,
+        ) = _prepare_note_embeddings(db, note_id, user_id)
+
+        note = (
+            db.query(Note)
+            .filter(Note.id == note_id)
+            .with_for_update()
+            .first()
+        )
+        if note is None or not _lease_matches(
+            note.indexing_status,
+            note.indexing_started_at,
+            claimed_lease,
+        ):
+            logger.info(
+                "Discarding stale note embeddings for note %s because note was edited or reclaimed",
+                note_id,
+            )
+            db.rollback()
+            return
+
+        _write_note_chunks(
+            db,
+            note_id,
+            user_id,
+            chunks,
+            embeddings,
+            provider,
+            model,
+            profile_hash,
+        )
+        note.indexing_status = "completed"
+        note.indexing_error = None
+        note.indexing_attempts = (note.indexing_attempts or 0) + 1
+        note.indexing_started_at = None
+        note.indexed_at = datetime.now(timezone.utc)
+        db.commit()
+
+        logger.info("Successfully indexed note %s", note_id)
+
+    except Exception as exc:
+        db.rollback()
+        if user_id is not None:
+            handle_runtime_byok_failure(db, user_id, exc)
+        logger.exception("Note indexing failed for note %s", note_id)
+        if user_id is not None:
+            try:
+                note = (
+                    db.query(Note)
+                    .filter(Note.id == note_id)
+                    .with_for_update()
+                    .first()
+                )
+                _persist_indexing_failure(
+                    db,
+                    note,
+                    user_id=user_id,
+                    exc=exc,
+                    claimed_lease=claimed_lease,
+                    should_queue_fn=is_ai_provider_unset,
+                )
+            except Exception:
+                db.rollback()
+                logger.exception(
+                    "Unable to persist indexing failure metadata for note %s",
+                    note_id,
+                )
+    finally:
+        db.close()
+
+
+def _index_completed_transcript(
+    recording_id: int,
+    *,
+    claimed_lease: datetime | None = None,
+):
     """
     Index a completed transcript independently of completion persistence.
 
     Uses the recording owner's active AI credentials via index_transcript(db, recording_id, user_id),
-    persists indexing_status/attempts/error safely, and never falls back to Tavya default on BYOK failure.
+    persists indexing_status/attempts/error safely with optional lease fencing, and never falls
+    back to Tavya default on BYOK failure.
     """
-    from app.services.ai_config_service import handle_runtime_byok_failure
-    from app.services.ai_errors import sanitize_indexing_error
-    from app.services.knowledge_service import index_transcript
+    from app.services.ai_config_service import (
+        handle_runtime_byok_failure,
+        is_ai_provider_unset,
+    )
+    from app.services.knowledge_service import (
+        _prepare_transcript_embeddings,
+        _write_transcript_chunks,
+        index_transcript,
+    )
 
     db = SessionLocal()
     user_id: int | None = None
@@ -385,19 +586,67 @@ def _index_completed_transcript(recording_id: int):
                 f"Could not find owner for recording {recording_id}"
             )
 
-        index_transcript(db, recording_id, user_id)
+        if claimed_lease is None:
+            index_transcript(db, recording_id, user_id)
 
-        transcription = (
-            db.query(Transcription)
-            .filter(Transcription.recording_id == recording_id)
-            .first()
-        )
-        if transcription is not None:
+            transcription = (
+                db.query(Transcription)
+                .filter(Transcription.recording_id == recording_id)
+                .first()
+            )
+            if transcription is not None:
+                transcription.indexing_status = "completed"
+                transcription.indexing_error = None
+                transcription.indexing_attempts = (
+                    transcription.indexing_attempts or 0
+                ) + 1
+                transcription.indexing_started_at = None
+                transcription.indexed_at = datetime.now(timezone.utc)
+                db.commit()
+        else:
+            (
+                prepared_chunks,
+                segment_ids,
+                embeddings,
+                provider,
+                model,
+                profile_hash,
+            ) = _prepare_transcript_embeddings(db, recording_id, user_id)
+
+            transcription = (
+                db.query(Transcription)
+                .filter(Transcription.recording_id == recording_id)
+                .with_for_update()
+                .first()
+            )
+            if transcription is None or not _lease_matches(
+                transcription.indexing_status,
+                transcription.indexing_started_at,
+                claimed_lease,
+            ):
+                logger.info(
+                    "Discarding stale transcript embeddings for recording %s because transcript was edited or reclaimed",
+                    recording_id,
+                )
+                db.rollback()
+                return
+
+            _write_transcript_chunks(
+                db,
+                user_id,
+                segment_ids,
+                prepared_chunks,
+                embeddings,
+                provider,
+                model,
+                profile_hash,
+            )
             transcription.indexing_status = "completed"
             transcription.indexing_error = None
             transcription.indexing_attempts = (
                 transcription.indexing_attempts or 0
             ) + 1
+            transcription.indexing_started_at = None
             transcription.indexed_at = datetime.now(timezone.utc)
             db.commit()
 
@@ -415,18 +664,21 @@ def _index_completed_transcript(recording_id: int):
             recording_id,
         )
         try:
-            transcription = (
-                db.query(Transcription)
-                .filter(Transcription.recording_id == recording_id)
-                .first()
+            tx_query = db.query(Transcription).filter(
+                Transcription.recording_id == recording_id
             )
-            if transcription is not None:
-                transcription.indexing_status = "failed"
-                transcription.indexing_error = sanitize_indexing_error(exc)
-                transcription.indexing_attempts = (
-                    transcription.indexing_attempts or 0
-                ) + 1
-                db.commit()
+            if claimed_lease is not None:
+                tx_query = tx_query.with_for_update()
+            transcription = tx_query.first()
+            if user_id is not None:
+                _persist_indexing_failure(
+                    db,
+                    transcription,
+                    user_id=user_id,
+                    exc=exc,
+                    claimed_lease=claimed_lease,
+                    should_queue_fn=is_ai_provider_unset,
+                )
         except Exception:
             db.rollback()
             logger.exception(
@@ -438,36 +690,232 @@ def _index_completed_transcript(recording_id: int):
         db.close()
 
 
+def claim_next_note_indexing() -> tuple[int, datetime] | None:
+    """Atomically claim the next pending Note indexing item using SKIP LOCKED."""
+    db = SessionLocal()
+    try:
+        candidate = (
+            db.query(Note)
+            .filter(Note.indexing_status == "pending")
+            .order_by(Note.updated_at.asc(), Note.id.asc())
+            .with_for_update(skip_locked=True)
+            .first()
+        )
+        if candidate is None:
+            return None
+
+        claimed_lease = datetime.now(timezone.utc)
+        candidate.indexing_status = "processing"
+        candidate.indexing_started_at = claimed_lease
+        db.commit()
+        return candidate.id, claimed_lease
+    except Exception:
+        db.rollback()
+        logger.exception("Failed to claim next note indexing job")
+        raise
+    finally:
+        db.close()
+
+
+def claim_next_transcript_indexing() -> tuple[int, datetime] | None:
+    """Atomically claim the next pending completed Transcription indexing item using SKIP LOCKED."""
+    db = SessionLocal()
+    try:
+        candidate = (
+            db.query(Transcription)
+            .filter(
+                Transcription.status == "completed",
+                Transcription.indexing_status == "pending",
+            )
+            .order_by(Transcription.created_at.asc(), Transcription.id.asc())
+            .with_for_update(skip_locked=True)
+            .first()
+        )
+        if candidate is None:
+            return None
+
+        claimed_lease = datetime.now(timezone.utc)
+        candidate.indexing_status = "processing"
+        candidate.indexing_started_at = claimed_lease
+        db.commit()
+        return candidate.recording_id, claimed_lease
+    except Exception:
+        db.rollback()
+        logger.exception("Failed to claim next transcript indexing job")
+        raise
+    finally:
+        db.close()
+
+
+def process_pending_item_indexing() -> bool:
+    """
+    Claim and process at most one pending Note or pending Transcript indexing item.
+
+    Alternates priority between Notes and Transcripts across successive calls so
+    continuous note writes cannot starve pending transcript-segment re-indexing,
+    falling back immediately to whichever queue has pending work.
+    """
+    global _prefer_transcript_next
+    with _indexing_turn_lock:
+        prefer_transcript = _prefer_transcript_next
+        _prefer_transcript_next = not _prefer_transcript_next
+
+    if prefer_transcript:
+        tx_claim = claim_next_transcript_indexing()
+        if tx_claim is not None:
+            recording_id, claimed_lease = tx_claim
+            _index_completed_transcript(recording_id, claimed_lease=claimed_lease)
+            return True
+
+        note_claim = claim_next_note_indexing()
+        if note_claim is not None:
+            note_id, claimed_lease = note_claim
+            _index_note_job(note_id, claimed_lease=claimed_lease)
+            return True
+    else:
+        note_claim = claim_next_note_indexing()
+        if note_claim is not None:
+            note_id, claimed_lease = note_claim
+            _index_note_job(note_id, claimed_lease=claimed_lease)
+            return True
+
+        tx_claim = claim_next_transcript_indexing()
+        if tx_claim is not None:
+            recording_id, claimed_lease = tx_claim
+            _index_completed_transcript(recording_id, claimed_lease=claimed_lease)
+            return True
+
+    return False
+
+
+def recover_interrupted_indexing_jobs(
+    stale_after_seconds: int | None = None,
+    now: datetime | None = None,
+) -> int:
+    """Recover stale 'processing' Note and Transcription indexing leases after worker crashes."""
+    timeout_seconds = (
+        settings.WORKER_STALE_JOB_SECONDS
+        if stale_after_seconds is None
+        else stale_after_seconds
+    )
+    if timeout_seconds <= 0:
+        raise ValueError("stale_after_seconds must be positive.")
+
+    reference_time = now if now is not None else datetime.now(timezone.utc)
+    if reference_time.tzinfo is None:
+        reference_time = reference_time.replace(tzinfo=timezone.utc)
+    cutoff = reference_time - timedelta(seconds=timeout_seconds)
+
+    db = SessionLocal()
+    recovered_count = 0
+    try:
+        stale_notes = (
+            db.query(Note)
+            .filter(
+                Note.indexing_status == "processing",
+                or_(
+                    Note.indexing_started_at <= cutoff,
+                    (
+                        Note.indexing_started_at.is_(None)
+                        & (Note.updated_at <= cutoff)
+                    ),
+                ),
+            )
+            .with_for_update(skip_locked=True)
+            .all()
+        )
+        for note in stale_notes:
+            note.indexing_started_at = None
+            if (note.indexing_attempts or 0) < MAX_RETRIES:
+                note.indexing_attempts = (note.indexing_attempts or 0) + 1
+                note.indexing_status = "pending"
+                note.indexing_error = (
+                    "Previous worker stopped before completing indexing; queued for retry."
+                )
+            else:
+                note.indexing_status = "failed"
+                note.indexing_error = (
+                    "Note indexing exceeded maximum retry limit after worker interruption."
+                )
+            recovered_count += 1
+
+        stale_transcriptions = (
+            db.query(Transcription)
+            .filter(
+                Transcription.status == "completed",
+                Transcription.indexing_status == "processing",
+                or_(
+                    Transcription.indexing_started_at <= cutoff,
+                    (
+                        Transcription.indexing_started_at.is_(None)
+                        & (Transcription.created_at <= cutoff)
+                    ),
+                ),
+            )
+            .with_for_update(skip_locked=True)
+            .all()
+        )
+        for tx in stale_transcriptions:
+            tx.indexing_started_at = None
+            if (tx.indexing_attempts or 0) < MAX_RETRIES:
+                tx.indexing_attempts = (tx.indexing_attempts or 0) + 1
+                tx.indexing_status = "pending"
+                tx.indexing_error = (
+                    "Previous worker stopped before completing indexing; queued for retry."
+                )
+            else:
+                tx.indexing_status = "failed"
+                tx.indexing_error = (
+                    "Transcript indexing exceeded maximum retry limit after worker interruption."
+                )
+            recovered_count += 1
+
+        db.commit()
+        if recovered_count:
+            logger.info("Recovered %s stale note/transcript indexing items", recovered_count)
+        return recovered_count
+    except Exception:
+        db.rollback()
+        logger.exception("Failed to recover stale item indexing jobs")
+        raise
+    finally:
+        db.close()
+
+
 def retry_failed_transcript_indexing(max_jobs: int = 5) -> int:
     """
     Retry completed transcripts whose knowledge indexing failed, up to MAX_RETRIES.
 
-    Uses FOR UPDATE SKIP LOCKED so concurrent workers never retry the same job,
-    and resolves the recording owner's active AI credentials without fallback.
+    Uses FOR UPDATE SKIP LOCKED and indexing_started_at leases so concurrent workers
+    never retry the same job simultaneously.
     """
     db = SessionLocal()
-    claimed_recording_ids: list[int] = []
+    claimed_jobs: list[tuple[int, datetime]] = []
 
     try:
         candidates = (
             db.query(Transcription)
+            .join(Recording, Transcription.recording_id == Recording.id)
             .filter(
                 Transcription.status == "completed",
                 Transcription.indexing_status == "failed",
                 Transcription.indexing_attempts < MAX_RETRIES,
+                _retry_eligible_user_exists(Recording.user_id),
             )
             .order_by(
                 Transcription.created_at.asc(),
                 Transcription.id.asc(),
             )
-            .with_for_update(skip_locked=True)
+            .with_for_update(of=Transcription, skip_locked=True)
             .limit(max_jobs)
             .all()
         )
 
+        claimed_lease = datetime.now(timezone.utc)
         for tx in candidates:
             tx.indexing_status = "processing"
-            claimed_recording_ids.append(tx.recording_id)
+            tx.indexing_started_at = claimed_lease
+            claimed_jobs.append((tx.recording_id, claimed_lease))
 
         db.commit()
     except Exception:
@@ -477,10 +925,57 @@ def retry_failed_transcript_indexing(max_jobs: int = 5) -> int:
     finally:
         db.close()
 
-    for recording_id in claimed_recording_ids:
-        _index_completed_transcript(recording_id)
+    for recording_id, claimed_lease in claimed_jobs:
+        _index_completed_transcript(recording_id, claimed_lease=claimed_lease)
 
-    return len(claimed_recording_ids)
+    return len(claimed_jobs)
+
+
+def retry_failed_note_indexing(max_jobs: int = 5) -> int:
+    """
+    Retry failed Note indexing jobs up to MAX_RETRIES during periodic worker recovery.
+
+    Uses FOR UPDATE SKIP LOCKED and indexing_started_at leases so concurrent workers
+    never retry the same note simultaneously and failed notes never spin in the hot loop.
+    """
+    db = SessionLocal()
+    claimed_jobs: list[tuple[int, datetime]] = []
+
+    try:
+        candidates = (
+            db.query(Note)
+            .filter(
+                Note.indexing_status == "failed",
+                Note.indexing_attempts < MAX_RETRIES,
+                _retry_eligible_user_exists(Note.user_id),
+            )
+            .order_by(
+                Note.updated_at.asc(),
+                Note.id.asc(),
+            )
+            .with_for_update(skip_locked=True)
+            .limit(max_jobs)
+            .all()
+        )
+
+        claimed_lease = datetime.now(timezone.utc)
+        for note in candidates:
+            note.indexing_status = "processing"
+            note.indexing_started_at = claimed_lease
+            claimed_jobs.append((note.id, claimed_lease))
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Failed to claim failed note indexing jobs")
+        raise
+    finally:
+        db.close()
+
+    for note_id, claimed_lease in claimed_jobs:
+        _index_note_job(note_id, claimed_lease=claimed_lease)
+
+    return len(claimed_jobs)
 
 
 # ---------------------------------------------------------------------
@@ -544,6 +1039,18 @@ def _persist_completion(
                 )
             )
 
+        from app.services.ai_config_service import should_queue_background_indexing
+
+        owner_user_id = (
+            db.query(Recording.user_id)
+            .filter(Recording.id == transcription.recording_id)
+            .scalar()
+        )
+        queue_indexing = (
+            owner_user_id is not None
+            and should_queue_background_indexing(db, owner_user_id)
+        )
+
         transcription.full_text = result["full_text"]
         transcription.language = result["language"]
         transcription.status = "completed"
@@ -551,8 +1058,10 @@ def _persist_completion(
         transcription.processing_started_at = None
         transcription.heartbeat_at = None
         transcription.completed_at = datetime.now(timezone.utc)
-
-        recording_id = transcription.recording_id
+        transcription.indexing_status = "pending" if queue_indexing else None
+        transcription.indexing_error = None
+        transcription.indexing_attempts = 0
+        transcription.indexing_started_at = None
 
         db.commit()
 
@@ -567,8 +1076,6 @@ def _persist_completion(
 
     finally:
         db.close()
-
-    _index_completed_transcript(recording_id)
 
 
 # ---------------------------------------------------------------------
@@ -790,13 +1297,27 @@ def _persist_chunked_completion(
                 "Cannot complete transcription before all chunks are saved."
             )
 
-        recording_id = transcription.recording_id
+        from app.services.ai_config_service import should_queue_background_indexing
+
+        owner_user_id = (
+            db.query(Recording.user_id)
+            .filter(Recording.id == transcription.recording_id)
+            .scalar()
+        )
+        queue_indexing = (
+            owner_user_id is not None
+            and should_queue_background_indexing(db, owner_user_id)
+        )
 
         transcription.status = "completed"
         transcription.error_message = None
         transcription.processing_started_at = None
         transcription.heartbeat_at = None
         transcription.completed_at = datetime.now(timezone.utc)
+        transcription.indexing_status = "pending" if queue_indexing else None
+        transcription.indexing_error = None
+        transcription.indexing_attempts = 0
+        transcription.indexing_started_at = None
 
         db.commit()
 
@@ -816,7 +1337,6 @@ def _persist_chunked_completion(
     finally:
         db.close()
 
-    _index_completed_transcript(recording_id)
     return True
 
 
@@ -1248,7 +1768,9 @@ def run_worker(max_iterations: int | None = None):
     try:
         recover_interrupted_jobs()
         recover_interrupted_reindex_jobs()
+        recover_interrupted_indexing_jobs()
         retry_failed_transcript_indexing()
+        retry_failed_note_indexing()
 
         last_recovery_at = time.monotonic()
         iterations = 0
@@ -1268,13 +1790,18 @@ def run_worker(max_iterations: int | None = None):
                 ):
                     recover_interrupted_jobs()
                     recover_interrupted_reindex_jobs()
+                    recover_interrupted_indexing_jobs()
                     retry_failed_transcript_indexing()
+                    retry_failed_note_indexing()
                     last_recovery_at = now_mono
 
                 transcription_id = claim_next_job()
 
                 if transcription_id is not None:
                     process_transcription(transcription_id)
+                    continue
+
+                if process_pending_item_indexing():
                     continue
 
                 reindex_job_id = claim_next_reindex_job()

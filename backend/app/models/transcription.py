@@ -130,6 +130,11 @@ class Transcription(Base):
         server_default="0",
     )
 
+    indexing_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
     indexed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.rate_limit import rate_limit_user
 from app.db import get_db
 from app.dependencies import get_current_user
 from app.models.user import User
@@ -45,6 +46,15 @@ def list_tts_voices(
     "/synthesize",
     response_model=TTSSynthesizeResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "tts_synthesize",
+                max_requests_attr="RATE_LIMIT_TTS_MAX",
+                window_seconds_attr="RATE_LIMIT_TTS_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def synthesize_speech(
     request: TTSSynthesizeRequest,

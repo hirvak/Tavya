@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.constants import MAX_RETRIES
+from app.core.rate_limit import rate_limit_user
 from app.db import get_db
 from app.dependencies import get_current_user
 
@@ -40,6 +41,7 @@ from app.services.ai_summary_service import generate_summary
 from app.services.ai_config_service import (
     handle_runtime_byok_failure,
     resolve_custom_openai_config_if_enabled,
+    should_queue_background_indexing,
 )
 from app.services.ai_errors import (
     AIProviderResponseError,
@@ -91,6 +93,15 @@ router = APIRouter(
     "/{recording_id}/transcribe",
     response_model=TranscriptionResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "transcribe_create",
+                max_requests_attr="RATE_LIMIT_BYOK_ADMIN_MAX",
+                window_seconds_attr="RATE_LIMIT_BYOK_ADMIN_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def create_transcription(
     recording_id: int,
@@ -191,6 +202,15 @@ def get_transcription(
     "/{recording_id}/transcription/retry",
     response_model=TranscriptionResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "transcribe_create",
+                max_requests_attr="RATE_LIMIT_BYOK_ADMIN_MAX",
+                window_seconds_attr="RATE_LIMIT_BYOK_ADMIN_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def retry_transcription(
     recording_id: int,
@@ -260,6 +280,7 @@ def retry_transcription(
     transcription.indexing_status = None
     transcription.indexing_error = None
     transcription.indexing_attempts = 0
+    transcription.indexing_started_at = None
     transcription.indexed_at = None
 
     db.commit()
@@ -359,30 +380,22 @@ def create_note_from_transcript(
         )
 
     title = request.title or f"Notes from {recording.title}"
+    queue_indexing = should_queue_background_indexing(db, current_user.id)
 
     new_note = Note(
         user_id=current_user.id,
         recording_id=recording.id,
         title=title,
         content=content,
+        indexing_status="pending" if queue_indexing else None,
+        indexing_error=None,
+        indexing_attempts=0,
+        indexing_started_at=None,
     )
 
     db.add(new_note)
     db.commit()
     db.refresh(new_note)
-
-    try:
-        from app.services.knowledge_service import index_note
-
-        index_note(db, new_note.id, current_user.id)
-        logger.info("Successfully indexed note %s", new_note.id)
-
-    except Exception:
-        db.rollback()
-        logger.exception(
-            "Knowledge indexing failed for note %s",
-            new_note.id,
-        )
 
     return new_note
 
@@ -463,7 +476,13 @@ def update_transcript_segment(
         if item.text.strip()
     )
 
-    # Save the transcript changes first.
+    queue_indexing = should_queue_background_indexing(db, current_user.id)
+    transcription.indexing_status = "pending" if queue_indexing else None
+    transcription.indexing_error = None
+    transcription.indexing_attempts = 0
+    transcription.indexing_started_at = None
+
+    # Save the transcript changes and queue background indexing atomically.
     try:
         db.commit()
         db.refresh(segment)
@@ -471,25 +490,6 @@ def update_transcript_segment(
     except Exception:
         db.rollback()
         raise
-
-    # Reindex after the successful database commit.
-    # Indexing failure must not undo the transcript edit.
-    try:
-        from app.services.knowledge_service import index_transcript
-
-        index_transcript(db, recording_id, current_user.id)
-
-        logger.info(
-            "Successfully reindexed transcript for recording %s",
-            recording_id,
-        )
-
-    except Exception:
-        db.rollback()
-        logger.exception(
-            "Transcript indexing failed for recording %s",
-            recording_id,
-        )
 
     return segment
 
@@ -678,6 +678,15 @@ def export_transcription(
     "/{recording_id}/transcription/summary",
     response_model=AISummaryResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "ai_requests",
+                max_requests_attr="RATE_LIMIT_AI_MAX",
+                window_seconds_attr="RATE_LIMIT_AI_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def create_ai_summary(
     recording_id: int,
@@ -795,6 +804,15 @@ def create_ai_summary(
 @router.post(
     "/{recording_id}/transcription/ai-notes",
     response_model=AINoteResponse,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "ai_requests",
+                max_requests_attr="RATE_LIMIT_AI_MAX",
+                window_seconds_attr="RATE_LIMIT_AI_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def create_ai_notes(
     recording_id: int,
@@ -913,6 +931,15 @@ def create_ai_notes(
     "/{recording_id}/transcription/reindex",
     response_model=TranscriptionResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "ai_requests",
+                max_requests_attr="RATE_LIMIT_AI_MAX",
+                window_seconds_attr="RATE_LIMIT_AI_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def reindex_recording_transcript(
     recording_id: int,
@@ -934,6 +961,7 @@ def reindex_recording_transcript(
         transcription.indexing_status = "completed"
         transcription.indexing_error = None
         transcription.indexing_attempts = (transcription.indexing_attempts or 0) + 1
+        transcription.indexing_started_at = None
         transcription.indexed_at = datetime.now(timezone.utc)
         db.commit()
     except Exception as exc:
@@ -947,6 +975,7 @@ def reindex_recording_transcript(
             failed_tx.indexing_status = "failed"
             failed_tx.indexing_error = sanitize_indexing_error(exc)
             failed_tx.indexing_attempts = (failed_tx.indexing_attempts or 0) + 1
+            failed_tx.indexing_started_at = None
             db.commit()
 
         if isinstance(exc, AIWorkspaceLockedError):
@@ -984,6 +1013,15 @@ def reindex_recording_transcript(
     "/{recording_id}/transcription/translate",
     response_model=TranscriptionTranslationResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "ai_requests",
+                max_requests_attr="RATE_LIMIT_AI_MAX",
+                window_seconds_attr="RATE_LIMIT_AI_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def translate_recording_segments(
     recording_id: int,

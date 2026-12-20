@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
+from app.core.rate_limit import rate_limit_user
 from app.db import get_db
 from app.dependencies import get_current_user
 from app.models.user import User
@@ -41,7 +42,16 @@ ALLOWED_EXTENSIONS = {".mp3", ".wav", ".m4a", ".webm"}
 @router.post(
     "/upload",
     response_model=RecordingResponse,
-    status_code=status.HTTP_201_CREATED
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "recordings_upload",
+                max_requests_attr="RATE_LIMIT_UPLOAD_MAX",
+                window_seconds_attr="RATE_LIMIT_UPLOAD_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 async def upload_recording(
     file: UploadFile = File(...),

@@ -160,32 +160,13 @@ def split_text(
     return chunks
 
 
-def index_note(
+def _resolve_indexing_profile(
     db: Session,
-    note_id: int,
-    user_id: int,
     *,
-    client=None,
+    user_id: int,
     openai_config: ResolvedAzureOpenAIConfig | None | object = _UNSET_CONFIG,
-) -> int:
-    """
-    Generate and store embeddings for a user's note without holding a database
-    transaction open during Azure OpenAI API calls.
-    """
-
-    note = db.scalar(
-        select(Note).where(
-            Note.id == note_id,
-            Note.user_id == user_id,
-        )
-    )
-
-    if note is None:
-        raise ValueError("Note not found.")
-
-    text = f"Title: {note.title}\n\n{note.content}".strip()
-    chunks = split_text(text)
-
+) -> tuple[ResolvedAzureOpenAIConfig | None, str, str, str]:
+    """Resolve effective BYOK/default OpenAI config and embedding metadata."""
     if openai_config is _UNSET_CONFIG:
         effective_config = resolve_custom_openai_config_if_enabled(db, user_id)
     else:
@@ -200,6 +181,35 @@ def index_note(
             else None
         )
     provider, model, profile_hash = resolve_embedding_metadata(effective_config)
+    return effective_config, provider, model, profile_hash
+
+
+def _prepare_note_embeddings(
+    db: Session,
+    note_id: int,
+    user_id: int,
+    *,
+    client=None,
+    openai_config: ResolvedAzureOpenAIConfig | None | object = _UNSET_CONFIG,
+) -> tuple[list[str], list[list[float]], str, str, str]:
+    """Split note text, close DB txn, and generate embeddings via Azure OpenAI."""
+    note = db.scalar(
+        select(Note).where(
+            Note.id == note_id,
+            Note.user_id == user_id,
+        )
+    )
+
+    if note is None:
+        raise ValueError("Note not found.")
+
+    text = f"Title: {note.title}\n\n{note.content}".strip()
+    chunks = split_text(text)
+    effective_config, provider, model, profile_hash = _resolve_indexing_profile(
+        db,
+        user_id=user_id,
+        openai_config=openai_config,
+    )
 
     # Close read-only transaction before external Azure OpenAI calls.
     db.rollback()
@@ -211,52 +221,93 @@ def index_note(
             client=client,
         )
 
-    try:
-        db.execute(
-            delete(KnowledgeChunk).where(
-                KnowledgeChunk.note_id == note_id,
-                KnowledgeChunk.user_id == user_id,
+    return chunks, embeddings, provider, model, profile_hash
+
+
+def _write_note_chunks(
+    db: Session,
+    note_id: int,
+    user_id: int,
+    chunks: list[str],
+    embeddings: list[list[float]],
+    provider: str,
+    model: str,
+    profile_hash: str,
+) -> int:
+    """Replace stored KnowledgeChunk rows for a note within the caller's transaction."""
+    db.execute(
+        delete(KnowledgeChunk).where(
+            KnowledgeChunk.note_id == note_id,
+            KnowledgeChunk.user_id == user_id,
+        )
+    )
+
+    for index, (chunk, embedding) in enumerate(zip(chunks, embeddings)):
+        db.add(
+            KnowledgeChunk(
+                user_id=user_id,
+                note_id=note_id,
+                transcript_segment_id=None,
+                chunk_index=index,
+                content=chunk,
+                embedding=embedding,
+                embedding_provider=provider,
+                embedding_model=model,
+                embedding_profile_hash=profile_hash,
             )
         )
 
-        for index, (chunk, embedding) in enumerate(
-            zip(chunks, embeddings)
-        ):
-            db.add(
-                KnowledgeChunk(
-                    user_id=user_id,
-                    note_id=note_id,
-                    transcript_segment_id=None,
-                    chunk_index=index,
-                    content=chunk,
-                    embedding=embedding,
-                    embedding_provider=provider,
-                    embedding_model=model,
-                    embedding_profile_hash=profile_hash,
-                )
-            )
-
-        db.commit()
-        return len(chunks)
-
-    except Exception:
-        db.rollback()
-        raise
+    return len(chunks)
 
 
-def index_transcript(
+def index_note(
     db: Session,
-    recording_id: int,
+    note_id: int,
     user_id: int,
     *,
     client=None,
     openai_config: ResolvedAzureOpenAIConfig | None | object = _UNSET_CONFIG,
 ) -> int:
     """
-    Generate and store embeddings for a recording's transcript without holding a
-    database transaction open during Azure OpenAI API calls.
+    Generate and store embeddings for a user's note without holding a database
+    transaction open during Azure OpenAI API calls.
     """
+    chunks, embeddings, provider, model, profile_hash = _prepare_note_embeddings(
+        db,
+        note_id,
+        user_id,
+        client=client,
+        openai_config=openai_config,
+    )
 
+    try:
+        count = _write_note_chunks(
+            db,
+            note_id,
+            user_id,
+            chunks,
+            embeddings,
+            provider,
+            model,
+            profile_hash,
+        )
+        db.commit()
+        return count
+
+    except Exception:
+        db.rollback()
+        raise
+
+
+def _prepare_transcript_embeddings(
+    db: Session,
+    recording_id: int,
+    user_id: int,
+    *,
+    client=None,
+    openai_config: ResolvedAzureOpenAIConfig | None | object = _UNSET_CONFIG,
+) -> tuple[list[tuple[int, int, str]], list[int], list[list[float]], str, str, str]:
+    """Load completed segments, close DB txn, and generate embeddings via Azure OpenAI."""
     recording = db.scalar(
         select(Recording).where(
             Recording.id == recording_id,
@@ -298,20 +349,11 @@ def index_transcript(
             )
 
     segment_ids = [segment.id for segment in segments]
-    if openai_config is _UNSET_CONFIG:
-        effective_config = resolve_custom_openai_config_if_enabled(db, user_id)
-    else:
-        resolved_cfg = (
-            openai_config
-            if isinstance(openai_config, ResolvedAzureOpenAIConfig)
-            else None
-        )
-        effective_config = (
-            resolved_cfg
-            if resolved_cfg is not None and resolved_cfg.source == "custom"
-            else None
-        )
-    provider, model, profile_hash = resolve_embedding_metadata(effective_config)
+    effective_config, provider, model, profile_hash = _resolve_indexing_profile(
+        db,
+        user_id=user_id,
+        openai_config=openai_config,
+    )
 
     # Close read-only transaction before external Azure OpenAI calls.
     db.rollback()
@@ -323,35 +365,89 @@ def index_transcript(
             client=client,
         )
 
-    try:
-        if segment_ids:
-            db.execute(
-                delete(KnowledgeChunk).where(
-                    KnowledgeChunk.user_id == user_id,
-                    KnowledgeChunk.transcript_segment_id.in_(segment_ids),
-                )
-            )
+    return prepared_chunks, segment_ids, embeddings, provider, model, profile_hash
 
-        for (segment_id, index, chunk), embedding in zip(
+
+def _write_transcript_chunks(
+    db: Session,
+    user_id: int,
+    segment_ids: list[int],
+    prepared_chunks: list[tuple[int, int, str]],
+    embeddings: list[list[float]],
+    provider: str,
+    model: str,
+    profile_hash: str,
+) -> int:
+    """Replace stored KnowledgeChunk rows for a transcript within the caller's transaction."""
+    if segment_ids:
+        db.execute(
+            delete(KnowledgeChunk).where(
+                KnowledgeChunk.user_id == user_id,
+                KnowledgeChunk.transcript_segment_id.in_(segment_ids),
+            )
+        )
+
+    for (segment_id, index, chunk), embedding in zip(
+        prepared_chunks,
+        embeddings,
+    ):
+        db.add(
+            KnowledgeChunk(
+                user_id=user_id,
+                note_id=None,
+                transcript_segment_id=segment_id,
+                chunk_index=index,
+                content=chunk,
+                embedding=embedding,
+                embedding_provider=provider,
+                embedding_model=model,
+                embedding_profile_hash=profile_hash,
+            )
+        )
+
+    return len(prepared_chunks)
+
+
+def index_transcript(
+    db: Session,
+    recording_id: int,
+    user_id: int,
+    *,
+    client=None,
+    openai_config: ResolvedAzureOpenAIConfig | None | object = _UNSET_CONFIG,
+) -> int:
+    """
+    Generate and store embeddings for a recording's transcript without holding a
+    database transaction open during Azure OpenAI API calls.
+    """
+    (
+        prepared_chunks,
+        segment_ids,
+        embeddings,
+        provider,
+        model,
+        profile_hash,
+    ) = _prepare_transcript_embeddings(
+        db,
+        recording_id,
+        user_id,
+        client=client,
+        openai_config=openai_config,
+    )
+
+    try:
+        count = _write_transcript_chunks(
+            db,
+            user_id,
+            segment_ids,
             prepared_chunks,
             embeddings,
-        ):
-            db.add(
-                KnowledgeChunk(
-                    user_id=user_id,
-                    note_id=None,
-                    transcript_segment_id=segment_id,
-                    chunk_index=index,
-                    content=chunk,
-                    embedding=embedding,
-                    embedding_provider=provider,
-                    embedding_model=model,
-                    embedding_profile_hash=profile_hash,
-                )
-            )
-
+            provider,
+            model,
+            profile_hash,
+        )
         db.commit()
-        return len(prepared_chunks)
+        return count
 
     except Exception:
         db.rollback()

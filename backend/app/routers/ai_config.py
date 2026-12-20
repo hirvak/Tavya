@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.ai_endpoint_validation import EndpointValidationError
 from app.core.encryption import CredentialDecryptionError, EncryptionConfigError
+from app.core.rate_limit import rate_limit_user
 from app.db import get_db
 from app.dependencies import get_current_user
 from app.models.user import User
@@ -51,6 +52,15 @@ def get_ai_settings(
 @router.put(
     "",
     response_model=UserAIConfigResponse,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "byok_save",
+                max_requests_attr="RATE_LIMIT_BYOK_ADMIN_MAX",
+                window_seconds_attr="RATE_LIMIT_BYOK_ADMIN_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def upsert_ai_settings(
     payload: UserAIConfigUpdateRequest,
@@ -103,6 +113,15 @@ def switch_ai_mode(
 @router.post(
     "/test",
     response_model=UserAIConfigTestResponse,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "byok_test",
+                max_requests_attr="RATE_LIMIT_BYOK_ADMIN_MAX",
+                window_seconds_attr="RATE_LIMIT_BYOK_ADMIN_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def test_ai_settings_connection(
     payload: UserAIConfigTestRequest,
@@ -149,6 +168,15 @@ def remove_ai_settings(
     "/reindex",
     response_model=KnowledgeReindexJobResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "byok_reindex",
+                max_requests_attr="RATE_LIMIT_BYOK_ADMIN_MAX",
+                window_seconds_attr="RATE_LIMIT_BYOK_ADMIN_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def reindex_my_knowledge(
     payload: UserKnowledgeReindexRequest | None = None,

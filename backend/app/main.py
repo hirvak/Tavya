@@ -1,6 +1,13 @@
 
-from fastapi import FastAPI
+import logging
+
+from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.db import get_db
 
 from app.routers import (
     admin,
@@ -49,6 +56,36 @@ app.include_router(tags.router)
 app.include_router(ai_workspace.router)
 app.include_router(rag.router)
 app.include_router(action_items.router)
+logger = logging.getLogger(__name__)
+
+
+def _verify_database_readiness(db: Session) -> None:
+    """Execute a lightweight SQLite/PostgreSQL connectivity check without leaking DB details."""
+    try:
+        db.execute(text("SELECT 1"))
+    except (SQLAlchemyError, OSError) as exc:
+        logger.warning("Database readiness probe failed (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database unavailable.",
+        ) from exc
+
+
+@app.get("/health/live")
+def liveness_check():
+    """Process liveness probe (does not depend on PostgreSQL connectivity)."""
+    return {"status": "alive"}
+
+
+@app.get("/health/ready")
+def readiness_check(db: Session = Depends(get_db)):
+    """Database readiness probe for container orchestrators."""
+    _verify_database_readiness(db)
+    return {"status": "healthy"}
+
+
 @app.get("/health")
-def health_check():
+def health_check(db: Session = Depends(get_db)):
+    """Backwards-compatible health endpoint verifying database readiness."""
+    _verify_database_readiness(db)
     return {"status": "healthy"}

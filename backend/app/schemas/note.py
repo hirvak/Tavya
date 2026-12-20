@@ -151,6 +151,7 @@ class NoteResponse(BaseModel):
     content_type: str = "normal"
     structured_content: dict[str, Any] | None = None
     is_favourite: bool
+    indexing_status: str | None = None
     created_at: datetime
     updated_at: datetime
 

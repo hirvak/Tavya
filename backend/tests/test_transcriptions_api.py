@@ -1523,11 +1523,11 @@ def test_generate_ai_notes_handles_rate_limit(
 def test_create_note_from_transcript_triggers_knowledge_indexing(
     client,
     db_session,
-    authenticated_user,
+    ai_unlocked_user,
     temp_audio_storage,
     monkeypatch,
 ):
-    user, headers = authenticated_user
+    user, headers = ai_unlocked_user
 
     recording, _ = _seed_recording(
         db_session,
@@ -1543,13 +1543,29 @@ def test_create_note_from_transcript_triggers_knowledge_indexing(
     )
 
     indexed = []
+    from app.services import embedding_service, knowledge_service
+    from app.worker.transcription_worker import process_pending_item_indexing
 
-    def fake_index_note(db, note_id, user_id):
+    real_prepare = knowledge_service._prepare_note_embeddings
+
+    def tracked_prepare_note(db, note_id, user_id):
         indexed.append((note_id, user_id))
+        return real_prepare(db, note_id, user_id)
 
     monkeypatch.setattr(
-        "app.services.knowledge_service.index_note",
-        fake_index_note,
+        knowledge_service,
+        "_prepare_note_embeddings",
+        tracked_prepare_note,
+    )
+    monkeypatch.setattr(
+        embedding_service,
+        "generate_embeddings_batch",
+        lambda texts, **_kw: [[0.01] * 3072 for _ in texts],
+    )
+    monkeypatch.setattr(
+        knowledge_service,
+        "generate_embeddings_batch",
+        lambda texts, **_kw: [[0.01] * 3072 for _ in texts],
     )
 
     response = client.post(
@@ -1561,7 +1577,10 @@ def test_create_note_from_transcript_triggers_knowledge_indexing(
     assert response.status_code == 201
 
     body = response.json()
+    assert body["indexing_status"] == "pending"
+    assert indexed == []
 
+    assert process_pending_item_indexing() is True
     assert indexed == [(body["id"], user["id"])]
 
 
@@ -1615,11 +1634,11 @@ def test_create_note_from_transcript_survives_indexing_failure(
 def test_update_transcript_segment_triggers_reindexing(
     client,
     db_session,
-    authenticated_user,
+    ai_unlocked_user,
     temp_audio_storage,
     monkeypatch,
 ):
-    user, headers = authenticated_user
+    user, headers = ai_unlocked_user
 
     recording, _ = _seed_recording(
         db_session,
@@ -1637,13 +1656,29 @@ def test_update_transcript_segment_triggers_reindexing(
 
     segment = segments[0]
     indexed = []
+    from app.services import embedding_service, knowledge_service
+    from app.worker.transcription_worker import process_pending_item_indexing
 
-    def fake_index_transcript(db, recording_id, user_id):
+    real_prepare = knowledge_service._prepare_transcript_embeddings
+
+    def tracked_prepare_transcript(db, recording_id, user_id):
         indexed.append((recording_id, user_id))
+        return real_prepare(db, recording_id, user_id)
 
     monkeypatch.setattr(
-        "app.services.knowledge_service.index_transcript",
-        fake_index_transcript,
+        knowledge_service,
+        "_prepare_transcript_embeddings",
+        tracked_prepare_transcript,
+    )
+    monkeypatch.setattr(
+        embedding_service,
+        "generate_embeddings_batch",
+        lambda texts, **_kw: [[0.01] * 3072 for _ in texts],
+    )
+    monkeypatch.setattr(
+        knowledge_service,
+        "generate_embeddings_batch",
+        lambda texts, **_kw: [[0.01] * 3072 for _ in texts],
     )
 
     response = client.patch(
@@ -1654,6 +1689,9 @@ def test_update_transcript_segment_triggers_reindexing(
 
     assert response.status_code == 200
     assert response.json()["text"] == "Updated sentence."
+    assert indexed == []
+
+    assert process_pending_item_indexing() is True
     assert indexed == [(recording.id, user["id"])]
 
 

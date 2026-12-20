@@ -24,6 +24,7 @@ from app.services.knowledge_service import (
     count_outdated_chunks_for_user,
     semantic_search,
 )
+from app.core.rate_limit import rate_limit_user
 from app.db import get_db
 from app.dependencies import get_current_user
 
@@ -158,6 +159,15 @@ def search_transcript_segments(
 @router.get(
     "/semantic",
     response_model=SemanticSearchResponse,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "ai_requests",
+                max_requests_attr="RATE_LIMIT_AI_MAX",
+                window_seconds_attr="RATE_LIMIT_AI_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def search_semantic(
     q: str = Query(

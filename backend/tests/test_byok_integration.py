@@ -32,6 +32,7 @@ from app.services import (
 from app.services.ai_errors import AIProviderResponseError
 from app.worker.transcription_worker import (
     _index_completed_transcript,
+    process_pending_item_indexing,
     retry_failed_transcript_indexing,
 )
 
@@ -467,14 +468,16 @@ def test_embeddings_search_rag_and_safe_reindexing_preserve_existing_chunks(
     user, headers = authenticated_user
     assert client.patch("/settings/ai/mode", json={"mode": "default"}, headers=headers).status_code == 200
 
-    # 1. Create note while on Tavya default -> chunk stamped with 'default'
+    # 1. Create note while on Tavya default -> queued immediately, worker stamps chunk with 'default'
     note_resp = client.post(
         "/notes/",
         json={"title": "Quarterly Plan", "content": "Launch Tavya BYOK securely."},
         headers=headers,
     )
     assert note_resp.status_code == 201
+    assert note_resp.json()["indexing_status"] == "pending"
     note_id = note_resp.json()["id"]
+    assert process_pending_item_indexing() is True
 
     chunk = (
         db_session.query(KnowledgeChunk)
@@ -935,14 +938,20 @@ def test_cross_user_isolation_and_broken_byok_on_note_and_segment_writes(
     )
     assert recorded == []
 
-    # Broken BYOK on Note creation & Transcript segment edit: writes persist, uses User B's broken key ONLY (zero Tavya default fallback)
+    # Broken BYOK on Note creation & Transcript segment edit: writes persist immediately without
+    # calling OpenAI, and worker indexing uses User B/A's broken key ONLY (zero Tavya default fallback).
     note_b_resp = client.post(
         "/notes/",
         json={"title": "User B Note", "content": "Note saved despite broken BYOK."},
         headers=headers_b,
     )
     assert note_b_resp.status_code == 201
+    assert note_b_resp.json()["indexing_status"] == "pending"
+    assert recorded == []
     note_b_id = note_b_resp.json()["id"]
+
+    assert process_pending_item_indexing() is True
+    assert len(recorded) >= 1
     assert all(c["api_key"] == "broken-write-key" for c in recorded)
     assert (
         db_session.query(KnowledgeChunk)
@@ -966,6 +975,10 @@ def test_cross_user_isolation_and_broken_byok_on_note_and_segment_writes(
     )
     assert seg_edit_resp.status_code == 200
     assert seg_edit_resp.json()["text"] == "Updated confidential transcript text."
+    assert recorded == []
+
+    assert process_pending_item_indexing() is True
+    assert len(recorded) >= 1
     assert all(c["api_key"] == "broken-write-key" for c in recorded)
     assert (
         db_session.query(KnowledgeChunk)

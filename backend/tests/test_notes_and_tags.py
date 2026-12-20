@@ -596,21 +596,35 @@ def test_n10_structured_ai_notes_validation_and_normal_defaults(
 
 def test_n11_create_note_triggers_knowledge_indexing(
     client,
-    authenticated_user,
+    ai_unlocked_user,
     monkeypatch,
 ):
-    user, headers = authenticated_user
+    user, headers = ai_unlocked_user
     calls = []
 
-    from app.services import knowledge_service
+    from app.services import embedding_service, knowledge_service
+    from app.worker.transcription_worker import process_pending_item_indexing
 
-    def mock_index_note(db, note_id, user_id):
+    real_prepare = knowledge_service._prepare_note_embeddings
+
+    def tracked_prepare_note(db, note_id, user_id):
         calls.append((note_id, user_id))
+        return real_prepare(db, note_id, user_id)
 
     monkeypatch.setattr(
         knowledge_service,
-        "index_note",
-        mock_index_note,
+        "_prepare_note_embeddings",
+        tracked_prepare_note,
+    )
+    monkeypatch.setattr(
+        embedding_service,
+        "generate_embeddings_batch",
+        lambda texts, **_kw: [[0.01] * 3072 for _ in texts],
+    )
+    monkeypatch.setattr(
+        knowledge_service,
+        "generate_embeddings_batch",
+        lambda texts, **_kw: [[0.01] * 3072 for _ in texts],
     )
 
     response = client.post(
@@ -625,27 +639,45 @@ def test_n11_create_note_triggers_knowledge_indexing(
     assert response.status_code == 201
 
     note_id = response.json()["id"]
+    assert response.json()["indexing_status"] == "pending"
+    # HTTP request does not block on synchronous embedding generation.
+    assert calls == []
 
+    assert process_pending_item_indexing() is True
     assert calls == [(note_id, user["id"])]
 
 
 def test_n12_update_note_triggers_knowledge_reindexing(
     client,
-    authenticated_user,
+    ai_unlocked_user,
     monkeypatch,
 ):
-    user, headers = authenticated_user
+    user, headers = ai_unlocked_user
     calls = []
 
-    from app.services import knowledge_service
+    from app.services import embedding_service, knowledge_service
+    from app.worker.transcription_worker import process_pending_item_indexing
 
-    def mock_index_note(db, note_id, user_id):
+    real_prepare = knowledge_service._prepare_note_embeddings
+
+    def tracked_prepare_note(db, note_id, user_id):
         calls.append((note_id, user_id))
+        return real_prepare(db, note_id, user_id)
 
     monkeypatch.setattr(
         knowledge_service,
-        "index_note",
-        mock_index_note,
+        "_prepare_note_embeddings",
+        tracked_prepare_note,
+    )
+    monkeypatch.setattr(
+        embedding_service,
+        "generate_embeddings_batch",
+        lambda texts, **_kw: [[0.01] * 3072 for _ in texts],
+    )
+    monkeypatch.setattr(
+        knowledge_service,
+        "generate_embeddings_batch",
+        lambda texts, **_kw: [[0.01] * 3072 for _ in texts],
     )
 
     create_response = client.post(
@@ -659,8 +691,9 @@ def test_n12_update_note_triggers_knowledge_reindexing(
 
     assert create_response.status_code == 201
     note_id = create_response.json()["id"]
+    assert process_pending_item_indexing() is True
 
-    # Clear the creation call so we can verify the update separately.
+    # Clear the creation indexing call so we can verify the update queueing separately.
     calls.clear()
 
     update_response = client.patch(
@@ -674,7 +707,10 @@ def test_n12_update_note_triggers_knowledge_reindexing(
 
     assert update_response.status_code == 200
     assert update_response.json()["title"] == "Updated Title"
+    assert update_response.json()["indexing_status"] == "pending"
+    assert calls == []
 
+    assert process_pending_item_indexing() is True
     assert calls == [(note_id, user["id"])]
 
 

@@ -1,6 +1,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.core.rate_limit import rate_limit_user
 from app.dependencies import get_current_user
 from app.models.user import User
 from app.schemas.translation import (
@@ -25,6 +26,15 @@ router = APIRouter(
     "/translate",
     response_model=TranslationResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(
+            rate_limit_user(
+                "ai_requests",
+                max_requests_attr="RATE_LIMIT_AI_MAX",
+                window_seconds_attr="RATE_LIMIT_AI_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 def translate(
     request: TranslationRequest,

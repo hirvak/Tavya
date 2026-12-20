@@ -9,6 +9,7 @@ import pytest
 
 EXPECTED_TEST_DB_NAME = "voicenote_test"
 APP_TABLES = (
+    "rate_limit_buckets",
     "admin_audit_logs",
     "knowledge_reindex_jobs",
     "user_ai_configs",
